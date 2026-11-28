@@ -38,8 +38,12 @@ check('a location’s name and country: seen over guessed, its file’s name whe
 });
 check('handshake times rated; what’s wrong said for each kind', () => {
   assert(V.speed(41) === 'good' && V.speed(180) === 'ok' && V.speed(400) === 'slow' && V.speed(0) === '', 'speed');
-  for (const k of ['dns', 'connect', 'mtu', 'http', 'answer', undefined]) assert(V.troubleText(k).length > 20, String(k));
-  assert(/DNS/.test(V.troubleText('dns')) && /big packets/.test(V.troubleText('mtu')), 'kinds');
+  for (const k of ['dns', 'connect', 'mtu', 'http', 'silent', 'answer', undefined]) assert(V.troubleText(k).length > 20, String(k));
+  assert(/DNS/.test(V.troubleText('dns')) && /big packets/.test(V.troubleText('mtu')) && /sends nothing back/.test(V.troubleText('silent')), 'kinds');
+  // (Proton's: its free plan's one connection, where that's probably it)
+  const p = { proton: true };
+  assert(!/one device/.test(V.troubleText('silent')) && /one device at a time/.test(V.troubleText('silent', p)) && /one device/.test(V.troubleText('answer', p)) && /one device/.test(V.troubleText('connect', p)), 'Proton');
+  assert(!/one device/.test(V.troubleText('dns', p)) && !/one device/.test(V.troubleText('mtu', p)), 'not for its DNS or big packets');
 });
 check('the details for a report: how it is and each location, no keys', () => {
   const s = { on: true, state: 'stalled', location: 'a', file: { name: 'US-FREE-12', server: 'US-FREE#12', endpoint: '149.88.20.1:51820' }, endpoint: '149.88.20.1:51820', mtu: 1280, rx: 1200, tx: 400,

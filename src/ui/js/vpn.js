@@ -153,9 +153,10 @@ function hero(s) {
     title = warp ? 'Near you' : f ? placeOf(f) : 'No location yet';
     sub = warp ? 'Cloudflare WARP: hides your browsing from this network' : f ? `Turn it on to browse through ${placeOf(f)}` : 'Add a location below';
   } else if (k === 'on') {
-    eyebrow = 'Sites see you in';
+    // (no site said where: what it's connected to)
+    eyebrow = w ? 'Sites see you in' : 'Connected to';
     title = w ? w.label : nameOf(s);
-    sub = [s.seen && s.seen.ip, warp ? 'Cloudflare WARP' : f && (f.server || f.name)].filter(Boolean).join(' · ');
+    sub = [w && s.seen && s.seen.ip, warp ? 'Cloudflare WARP' : f && (f.server || f.name), w ? '' : 'sites didn’t say where'].filter(Boolean).join(' · ');
   } else {
     eyebrow = line(s);
     title = warp ? 'Cloudflare WARP' : f ? placeOf(f) : 'Your WireGuard file';
@@ -185,7 +186,7 @@ function status(s) {
     return h('div.vpn-alert', null,
       h('div.vpn-alert-head', null, h('b', null, stalled ? 'Pages aren’t getting through' : 'Not connected'),
         h('button.link-btn', { type: 'button', title: 'Copy what’s wrong, to report it (no keys in it)', onclick: () => copyDetails(s) }, icon('copy'), 'Copy details')),
-      h('p', null, stalled ? troubleText(s.trouble && s.trouble.kind) + ' Pages wait instead of going around the VPN.' : s.error),
+      h('p', null, stalled ? troubleText(s.trouble && s.trouble.kind, chosen(s)) + ' Pages wait instead of going around the VPN.' : s.error),
       s.note ? h('small', null, s.note) : null,
       h('div.vpn-alert-btns', null,
         stalled && s.files.length + 1 > 1 ? h('button.btn.small', { type: 'button', onclick: () => { const el = pop && pop.el.querySelector('.vpn-loc:not(.sel)'); if (el) el.focus(); } }, 'Try another location') : null,

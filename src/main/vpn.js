@@ -15,12 +15,19 @@
 // ones.
 //
 // Connected means pages get through, not just that the server answered: after its handshake the helper checks
-// (a name looked up, Cloudflare's trace page and two IP-location services fetched through it) and says where
-// sites see you ("seen": the address, its country by each, the city), kept for each location so the list says
-// where each puts you; or what's wrong ("trouble": its DNS, nothing through, big packets lost): the state is
-// 'stalled' then, and the helper keeps checking. Big packets lost: started again with a smaller packet size
-// (MTU 1280). A file just added is tried on its own first (the helper's probe), unless one of your files is in
-// use (a free plan allows one connection at a time).
+// (a name looked up, Cloudflare's trace page, two IP-location services and Google's empty page fetched through
+// it: any answer will do) and says where sites see you ("seen": the address, its country by each, the city; none
+// if no site said), kept for each location so the list says where each puts you; or what's wrong ("trouble": its
+// DNS, nothing back from the server at all, nothing through, big packets lost): the state is 'stalled' then, and
+// the helper keeps checking. Big packets lost: started again with a smaller packet size (MTU 1280).
+//
+// Proton VPN's files: one key for all of them, as Proton VPN's app has (one device, whichever server). Each file
+// Proton's site makes has a key of its own, and to Proton each key is a device: its free plan carries one at a
+// time, and a key just let go of still counts for a few minutes, so going from one file to another with their
+// own keys would get the new one nothing back from the server until then. So the key of the Proton file that
+// last got pages through (vpn.json's protonKey) is used with every Proton file's server; a server that doesn't
+// answer it, or sends nothing back on it, gets the file's own key instead. A file just added isn't tried on its own (another connection):
+// its country is its server's name's until it's used, or until you test it.
 //
 // The sign-up (its key) and your files (their keys) are kept in vpn.json in the profile, encrypted with the
 // system's own protection (safeStorage: Windows' DPAPI) where there is one. Settings: vpn.on, vpn.source
@@ -36,7 +43,7 @@ const { EventEmitter } = require('node:events');
 const ctx = require('./context');
 
 const conf = require('./vpn-conf');
-const { parseConf, withPort, guessCountry, siteOf, bypassRules } = conf;
+const { parseConf, withPort, withKey, keyOf, guessCountry, siteOf, bypassRules } = conf;
 // (tests: WARP's ports to try, in order: a dead one first, to see the next one tried on a real network)
 const WARP_PORTS = process.env.BIFROST_TEST === '1' && process.env.BIFROST_VPN_WARP_PORTS ? process.env.BIFROST_VPN_WARP_PORTS.split(',').map(Number) : conf.WARP_PORTS;
 const FRESH_S = 185;          // a handshake this recent: the tunnel's up (WireGuard makes a new one every 2 minutes)
@@ -77,6 +84,8 @@ class Vpn extends EventEmitter {
     this.secrets = null;
     this.probing = new Set(); // your files being tried
     this.offered = new Set(); // WireGuard files downloaded that Bifrost offered to add (their paths)
+    this.keyFrom = '';        // a Proton file on another's key: whose (its id)
+    this.ownKey = new Set();  // Proton files that didn't answer to it: on their own keys
   }
 
   cfg() { return ctx.settings.get('vpn') || {}; }
@@ -153,6 +162,15 @@ class Vpn extends EventEmitter {
       try { this.writeSecrets(s); } catch (e) { console.warn('[vpn] keeping your file', e.message); }
     }
     if (!Array.isArray(s.files)) s.files = [];
+    // (what 0.43's checks said was wrong with each file, tried one after another as each was added: forgotten.
+    // Those tries used up Proton's free plan's one connection, and its checks took sites that turn VPNs away
+    // for pages that don't get through)
+    if (s.checks !== 2) {
+      const had = s.files.some((f) => f.problem || f.problemKind);
+      s = { ...s, checks: 2, files: s.files.map(({ problem, problemKind, ...f }) => f) };
+      this.secrets = s;
+      if (had) try { this.writeSecrets(s); } catch (e) { console.warn('[vpn] keeping your files', e.message); }
+    }
     this.secrets = s;
     return s;
   }
@@ -264,12 +282,30 @@ class Vpn extends EventEmitter {
     }
   }
 
+  // Whether a file is Proton VPN's (its addresses: parseConf's proton).
+  isProton(f) {
+    if (!f) return false;
+    if (f.proton === undefined) { try { f.proton = parseConf(f.conf).proton; } catch { f.proton = false; } }
+    return f.proton;
+  }
+
+  // A file's configuration as it's used: a Proton file's with the key Proton's files share (not its own, unless
+  // it didn't answer to that), and whose that key is ('' its own).
+  keyed(f) {
+    const pk = this.readSecrets().protonKey;
+    if (pk && pk.key && this.isProton(f) && !this.ownKey.has(f.id) && keyOf(f.conf) !== pk.key) return { conf: withKey(f.conf, pk.key), from: pk.from || '' };
+    return { conf: f.conf, from: '' };
+  }
+
   async confFor(source, gen) {
     if (source.startsWith('file:')) {
       const f = this.files().find((x) => x.id === source.slice(5));
       if (!f || !f.conf) throw new Error('Add a WireGuard file for it first');
-      return f.conf;
+      const k = this.keyed(f);
+      this.keyFrom = k.from;
+      return k.conf;
     }
+    this.keyFrom = '';
     const s = this.readSecrets();
     if (!s.warp || !s.warp.conf) {
       if (!this.cfg().warpTerms) throw new Error('Agree to Cloudflare’s terms to use WARP');
@@ -300,7 +336,7 @@ class Vpn extends EventEmitter {
         this.later(() => { if (gen === this.gen && !this.fresh()) this.noAnswer(gen); }, NO_ANSWER_MS);
         return;
       }
-      if (o.seen && o.seen.loc) { this.passing = true; this.trouble = null; this.sawWhere(source, o.seen); this.check(); return; }
+      if (o.seen) { this.passing = true; this.trouble = null; this.sawWhere(source, o.seen); this.keepKey(source, conf); this.check(); return; }
       if (o.trouble) { this.troubled(o.trouble, gen); return; }
       if (o.dns) { this.dnsNote = String(o.detail || ''); this.emit('changed', this.status()); return; }
       if (o.handshake !== undefined) {
@@ -333,6 +369,12 @@ class Vpn extends EventEmitter {
       this.restart(gen, 'Big packets didn’t get through: trying smaller ones');
       return;
     }
+    // (nothing back on another Proton file's key: this file's own tried, in case its server only takes that)
+    if (kind === 'silent' && this.keyFrom && this.running.startsWith('file:')) {
+      this.ownKey.add(this.running.slice(5));
+      this.restart(gen, 'Nothing came back on your other Proton file’s key: trying this file’s own');
+      return;
+    }
     if (!this.reconnected) {
       this.later(() => {
         if (gen !== this.gen || this.passing || !this.trouble) return;
@@ -341,6 +383,17 @@ class Vpn extends EventEmitter {
       }, 30000);
     }
     this.check();
+  }
+
+  // A Proton file's key that got pages through: the one Proton's files share from now on.
+  keepKey(source, conf) {
+    if (!source.startsWith('file:')) return;
+    const f = this.files().find((x) => x.id === source.slice(5));
+    if (!this.isProton(f)) return;
+    const key = keyOf(conf);
+    const s = this.readSecrets();
+    if (!key || (s.protonKey && s.protonKey.key === key)) return;
+    this.writeSecrets({ ...s, protonKey: { key, from: this.keyFrom || f.id, at: Date.now() } });
   }
 
   // The helper's "seen", as it's kept.
@@ -355,8 +408,12 @@ class Vpn extends EventEmitter {
     this.seen = seen;
     if (source === 'warp') {
       const w = this.readSecrets().warp;
-      if (w) this.writeSecrets({ ...this.readSecrets(), warp: { ...w, seen } });
-    } else if (source.startsWith('file:')) this.updateFile(source.slice(5), { seen, problem: '' });
+      if (w && seen.loc) this.writeSecrets({ ...this.readSecrets(), warp: { ...w, seen } });
+    } else if (source.startsWith('file:')) {
+      // (a check that found no place: what was seen before is kept)
+      const f = this.files().find((x) => x.id === source.slice(5));
+      this.updateFile(source.slice(5), { seen: seen.loc || !f || !f.seen ? seen : f.seen, problem: '', problemKind: '' });
+    }
     this.emit('changed', this.status());
   }
 
@@ -390,12 +447,16 @@ class Vpn extends EventEmitter {
     else if (this.state === 'connected') this.set('connecting', '', 'The connection dropped: getting it back');
   }
 
-  // No handshake: WARP tries its next port; a server of yours is waited for.
+  // No handshake: WARP tries its next port; a Proton file on another's key tries its own; a server of yours is
+  // waited for.
   noAnswer(gen) {
     if (this.running === 'warp') {
       this.portIndex++;
       const port = WARP_PORTS[this.portIndex % WARP_PORTS.length];
       this.restart(gen, `No answer from WARP: trying port ${port}`);
+    } else if (this.keyFrom && this.running.startsWith('file:')) {
+      this.ownKey.add(this.running.slice(5));
+      this.restart(gen, 'No answer with your other Proton file’s key: trying this file’s own');
     } else {
       this.set('connecting', '', `No answer from ${this.endpoint || 'the server'} yet`);
     }
@@ -476,8 +537,9 @@ class Vpn extends EventEmitter {
 
   // ---------------------------------------------------------------- your locations, WARP's sign-up
   // WireGuard files ([{ text, name }]) added to your locations: each checked; one already there (the same key
-  // to the same server) has its copy replaced. use: the (first) one added is the VPN's now. Then each new one's
-  // tried on its own, to see where it puts you.
+  // to the same server) has its copy replaced. use: the (first) one added is the VPN's now. None's tried on its
+  // own (another connection: Proton's free plan has one): where it puts you is its server's name's until it's
+  // used.
   importFiles(items, { use = false } = {}) {
     const s = this.readSecrets();
     const files = s.files.slice();
@@ -491,8 +553,8 @@ class Vpn extends EventEmitter {
         info = parseConf(it.text);
       } catch (e) { errors.push({ name, error: e.message }); continue; }
       const same = files.findIndex((f) => { try { return parseConf(f.conf).same === info.same; } catch { return false; } });
-      const entry = { name, conf: String(it.text), endpoint: info.endpoint, server: info.server, guess: guessCountry(info.server, name) };
-      if (same >= 0) { files[same] = { ...files[same], ...entry }; added.push(files[same].id); continue; }
+      const entry = { name, conf: String(it.text), endpoint: info.endpoint, server: info.server, guess: guessCountry(info.server, name), proton: info.proton };
+      if (same >= 0) { files[same] = { ...files[same], ...entry }; this.ownKey.delete(files[same].id); added.push(files[same].id); continue; }
       if (files.length >= MAX_FILES) { errors.push({ name, error: `there are ${MAX_FILES} locations already` }); continue; }
       const id = crypto.randomBytes(4).toString('hex');
       files.push({ id, ...entry, added: Date.now() });
@@ -507,23 +569,19 @@ class Vpn extends EventEmitter {
     }
     this.sync();
     this.emit('changed', this.status());
-    this.probeAll(added);
     return { added: added.map((id) => this.publicFile(this.files().find((f) => f.id === id))), errors, status: this.status() };
   }
 
-  // Each of these files tried on its own, one after another: does it answer, where does it put you. Not while
-  // one of your files is in use (a free plan has one connection: trying another could drop it), nor the one
-  // in use itself.
-  async probeAll(ids) {
-    for (const id of ids) await this.probe(id);
-  }
+  // A file tried on its own (you asked: Test): does it answer, where does it put you. Not while one of your files
+  // is in use (a free plan has one connection: trying another could drop it), nor while another's being tried.
   async probe(id) {
     const f = this.files().find((x) => x.id === id);
-    if (!f || this.probing.has(id) || (this.running && this.running.startsWith('file:'))) return null;
+    if (!f || this.probing.size || (this.running && this.running.startsWith('file:'))) return null;
     this.probing.add(id);
     this.emit('changed', this.status());
     try {
-      const r = await this.once(['probe'], { conf: f.conf, mtu: 0 }, 45000);
+      const k = this.keyed(f);
+      const r = await this.once(['probe'], { conf: k.conf, mtu: 0 }, 45000);
       const patch = { ms: Number(r.ms) || 0, problem: '', problemKind: '', tried: Date.now() };
       if (r.seen && r.seen.loc) patch.seen = Vpn.seenOf(r.seen);
       if (r.trouble) { patch.problem = String(r.trouble.detail || '').slice(0, 300); patch.problemKind = String(r.trouble.kind || ''); }
@@ -631,7 +689,10 @@ class Vpn extends EventEmitter {
     }
     if (what === 'file') {
       const gone = id ? s.files.filter((f) => f.id === id) : s.files;
-      this.writeSecrets({ ...s, files: s.files.filter((f) => !gone.includes(f)) });
+      const next = { ...s, files: s.files.filter((f) => !gone.includes(f)) };
+      // (the key Proton's files share goes with the file it's from: the next to get pages through gives its own)
+      if (next.protonKey && gone.some((f) => f.id === next.protonKey.from || keyOf(f.conf) === next.protonKey.key)) delete next.protonKey;
+      this.writeSecrets(next);
       // (the one in use: the VPN turns off, rather than going somewhere else you didn't choose)
       if (gone.some((f) => this.running === 'file:' + f.id)) { this.stopHelper(); this.running = ''; ctx.settings.set('vpn.on', false); }
       if (gone.some((f) => f.id === this.cfg().file)) ctx.settings.set('vpn.file', '');
@@ -648,6 +709,7 @@ class Vpn extends EventEmitter {
       // (where it puts you: seen through it, or guessed from its server's name until then)
       country: (seen && seen.loc) || f.guess || '', seen, guessed: !(seen && seen.loc) && !!f.guess,
       ms: f.ms || 0, problem: f.problem || '', problemKind: f.problemKind || (f.problem ? 'answer' : ''), probing: this.probing.has(f.id),
+      proton: this.isProton(f), free: /-FREE#\d+$/i.test(f.server || ''),
     };
   }
 
@@ -668,6 +730,8 @@ class Vpn extends EventEmitter {
       warpTerms: !!c.warpTerms, warp: !!(s.warp && s.warp.conf), warpSeen: (s.warp && s.warp.seen) || null,
       files: s.files.map((f) => this.publicFile(f)),
       file: this.publicFile(chosen),
+      // (a Proton file on another's key: whose; its name)
+      keyFrom: running.startsWith('file:') && this.keyFrom ? ((s.files.find((f) => f.id === this.keyFrom) || {}).name || 'another Proton file') : '',
       scope: c.scope === 'private' ? 'private' : 'all',
       bypass: (c.bypass || []).map(siteOf).filter(Boolean),
     };

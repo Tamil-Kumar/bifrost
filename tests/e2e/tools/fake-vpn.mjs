@@ -6,7 +6,10 @@
 //                  each endpoint puts you (WARP: US), dead: endpoints a probe gets no answer from, trouble:
 //                  { "ip:port": dns | connect | mtu } endpoints pages don't get through (its connections are held;
 //                  mtu: until it's run with MTU 1280), disagree: { "ip:port": { country, city } } where ipinfo puts
-//                  it instead, dnsNote: endpoints whose own DNS "doesn't answer" }
+//                  it instead, dnsNote: endpoints whose own DNS "doesn't answer", keys: { "ip:port": key } endpoints
+//                  that only answer that key (no handshake for another), silentKeys: { "ip:port": key } endpoints
+//                  that send nothing back on that key (trouble silent), noPlace: endpoints no site says where of }
+// The key each was run or probed with is written down too (test keys).
 import net from 'node:net';
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -32,14 +35,19 @@ const seenAt = (ep) => {
   const other = ctrl.disagree && ctrl.disagree[ep];
   return { warp: 'off', ...s, org: 'Example Hosting', places: [{ by: 'GeoJS', country: s.loc, city: CITY[s.loc] || '' }, other ? { by: 'ipinfo', ...other } : { by: 'ipinfo', country: s.loc, city: CITY[s.loc] || '' }] };
 };
-const TROUBLE = { dns: 'names can’t be looked up through it', connect: 'nothing gets through it: connections to sites time out', mtu: 'connections open, but big packets don’t come back through it' };
+const TROUBLE = { dns: 'names can’t be looked up through it', connect: 'nothing gets through it: connections to sites time out', mtu: 'connections open, but big packets don’t come back through it', silent: 'the server takes the connection but sends nothing back through it' };
+const keyOf = (conf) => (/^\s*PrivateKey\s*=\s*(\S+)/mi.exec(conf) || [])[1] || '';
+// (a key an endpoint doesn't answer: ctrl.keys)
+const refused = (ep, key) => !!(ctrl.keys && ctrl.keys[ep] && ctrl.keys[ep] !== key);
+const placeless = (ep) => ({ ip: '', loc: '', colo: '', warp: '', places: [] });
 let broken = false; // (pages don't get through: connections held)
 if (cmd === 'probe') {
   const rl = readline.createInterface({ input: process.stdin });
   rl.once('line', (l) => {
-    const ep = (/^\s*Endpoint\s*=\s*(\S+)/mi.exec(JSON.parse(l).conf) || [])[1] || '';
-    note({ probe: ep });
-    if ((ctrl.dead || []).includes(ep)) { say({ error: `no answer from ${ep}` }); process.exit(1); }
+    const conf = JSON.parse(l).conf;
+    const ep = (/^\s*Endpoint\s*=\s*(\S+)/mi.exec(conf) || [])[1] || '';
+    note({ probe: ep, key: keyOf(conf) });
+    if ((ctrl.dead || []).includes(ep) || refused(ep, keyOf(conf))) { say({ error: `no answer from ${ep}` }); process.exit(1); }
     const kind = ctrl.trouble && ctrl.trouble[ep];
     setTimeout(() => { say(kind ? { trouble: { kind, detail: TROUBLE[kind] }, ms: 41, endpoint: ep } : { seen: seenAt(ep), ms: 41, endpoint: ep }); process.exit(0); }, 150);
   });
@@ -61,10 +69,10 @@ if (cmd === 'probe') {
       const conf = input.conf;
       const ep = (/^\s*Endpoint\s*=\s*(\S+)/mi.exec(conf) || [])[1] || '';
       const mtu = Number(input.mtu) || Number((/^\s*MTU\s*=\s*(\d+)/mi.exec(conf) || [])[1]) || 1280;
-      note({ run: ep, listen: `${host}:${server.address().port}`, mtu });
+      note({ run: ep, listen: `${host}:${server.address().port}`, mtu, key: keyOf(conf) });
       say({ socks: `${host}:${server.address().port}`, endpoint: ep.replace(/^engage\.cloudflareclient\.com/, '162.159.192.1'), mtu });
-      const quiet = (ctrl.silentPorts || []).map(String).includes(ep.split(':').pop());
-      const kind = ctrl.trouble && ctrl.trouble[ep];
+      const quiet = (ctrl.silentPorts || []).map(String).includes(ep.split(':').pop()) || refused(ep, keyOf(conf));
+      const kind = (ctrl.trouble && ctrl.trouble[ep]) || (ctrl.silentKeys && ctrl.silentKeys[ep] === keyOf(conf) ? 'silent' : '');
       broken = !!kind && !(kind === 'mtu' && mtu <= 1280);
       let rx = 0, tx = 0, told = false;
       setInterval(() => {
@@ -73,7 +81,7 @@ if (cmd === 'probe') {
           told = true;
           if (broken) { say({ trouble: { kind, detail: TROUBLE[kind] } }); return; }
           if ((ctrl.dnsNote || []).includes(ep)) say({ dns: '1.1.1.1, 9.9.9.9', detail: 'its own DNS server (10.2.0.1) doesn’t answer' });
-          say({ seen: seenAt(ep) });
+          say({ seen: (ctrl.noPlace || []).includes(ep) ? placeless(ep) : seenAt(ep) });
         }
       }, 700);
     });

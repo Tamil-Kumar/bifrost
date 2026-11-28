@@ -316,6 +316,24 @@ func TestNamesKept(t *testing.T) {
 	}
 }
 
+// Other DNS servers: a name asked for now is asked of them, not left waiting on a look-up of the old ones.
+func TestSetDNS(t *testing.T) {
+	p := newPair(t, tuned, 0)
+	p.client.SetDNS([]netip.Addr{netip.MustParseAddr("10.9.9.9")}) // (nothing there)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	_, err := p.client.LookupContextHost(ctx, "test.example")
+	cancel()
+	if err == nil {
+		t.Fatal("looked up with no DNS server there")
+	}
+	p.client.SetDNS([]netip.Addr{serverV4})
+	ctx, cancel = context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if addrs, err := p.client.LookupContextHost(ctx, "test.example"); err != nil || len(addrs) == 0 {
+		t.Fatalf("after SetDNS: %v %v", addrs, err)
+	}
+}
+
 func TestSlowDNS(t *testing.T) {
 	p := newPair(t, tuned, 0)
 	p.dropDNS.Store(2) // (the first A and AAAA questions lost)

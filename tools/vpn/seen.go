@@ -2,16 +2,21 @@ package main
 
 // Whether pages get through the tunnel, and where sites see you through it. A handshake only says the server
 // answers: a tunnel can have one and still carry nothing back (its DNS server not answering, IPv6 that's broken
-// on that server, big packets that don't fit the path). So once there's been one, run checks for itself (watch):
-// a name looked up, then Cloudflare's trace page (the address sites get, its country; whether it's WARP) and two
-// IP-location services (GeoJS, from MaxMind's GeoLite2, the database most sites use: city and region; ipinfo's own,
-// a second opinion: they don't always agree, and a site that uses another may place you elsewhere). It says
-// {"seen": ...}, or {"trouble": {kind, detail}} and tries again every 10 s:
+// on that server, big packets that don't fit the path, a server that takes the connection and sends nothing:
+// Proton VPN's free plan does that when another device of yours has its one connection). So once there's been
+// one, run checks for itself (watch): a name looked up, then, all at once, Cloudflare's trace page (the address
+// sites get, its country; whether it's WARP: asked of 1.1.1.1 and of www.cloudflare.com), two IP-location
+// services (GeoJS, from MaxMind's GeoLite2, the database most sites use: city and region; ipinfo's own, a second
+// opinion: they don't always agree, and a site that uses another may place you elsewhere) and Google's empty
+// page. Any answer from any of them means pages get through, even one that isn't what was asked for (a service
+// that turns away VPNs' addresses, or has had enough of them, still answered): {"seen": ...}, the place left out
+// if none said one. Otherwise {"trouble": {kind, detail}}, and tried again every 10 s:
 //   dns      the tunnel's DNS servers don't answer (and Cloudflare's and Quad9's, asked through it instead, don't)
+//   silent   the server sends nothing back at all after its handshake
 //   connect  nothing gets through: connections time out
 //   mtu      connections open but big packets don't come back (Bifrost tries a smaller packet size)
-//   http     sites answer, but not with pages
-// probe does the same for a configuration on its own, no proxy (a file just added).
+//   http     connections open, but encrypted ones fail, or sites don't answer on them
+// probe does the same for a configuration on its own, no proxy.
 
 import (
 	"bufio"
@@ -37,12 +42,17 @@ var (
 	// (tests: their own, and shorter waits)
 	checkWait = 12 * time.Second
 	testWait  = 6 * time.Second
-	traceURL  = "https://www.cloudflare.com/cdn-cgi/trace"
+	traceURLs = []string{"https://1.1.1.1/cdn-cgi/trace", "https://www.cloudflare.com/cdn-cgi/trace"}
 	geoURL    = "https://get.geojs.io/v1/ip/geo.json"
 	infoURL   = "https://ipinfo.io/json"
+	emptyURL  = "https://www.gstatic.com/generate_204"
+	reachName = "one.one.one.one" // (1.1.1.1's certificate's name)
 	// (asked through the tunnel when its own DNS servers don't answer)
 	fallbackDNS = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("9.9.9.9")}
 )
+
+// Less than this back from the server while a check ran: nothing but handshakes (92 bytes each) came back.
+const silentBytes = 200
 
 // What one IP-location database says.
 type place struct {
@@ -102,22 +112,38 @@ func client(d dialer, roots *tls.Config) (*http.Client, func()) {
 	return &http.Client{Transport: tr}, tr.CloseIdleConnections
 }
 
+// An answer that isn't what was asked for (a status that isn't 200, a page that isn't the one asked for, one cut
+// short): the site still answered, so pages get through.
+type badAnswer struct{ error }
+
+func (b badAnswer) Unwrap() error { return b.error }
+
+// Whether a site answered (what it said, or a badAnswer).
+func answered(err error) bool {
+	var b badAnswer
+	return err == nil || errors.As(err, &b)
+}
+
 func get(ctx context.Context, c *http.Client, url string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "bifrost-vpn/"+version)
-	req.Header.Set("Accept", "application/json, text/plain")
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bifrost-vpn/"+version)
+	req.Header.Set("Accept", "application/json, text/plain, */*")
 	res, err := c.Do(req)
 	if err != nil {
 		return nil, err
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {
-		return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
+		return nil, badAnswer{fmt.Errorf("%s answered %s", req.URL.Host, res.Status)}
 	}
-	return io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	b, err := io.ReadAll(io.LimitReader(res.Body, 64<<10))
+	if err != nil {
+		return nil, badAnswer{err}
+	}
+	return b, nil
 }
 
 // The trace page, fetched with d (the tunnel's dialer; roots: the system's).
@@ -128,7 +154,11 @@ func trace(ctx context.Context, d dialer, url string, roots *tls.Config) (seenAt
 	if err != nil {
 		return seenAt{}, err
 	}
-	return parseTrace(string(b))
+	s, err := parseTrace(string(b))
+	if err != nil {
+		return s, badAnswer{err}
+	}
+	return s, nil
 }
 
 // What an IP-location service said: its place, the address's owner (its network), the address.
@@ -176,7 +206,28 @@ func geo(ctx context.Context, d dialer, by, url string, roots *tls.Config) (geoA
 	if err != nil {
 		return geoAnswer{}, err
 	}
-	return parseGeo(by, b)
+	g, err := parseGeo(by, b)
+	if err != nil {
+		return g, badAnswer{err}
+	}
+	return g, nil
+}
+
+// Any page at all (Google's empty one): whether it answers.
+func empty(ctx context.Context, d dialer, url string, roots *tls.Config) error {
+	c, done := client(d, roots)
+	defer done()
+	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) bifrost-vpn/"+version)
+	res, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	res.Body.Close()
+	return nil
 }
 
 // The tunnel: names looked up through it, its dialer, its DNS servers swapped (netstack.Net; tests: others).
@@ -189,9 +240,12 @@ type tunnel interface {
 
 var _ tunnel = (*netstack.Net)(nil)
 
-// Whether pages get through the tunnel, and where sites see you through it; or what's wrong. note: the tunnel's
-// DNS servers didn't answer and others are asked through it instead (said, not trouble).
-func check(t tunnel, roots *tls.Config, note func(map[string]any)) (seenAt, *trouble) {
+// Whether pages get through the tunnel, and where sites see you through it; or what's wrong. rx: how much has
+// come back from the server so far (bytes). note: the tunnel's DNS servers didn't answer and others are asked
+// through it instead (said, not trouble).
+func check(t tunnel, roots *tls.Config, rx func() int64, note func(map[string]any)) (seenAt, *trouble) {
+	rx0 := rx()
+	nothingBack := func() bool { return rx()-rx0 < silentBytes }
 	// A name looked up: the tunnel's DNS servers; Cloudflare's and Quad9's through it if they don't answer.
 	lookup := func() error {
 		ctx, cancel := context.WithTimeout(context.Background(), testWait)
@@ -204,33 +258,57 @@ func check(t tunnel, roots *tls.Config, note func(map[string]any)) (seenAt, *tro
 		t.SetDNS(fallbackDNS)
 		if err2 := lookup(); err2 != nil {
 			t.SetDNS(own)
+			// (nothing gets through at all, or only names don't)
+			if tr := reach(t, roots, nothingBack); tr != nil {
+				return seenAt{}, tr
+			}
 			return seenAt{}, &trouble{"dns", "names can’t be looked up through it: its DNS server (" + addrs(own) + ") doesn’t answer, nor do Cloudflare’s or Quad9’s through it"}
 		}
 		note(map[string]any{"dns": addrs(fallbackDNS), "detail": "its own DNS server (" + addrs(own) + ") doesn’t answer: Cloudflare’s and Quad9’s are asked through it instead"})
 	}
-	// Cloudflare's trace page and the two IP-location services, at once.
+	// Cloudflare's trace page (two ways), the two IP-location services and Google's empty page, at once.
 	ctx, cancel := context.WithTimeout(context.Background(), checkWait)
 	defer cancel()
 	var (
 		wg              sync.WaitGroup
-		s               seenAt
-		errTrace        error
+		traces          = make([]seenAt, len(traceURLs))
+		errTraces       = make([]error, len(traceURLs))
 		g, info         geoAnswer
 		errGeo, errInfo error
+		errEmpty        error
 	)
+	for i, u := range traceURLs {
+		wg.Add(1)
+		go func() { defer wg.Done(); traces[i], errTraces[i] = trace(ctx, t, u, roots) }()
+	}
 	wg.Add(3)
-	go func() { defer wg.Done(); s, errTrace = trace(ctx, t, traceURL, roots) }()
 	go func() { defer wg.Done(); g, errGeo = geo(ctx, t, "GeoJS", geoURL, roots) }()
 	go func() { defer wg.Done(); info, errInfo = geo(ctx, t, "ipinfo", infoURL, roots) }()
+	go func() { defer wg.Done(); errEmpty = empty(ctx, t, emptyURL, roots) }()
 	wg.Wait()
-	if errTrace == nil || errGeo == nil || errInfo == nil {
-		if errTrace != nil {
-			// (the trace page didn't answer, a location service did: its country)
-			first := g
-			if errGeo != nil {
-				first = info
+	all := append(append([]error{}, errTraces...), errGeo, errInfo, errEmpty)
+	through := false
+	for _, err := range all {
+		if answered(err) {
+			through = true
+		}
+	}
+	if through {
+		// Where: the trace page's, or (it didn't say) a location service's country; their places.
+		var s seenAt
+		traced := false
+		for i, err := range errTraces {
+			if err == nil {
+				s, traced = traces[i], true
+				break
 			}
-			s = seenAt{IP: first.ip, Loc: first.Country}
+		}
+		if !traced {
+			if errGeo == nil {
+				s = seenAt{IP: g.ip, Loc: g.Country}
+			} else if errInfo == nil {
+				s = seenAt{IP: info.ip, Loc: info.Country}
+			}
 		}
 		for _, a := range []struct {
 			g   geoAnswer
@@ -245,26 +323,37 @@ func check(t tunnel, roots *tls.Config, note func(map[string]any)) (seenAt, *tro
 		}
 		return s, nil
 	}
-	// Nothing answered: what's wrong. A connection to 1.1.1.1 (no name needed), then TLS on it (big packets back).
+	if tr := reach(t, roots, nothingBack); tr != nil {
+		return seenAt{}, tr
+	}
+	return seenAt{}, &trouble{"http", "connections open, but sites don’t answer on them: " + errTraces[0].Error()}
+}
+
+// What's wrong when nothing answers: a connection to 1.1.1.1 (no name needed), then TLS on it (big packets
+// back); nil: both work. nothingBack: nothing's come back from the server since the check began.
+func reach(t tunnel, roots *tls.Config, nothingBack func() bool) *trouble {
 	dctx, dcancel := context.WithTimeout(context.Background(), testWait)
 	defer dcancel()
 	c, err := t.DialContext(dctx, "tcp", "1.1.1.1:443")
 	if err != nil {
-		return seenAt{}, &trouble{"connect", "nothing gets through it: connections to sites time out"}
+		if nothingBack() {
+			return &trouble{"silent", "the server takes the connection but sends nothing back through it"}
+		}
+		return &trouble{"connect", "nothing gets through it: connections to sites time out"}
 	}
 	defer c.Close()
-	cfg := &tls.Config{ServerName: "one.one.one.one"}
+	cfg := &tls.Config{ServerName: reachName}
 	if roots != nil {
 		cfg.RootCAs = roots.RootCAs
 	}
 	tc := tls.Client(c, cfg)
 	if err := tc.HandshakeContext(dctx); err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || strings.Contains(err.Error(), "timeout") {
-			return seenAt{}, &trouble{"mtu", "connections open, but big packets don’t come back through it"}
+			return &trouble{"mtu", "connections open, but big packets don’t come back through it"}
 		}
-		return seenAt{}, &trouble{"http", "connections open, but encrypted ones fail: " + err.Error()}
+		return &trouble{"http", "connections open, but encrypted ones fail: " + err.Error()}
 	}
-	return seenAt{}, &trouble{"http", "sites answer, but not with pages: " + errTrace.Error()}
+	return nil
 }
 
 func addrs(a []netip.Addr) string {
@@ -282,7 +371,7 @@ func watch(t tunnel, dev *device.Device) {
 	}
 	last := ""
 	for {
-		s, tr := check(t, nil, func(m map[string]any) { say(m) })
+		s, tr := check(t, nil, func() int64 { _, rx, _ := stats(dev); return rx }, func(m map[string]any) { say(m) })
 		if tr == nil {
 			say(map[string]any{"seen": s})
 			return
@@ -348,7 +437,7 @@ func probe(text string, mtu int) {
 	}
 	ms := time.Since(t0).Milliseconds()
 	out := map[string]any{"ms": ms, "endpoint": resolved[0]}
-	s, tr := check(tnet, nil, func(m map[string]any) { out["dns"] = m["dns"] })
+	s, tr := check(tnet, nil, func() int64 { _, rx, _ := stats(dev); return rx }, func(m map[string]any) { out["dns"] = m["dns"] })
 	if tr != nil {
 		out["trouble"] = tr
 	} else {

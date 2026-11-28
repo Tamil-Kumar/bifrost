@@ -71,6 +71,7 @@ type netTun struct {
 	dnsMu     sync.Mutex
 	dnsCache  map[string]dnsEntry
 	dnsFlight map[string]*dnsCall
+	dnsGen    uint64 // (SetDNS: look-ups started before it neither keep their answers nor are joined)
 }
 
 type dnsEntry struct {
@@ -806,12 +807,15 @@ func (tnet *Net) DNS() []netip.Addr {
 	return tnet.dnsServers
 }
 
-// Other DNS servers (still through the tunnel): the tunnel's own don't answer. What was kept is forgotten.
+// Other DNS servers (still through the tunnel): the tunnel's own don't answer. What was kept is forgotten, and
+// look-ups still waiting on the old ones aren't joined: a name asked for now is asked of these.
 func (tnet *Net) SetDNS(servers []netip.Addr) {
 	tnet.dnsMu.Lock()
 	defer tnet.dnsMu.Unlock()
 	tnet.dnsServers = servers
 	tnet.dnsCache = map[string]dnsEntry{}
+	tnet.dnsFlight = map[string]*dnsCall{}
+	tnet.dnsGen++
 }
 
 func (tnet *Net) LookupContextHost(ctx context.Context, host string) ([]string, error) {
@@ -849,13 +853,16 @@ func (tnet *Net) LookupContextHost(ctx context.Context, host string) ([]string, 
 	if !ok {
 		call = &dnsCall{done: make(chan struct{})}
 		tnet.dnsFlight[key] = call
+		gen := tnet.dnsGen
 		go func() {
 			lctx, cancel := context.WithTimeout(tnet.ctx, 20*time.Second)
 			addrs, ttl, err := tnet.lookup(lctx, host)
 			cancel()
 			tnet.dnsMu.Lock()
-			delete(tnet.dnsFlight, key)
-			if err == nil && len(addrs) > 0 {
+			if tnet.dnsFlight[key] == call {
+				delete(tnet.dnsFlight, key)
+			}
+			if err == nil && len(addrs) > 0 && gen == tnet.dnsGen {
 				keep := min(max(ttl, dnsKeepMin), dnsKeepMax)
 				if len(tnet.dnsCache) >= tnet.opts.DNSCacheMax {
 					at := time.Now()

@@ -12,7 +12,7 @@ const BYPASS = ['<local>', '*.local', '*.lan', '*.home.arpa', '*.internal', '10.
 function parseConf(text) {
   const t = String(text || '').replace(/\r\n?/g, '\n');
   let section = '';
-  const out = { privateKey: false, addresses: [], peers: [], key: '' };
+  const out = { privateKey: false, addresses: [], dns: [], peers: [], key: '' };
   t.split('\n').forEach((raw, i) => {
     // (a [Peer]'s first comment: the server's name, in Proton VPN's files: "# JP-FREE#3")
     const comment = /^\s*#\s*(\S.*?)\s*$/.exec(raw);
@@ -33,6 +33,7 @@ function parseConf(text) {
     if (section === 'interface') {
       if (name === 'privatekey') { if (!key(value)) throw new Error('its PrivateKey isn’t a WireGuard key'); out.privateKey = true; out.key = value; }
       if (name === 'address') out.addresses.push(...value.split(',').map((s) => s.trim()).filter(Boolean));
+      if (name === 'dns') out.dns.push(...value.split(',').map((s) => s.trim()).filter(Boolean));
     } else if (section === 'peer') {
       const p = out.peers[out.peers.length - 1];
       if (name === 'publickey') { if (!key(value)) throw new Error('a PublicKey isn’t a WireGuard key'); p.publicKey = value; }
@@ -48,10 +49,23 @@ function parseConf(text) {
   }
   const server = out.peers[0].name;
   return {
-    endpoint: out.peers[0].endpoint, addresses: out.addresses, server: /^[\w.#-]{2,40}$/.test(server) ? server : '',
+    endpoint: out.peers[0].endpoint, addresses: out.addresses, dns: out.dns, server: /^[\w.#-]{2,40}$/.test(server) ? server : '',
     // (the same file again, or the same key to the same server: one location, not two)
     same: out.key + ' ' + out.peers[0].publicKey + ' ' + out.peers[0].endpoint,
+    // Proton VPN's: its address in the tunnel 10.2.0.2, its DNS server Proton's 10.2.0.1 (every one of its files)
+    proton: out.addresses.some((a) => /^10\.2\.0\.2(\/32)?$/.test(a)) && out.dns.includes('10.2.0.1'),
+    free: /-FREE#\d+$/i.test(server),
   };
+}
+
+// A WireGuard file with another key (another file's, from the same VPN): its server, your key.
+function withKey(conf, key) {
+  return String(conf).replace(/^(\s*PrivateKey\s*=\s*)\S+/mi, (_m, pre) => pre + key);
+}
+// Its key.
+function keyOf(conf) {
+  const m = /^\s*PrivateKey\s*=\s*(\S+)/mi.exec(String(conf));
+  return m ? m[1] : '';
 }
 
 // A country's code (ISO 3166-1), if it is one.
@@ -103,4 +117,4 @@ function withPort(conf, port) {
   return conf.replace(/^(\s*Endpoint\s*=\s*)(\[[^\]]+\]|[^\s:]+):\d+/mi, (_m, pre, host) => `${pre}${host}:${port}`);
 }
 
-module.exports = { parseConf, withPort, BYPASS, WARP_PORTS, guessCountry, isCountry, siteOf, bypassRules };
+module.exports = { parseConf, withPort, withKey, keyOf, BYPASS, WARP_PORTS, guessCountry, isCountry, siteOf, bypassRules };

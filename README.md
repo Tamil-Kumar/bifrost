@@ -230,21 +230,35 @@ then as seen through it, with its flag (common/flags.js: simplified, Windows has
 again (the same key, server and endpoint) replaces its copy rather than adding a second.
 
 Connected means pages get through, not only that the server answered: a WireGuard handshake can succeed while
-nothing comes back (a server's IPv6 that's broken, its DNS server down, big packets that don't fit the path).
-After the handshake the helper checks for itself (tools/vpn/seen.go): a name looked up, then Cloudflare's trace
-page (`ip`, `loc`, `warp`) and two IP-location services, GeoJS (MaxMind's GeoLite2, which most sites use: the
-city) and ipinfo, fetched through the tunnel. Then it's connected, and the popover says where sites see you
-("Sites see you in Tokyo, Japan", the address), by the country most of them agree on; one that disagrees is
-said too (ipinfo puts some Canadian servers of M247, a Manchester hosting company, in Manchester), since a site
-that uses that database will too. Otherwise the state is `stalled`, with what's wrong (`dns`: Cloudflare's and
-Quad9's DNS servers are asked through the tunnel instead first; `connect`: nothing gets through; `mtu`:
-connections open but big packets don't come back, and Bifrost starts it again with MTU 1280; `http`), pages wait
-rather than going around it, the helper checks again every 10 s, and after 30 s it's started again once.
-"Copy details" copies how it is for a report, without keys. The tunnel's packet size is 1280 unless a file says
-(wg-quick's 1420 needs a full 1500 on the way), and sites' IPv4 addresses are tried first (IPv6 after 0.3 s):
-IPv6 inside VPNs is hit or miss. A file just added is tried on its own the same way (`bifrost-vpn probe`: its
-handshake's time, where it puts you; what's wrong; or that it didn't answer), unless one of your files is in
-use: a free plan has one connection.
+nothing comes back (a server's IPv6 that's broken, its DNS server down, big packets that don't fit the path, a
+server that takes the connection and sends nothing: Proton's free plan when another device has its one
+connection). After the handshake the helper checks for itself (tools/vpn/seen.go): a name looked up, then, all
+at once, Cloudflare's trace page (`ip`, `loc`, `warp`; from 1.1.1.1 and from www.cloudflare.com), two
+IP-location services, GeoJS (MaxMind's GeoLite2, which most sites use: the city) and ipinfo, and Google's empty
+page, fetched through the tunnel. Any answer from any of them means pages get through, even one that isn't what
+was asked for (a service that turns VPNs' addresses away, or has had too many requests from one, still
+answered). Then it's connected, and the popover says where sites see you ("Sites see you in Tokyo, Japan", the
+address), by the country most of them agree on, or only what it's connected to if none said; one that disagrees
+is said too (ipinfo puts some Canadian servers of M247, a Manchester hosting company, in Manchester), since a
+site that uses that database will too. Otherwise the state is `stalled`, with what's wrong (`dns`: Cloudflare's
+and Quad9's DNS servers are asked through the tunnel instead first; `silent`: nothing at all comes back from the
+server after its handshake; `connect`: nothing gets through; `mtu`: connections open but big packets don't come
+back, and Bifrost starts it again with MTU 1280; `http`: encrypted connections fail), pages wait rather than
+going around it, the helper checks again every 10 s, and after 30 s it's started again once. For a Proton file
+the popover says what its free plan's one connection means (Proton VPN on somewhere else: its app, a phone,
+Bifrost on another computer). "Copy details" copies how it is for a report, without keys. The tunnel's packet
+size is 1280 unless a file says (wg-quick's 1420 needs a full 1500 on the way), and sites' IPv4 addresses are
+tried first (IPv6 after 0.3 s): IPv6 inside VPNs is hit or miss.
+
+Proton VPN's files (its addresses: 10.2.0.2 in the tunnel, DNS 10.2.0.1) share one key, as Proton VPN's own app
+has one key for whichever server. Each file Proton's site makes has a key of its own, and to Proton each key is a
+device: the free plan carries one at a time, and a key just let go of still counts for a few minutes, so going
+from one file to another on their own keys got the new one nothing back until then. The key of the Proton file
+that last got pages through (vpn.json's `protonKey`) is used with every Proton file's server; one whose server
+doesn't answer it in 7 s, or sends nothing back on it, gets its own key, which is then the one they share. Forgetting the file a key is from
+forgets the key too. A file just added isn't tried on its own (another connection): its country is its server's
+name's until it's used; Settings' test button tries one (`bifrost-vpn probe`: its handshake's time, where it puts
+you, what's wrong, or that it didn't answer), never while one of your files is in use.
 
 Sites that skip it (`vpn.bypass`: a bank or a school's site that turns VPNs away) go straight, their subdomains
 too, with WebRTC as usual on them: the popover's switch for the site you're on, or Settings. `vpn.scope`
@@ -285,11 +299,15 @@ Cloudflare's trace page through it (warp=on), checks where the helper says sites
 trace page. `go test` in tools/vpn checks its WireGuard files, its proxy and its network stack (two of them wired to
 each other: downloads, an echo, names kept, a DNS server that loses questions, IPv6 that doesn't get through;
 `-bench .` for how fast, near and up to 50 ms away), the trace page and the location services read, and the
-check's verdicts (pages through; its DNS down, Cloudflare's through it instead; nothing through; big packets lost;
-no pages). tests/unit/vpn-view.test.mjs: which country the popover says, and the one that disagrees. The e2e
-suite (tests/e2e/vpn.mjs) uses a stand-in helper, tests/e2e/tools/fake-vpn.mjs (the same commands, a real SOCKS5
-proxy, no tunnel; from its control file, where each endpoint "puts you", where a database disagrees, and which
-endpoints' pages don't get through: their connections held).
+check's verdicts (pages through; the trace page or every site turning it away, still through; its DNS down,
+Cloudflare's through it instead; no DNS at all; nothing through; nothing back from the server; big packets lost;
+encrypted connections failing), and other DNS servers asked at once, not after the old ones' look-up.
+tests/unit/vpn-view.test.mjs: which country the popover says, the one that disagrees, and what's wrong said
+(Proton's one connection where it's probably that); tests/unit/vpn.test.mjs: Proton's files told apart and one
+used with another's key. The e2e suite (tests/e2e/vpn.mjs) uses a stand-in helper, tests/e2e/tools/fake-vpn.mjs
+(the same commands, a real SOCKS5 proxy, no tunnel; from its control file, where each endpoint "puts you", where
+a database disagrees, which endpoints' pages don't get through: their connections held, which say nowhere, and
+which only answer one key; it writes down the key each run used).
 `BIFROST_VPN_DEBUG=1` makes the helper say everything WireGuard does.
 
 ### Catppuccin for every site

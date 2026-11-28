@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { parseConf, withPort, BYPASS, WARP_PORTS, guessCountry, siteOf, bypassRules } = require(path.join(ROOT, 'src', 'main', 'vpn-conf.js'));
+const { parseConf, withPort, withKey, keyOf, BYPASS, WARP_PORTS, guessCountry, siteOf, bypassRules } = require(path.join(ROOT, 'src', 'main', 'vpn-conf.js'));
 
 let pass = 0, fail = 0;
 function check(name, fn) {
@@ -38,6 +38,19 @@ check('a file from Proton VPN: taken, with its server’s name (the [Peer]’s c
   assert(parseConf(PROTON.replace(/\n/g, '\r\n')).same === r.same, 'line ends');
   assert(parseConf(PROTON.replace('185.107.56.1', '185.107.56.2')).same !== r.same && parseConf(PROTON.replace(KEY, PEER)).same !== r.same, 'not the same');
   assert(!parseConf(WARP).server, 'WARP’s has no server name');
+});
+check('Proton VPN’s files told apart (its addresses: 10.2.0.2 in the tunnel, DNS 10.2.0.1; free: its server’s name), and one used with another’s key', () => {
+  const r = parseConf(PROTON);
+  assert(r.proton && r.free && r.dns.join() === '10.2.0.1', JSON.stringify(r));
+  // (since March 2026, with IPv6 too)
+  const v6 = PROTON.replace('Address = 10.2.0.2/32', 'Address = 10.2.0.2/32, 2a07:b944::2:2/128').replace('DNS = 10.2.0.1', 'DNS = 10.2.0.1, 2a07:b944::2:1').replace('# NL-FREE#1', '# NL#211');
+  const r6 = parseConf(v6);
+  assert(r6.proton && !r6.free, 'IPv6, paid: ' + JSON.stringify(r6));
+  assert(!parseConf(WARP).proton && !parseConf(PROTON.replace('DNS = 10.2.0.1', 'DNS = 1.1.1.1')).proton && !parseConf(PROTON.replace('10.2.0.2/32', '10.64.0.7/32')).proton, 'not Proton’s');
+  const other = 'cCnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
+  const k = withKey(v6, other);
+  assert(keyOf(k) === other && keyOf(v6) === KEY && k.replace(other, KEY) === v6, 'another key: ' + k);
+  assert(parseConf(k).endpoint === r6.endpoint && parseConf(k).same !== r6.same, 'its server kept');
 });
 check('where a file probably puts you: Proton VPN’s server names (free, by state, Secure Core), Mullvad’s and Proton’s file names; nothing from names that only look like one', () => {
   const cases = [['JP-FREE#3', '', 'JP'], ['US-NY#12', '', 'US'], ['US-CA#5', '', 'US'], ['CH-US#1', '', 'US'], ['IS-DE#1', '', 'DE'], ['CH-FREE#2', '', 'CH'], ['NO#21', '', 'NO'],

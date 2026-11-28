@@ -127,17 +127,18 @@ func (f *fakeTunnel) DNS() []netip.Addr     { return f.servers }
 func (f *fakeTunnel) SetDNS(s []netip.Addr) { f.servers = s }
 
 func TestCheck(t *testing.T) {
-	checkWait, testWait = 2*time.Second, time.Second
-	defer func() { checkWait, testWait = 12*time.Second, 6*time.Second }()
-	var down atomic.Bool
+	checkWait, testWait, reachName = 2*time.Second, time.Second, "example.com"
+	defer func() { checkWait, testWait, reachName = 12*time.Second, 6*time.Second, "one.one.one.one" }()
+	var down, traceDown atomic.Bool
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		geoDown := down.Load()
 		switch {
-		case r.URL.Path == "/cdn-cgi/trace" && !geoDown:
+		case down.Load():
+			http.Error(w, "VPNs not welcome", http.StatusForbidden)
+		case r.URL.Path == "/cdn-cgi/trace" && !traceDown.Load():
 			fmt.Fprint(w, strings.Replace(strings.Replace(sampleTrace, "loc=jp", "loc=ca", 1), "colo=NRT", "colo=YUL", 1))
-		case r.URL.Path == "/v1/ip/geo.json" && !geoDown:
+		case r.URL.Path == "/v1/ip/geo.json":
 			fmt.Fprint(w, sampleGeoJS)
-		case r.URL.Path == "/json" && !geoDown:
+		case r.URL.Path == "/json":
 			fmt.Fprint(w, sampleIPInfo)
 		default:
 			http.NotFound(w, r)
@@ -154,26 +155,49 @@ func TestCheck(t *testing.T) {
 	noted := func(m *[]map[string]any) func(map[string]any) {
 		return func(x map[string]any) { *m = append(*m, x) }
 	}
+	// (what's come back from the server: growing, or only the handshake's)
+	var got atomic.Int64
+	back := func() int64 { return got.Add(1000) }
+	none := func() int64 { return 92 }
+	at := srv.Listener.Addr().String()
 
 	// pages through it: the trace page's country, both services' places, the network's owner
 	var notes []map[string]any
-	s, tr := check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes))
+	s, tr := check(&fakeTunnel{addr: at, dnsOK: always, servers: own}, roots, back, noted(&notes))
 	if tr != nil || s.Loc != "CA" || s.Colo != "YUL" || len(s.Places) != 2 || s.Places[0].City != "Montreal" || s.Places[1].City != "Manchester" || s.Org != "M247 Europe SRL" || len(notes) != 0 {
 		t.Fatalf("through it: %+v %+v %v", s, tr, notes)
 	}
+	// the trace page turns it away: the location services' country
+	traceDown.Store(true)
+	s, tr = check(&fakeTunnel{addr: at, dnsOK: always, servers: own}, roots, back, noted(&notes))
+	traceDown.Store(false)
+	if tr != nil || s.Loc != "CA" || s.IP != "149.88.20.10" || len(s.Places) != 2 {
+		t.Fatalf("no trace: %+v %+v", s, tr)
+	}
+	// every site turns VPNs away: still through (they answered), nowhere said
+	down.Store(true)
+	s, tr = check(&fakeTunnel{addr: at, dnsOK: always, servers: own}, roots, back, noted(&notes))
+	down.Store(false)
+	if tr != nil || s.Loc != "" || s.IP != "" || len(s.Places) != 0 {
+		t.Fatalf("turned away: %+v %+v", s, tr)
+	}
 	// its own DNS server doesn't answer, Cloudflare's through it does: said, and pages still get through
-	ft := &fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: notOwn, servers: own}
-	s, tr = check(ft, roots, noted(&notes))
+	ft := &fakeTunnel{addr: at, dnsOK: notOwn, servers: own}
+	s, tr = check(ft, roots, back, noted(&notes))
 	if tr != nil || s.Loc != "CA" || len(notes) != 1 || !strings.Contains(fmt.Sprint(notes[0]["dns"]), "1.1.1.1") || ft.servers[0].String() != "1.1.1.1" {
 		t.Fatalf("its DNS: %+v %+v %v", s, tr, notes)
 	}
-	// no DNS server answers at all
-	if _, tr = check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: never, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "dns" || !strings.Contains(tr.Detail, "10.2.0.1") {
+	// no DNS server answers at all (connections do)
+	if _, tr = check(&fakeTunnel{addr: at, dnsOK: never, servers: own}, roots, back, noted(&notes)); tr == nil || tr.Kind != "dns" || !strings.Contains(tr.Detail, "10.2.0.1") {
 		t.Fatalf("no DNS: %+v", tr)
 	}
-	// nothing gets through
-	if _, tr = check(&fakeTunnel{noDial: true, dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "connect" {
+	// nothing gets through, something comes back
+	if _, tr = check(&fakeTunnel{noDial: true, dnsOK: always, servers: own}, roots, back, noted(&notes)); tr == nil || tr.Kind != "connect" {
 		t.Fatalf("nothing through: %+v", tr)
+	}
+	// nothing comes back at all after the handshake (names neither): the server's silent
+	if _, tr = check(&fakeTunnel{noDial: true, dnsOK: never, servers: own}, roots, none, noted(&notes)); tr == nil || tr.Kind != "silent" {
+		t.Fatalf("silent: %+v", tr)
 	}
 	// connections open, nothing comes back on them (big packets lost)
 	silent, _ := net.Listen("tcp", "127.0.0.1:0")
@@ -187,12 +211,19 @@ func TestCheck(t *testing.T) {
 			defer c.Close()
 		}
 	}()
-	if _, tr = check(&fakeTunnel{addr: silent.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "mtu" {
+	if _, tr = check(&fakeTunnel{addr: silent.Addr().String(), dnsOK: always, servers: own}, roots, back, noted(&notes)); tr == nil || tr.Kind != "mtu" {
 		t.Fatalf("big packets: %+v", tr)
 	}
-	// sites answer, not with pages
-	down.Store(true)
-	if _, tr = check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "http" {
-		t.Fatalf("no pages: %+v", tr)
+	// encrypted connections fail (a certificate that isn't trusted on the way: httptest's servers all have the
+	// same one, so here none's trusted)
+	untrusted := &tls.Config{RootCAs: x509.NewCertPool(), ServerName: "example.com"}
+	if _, tr = check(&fakeTunnel{addr: at, dnsOK: always, servers: own}, untrusted, back, noted(&notes)); tr == nil || tr.Kind != "http" {
+		t.Fatalf("encrypted ones: %+v", tr)
+	}
+}
+
+func TestAnswered(t *testing.T) {
+	if !answered(nil) || !answered(badAnswer{errors.New("403")}) || !answered(fmt.Errorf("x: %w", badAnswer{errors.New("y")})) || answered(errors.New("i/o timeout")) {
+		t.Fatal("answered")
 	}
 }

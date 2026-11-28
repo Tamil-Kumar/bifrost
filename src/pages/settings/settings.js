@@ -877,7 +877,7 @@ function vpnWidget() {
             : s.state === 'checking' ? 'Checking that pages get through…' : s.state === 'signing-up' ? 'Signing up with Cloudflare…' : (s.note || `Connecting to ${name}…`);
     const sub = !s.on ? (warp ? 'Cloudflare WARP, near you, when it’s on' : f ? `${vpnPlace(f)} when it’s on` : 'Add a location below')
       : live ? [s.seen && s.seen.ip, warp ? 'Cloudflare WARP' : f && (f.server || f.name), `connected ${since(s.since)}`, `${mb(s.rx)} in, ${mb(s.tx)} out`].filter(Boolean).join(' · ')
-        : s.state === 'stalled' ? troubleText(s.trouble && s.trouble.kind) + ' Pages wait: nothing goes around the VPN.'
+        : s.state === 'stalled' ? troubleText(s.trouble && s.trouble.kind, s.location === 'warp' ? null : s.file) + ' Pages wait: nothing goes around the VPN.'
           : s.state === 'error' ? `${s.error}${s.note ? '. ' + s.note : ''}. Pages wait for it: nothing goes around it.` : name;
     return h('div.vpn-card.' + k, null,
       h('div.vpn-card-row', null,
@@ -897,7 +897,7 @@ function vpnWidget() {
     const w = f ? whereSeen(f.seen) : s.warpSeen && whereSeen(s.warpSeen);
     const title = f ? vpnPlace(f) : 'Near you';
     const sub = f
-      ? [f.server && f.server !== title ? f.server : f.name, w && w.city, f.endpoint, f.problem ? troubleText(f.problemKind) : '', f.guessed && !f.problem ? 'country from its server’s name until it’s used' : ''].filter(Boolean).join(' · ')
+      ? [f.server && f.server !== title ? f.server : f.name, w && w.city, f.endpoint, f.problem ? troubleText(f.problemKind, f) : '', f.guessed && !f.problem ? 'country from its server’s name until it’s used' : ''].filter(Boolean).join(' · ')
       : [w ? w.label : '', 'Cloudflare WARP: free, the fastest, keeps your country'].filter(Boolean).join(' · ');
     const chip = !f ? h('span.vpn-chip.fast', null, 'Fastest')
       : f.probing ? h('span.vpn-chip.wait', null, 'Checking…')
@@ -907,7 +907,7 @@ function vpnWidget() {
       flagTile(f ? codeOf(f) : '', 'md', { guess: f && f.guessed, icon: icon('location'), cls: live ? 'live' : '' }),
       h('span.vpn-loc-text', null, h('b', null, title, sel ? h('span.vpn-badge-sel', null, live ? 'In use' : 'Chosen') : null), h('small', null, sub)), chip);
     return h('div.vpn-loc' + (sel ? '.sel' : ''), { dataset: { loc: id }, title: f && f.problem ? f.problem : null }, pick,
-      f ? h('button.icon-btn', { type: 'button', title: 'Try it again: does it answer, where does it put you', disabled: f.probing || (s.running && s.running.startsWith('file:')), onclick: async () => { try { await wb.invoke('vpn:probe', f.id); } catch (e) { toast({ text: plain(e), iconName: 'warn' }); } } }, icon('reload')) : null,
+      f ? h('button.icon-btn', { type: 'button', title: s.running && s.running.startsWith('file:') ? 'Test it once the VPN isn’t on one of your files (a free plan has one connection)' : 'Test it: does it answer, where does it put you', disabled: f.probing || s.files.some((x) => x.probing) || (s.running && s.running.startsWith('file:')), onclick: async () => { try { await wb.invoke('vpn:probe', f.id); } catch (e) { toast({ text: plain(e), iconName: 'warn' }); } } }, icon('reload')) : null,
       f ? h('button.icon-btn', { type: 'button', title: 'Forget this location', onclick: async () => {
         if (!(await confirmDialog(`Forget ${vpnPlace(f)}?`, { detail: `Bifrost keeps its own copy of ${f.name}.conf; this deletes that copy.${sel && s.on ? ' The VPN turns off: it was using it.' : ''}`, ok: 'Forget' }))) return;
         vpnState = await wb.invoke('vpn:forget', 'file', f.id); draw();
@@ -933,7 +933,7 @@ function vpnWidget() {
       card(s),
       h('div.vpn-set-block', null,
         h('b', null, 'Locations'),
-        h('p.hint', null, 'Cloudflare WARP keeps you near where you are. To appear in another country, add WireGuard files from a VPN. Proton VPN’s free plan has servers in 10 countries (the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland, Singapore): sign in at Proton VPN, go to Downloads → WireGuard configuration, pick the free server with the lowest load for each country, Create, then Download. Bifrost offers to add each file as it downloads; downloaded in another browser, Import from Downloads finds them. It tries each one you add.'),
+        h('p.hint', null, 'Cloudflare WARP keeps you near where you are. To appear in another country, add WireGuard files from a VPN. Proton VPN’s free plan has servers in 10 countries (the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland, Singapore): sign in at Proton VPN, go to Downloads → WireGuard configuration, pick the free server with the lowest load for each country, Create, then Download. Bifrost offers to add each file as it downloads; downloaded in another browser, Import from Downloads finds them. Proton’s free plan carries one device at a time: its files share one key here, as its app has one, and are for one computer at a time.'),
         h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Locations' }, locRow(s, null), ...s.files.map((f) => locRow(s, f))),
         h('div.btn-row', null,
           h('button.btn.small' + (found.length ? '.primary' : ''), { type: 'button', disabled: !found.length, title: found.length ? found.map((f) => f.name + '.conf').join('\n') : 'No WireGuard files in Downloads that aren’t locations already',

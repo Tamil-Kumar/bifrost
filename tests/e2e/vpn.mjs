@@ -7,13 +7,16 @@
 //    through the proxy
 //  · nothing around it: its helper gone, pages don't load and sites aren't asked; it's back by itself
 //  · off: pages straight to sites again
-//  · your WireGuard file: checked, kept, its country from its server's name, tried on its own, used; one that
-//    isn't one turned away
-//  · locations: several files at once, each tried (one that doesn't answer said so), picked in the popover: there,
-//    and sites see you there; none tried while one of yours is in use
+//  · your WireGuard file: checked, kept, its country from its server's name, not tried on its own (another
+//    connection), used; one that isn't one turned away
+//  · locations: several files at once, none tried; picked in the popover: there (on the key Proton's files share),
+//    and sites see you there; tested when asked (one that doesn't answer said so), never while one of yours is in use
 //  · pages that don't get through a location's server: stalled, not connected, saying why; pages held; the
 //    details copied; another location fine
 //  · big packets lost: smaller ones tried by itself; a database that places the server elsewhere, said
+//  · Proton's shared key: a server that doesn't answer it, or sends nothing back on it, gets the file's own; no
+//    site saying where: still connected; a server that sends nothing back on a file's own key: Proton's one
+//    connection said
 //  · a site that skips it: straight to that site, the rest through it; WebRTC as usual there
 //  · private windows only: the others straight, private ones through it
 //  · a WireGuard file downloaded in Bifrost: offered as a location, added and gone to
@@ -193,31 +196,34 @@ try {
   });
 
   let nl;
-  await R.step('a WireGuard file of yours (Proton VPN’s): checked, kept, its country from its server’s name (NL-FREE#1), tried on its own while the VPN’s off, used: sites see you in the Netherlands; a file that isn’t one turned away, saying why', async () => {
+  await R.step('a WireGuard file of yours (Proton VPN’s): checked, kept, its country from its server’s name (NL-FREE#1), not tried on its own (another connection), used: sites see you in the Netherlands, and its key is the one Proton’s files share; a file that isn’t one turned away, saying why', async () => {
     ctrl({ seen: WHERE });
     const r = await t.main((_, text) => global.__bifrost.vpn.importFiles([{ text: '{"not": "wireguard"}', name: 'nope.conf' }, { text, name: 'proton-nl-free.conf' }], { use: true }), PROTON);
     assert(r.errors.length === 1 && r.errors[0].name === 'nope' && /name = value/.test(r.errors[0].error), JSON.stringify(r.errors));
     assert(r.added.length === 1 && r.added[0].server === 'NL-FREE#1' && r.added[0].country === 'NL' && r.added[0].guessed, JSON.stringify(r.added));
     nl = r.added[0].id;
     assert((await get('vpn.source')) === 'file' && (await get('vpn.file')) === nl, 'the settings');
-    // (tried on its own: it answers, and puts you in the Netherlands)
-    const tried = await until(async () => { const s = await status(); const f = s.files.find((x) => x.id === nl); return f && f.ms && !f.probing ? f : null; }, 6000, 'it to be tried');
-    assert(tried.ms === 41 && tried.seen && tried.seen.loc === 'NL' && !tried.guessed && fake().some((o) => o.probe === '185.107.56.1:51820'), JSON.stringify(tried));
+    // (not tried on its own: Proton's free plan has one connection)
+    await sleep(600);
+    assert(!fake().some((o) => o.probe), 'tried on its own: ' + JSON.stringify(fake().filter((o) => o.probe)));
+    assert(r.added[0].proton && r.added[0].free, 'not taken for Proton’s free plan’s: ' + JSON.stringify(r.added[0]));
     await set('vpn.on', true);
     const s = await connected('connected through the file');
-    assert(s.source === 'file' && s.location === nl && s.endpoint === '185.107.56.1:51820' && s.file && s.file.name === 'proton-nl-free', JSON.stringify(s));
-    assert(fake().some((o) => o.run === '185.107.56.1:51820'), 'run with the file');
+    assert(s.source === 'file' && s.location === nl && s.endpoint === '185.107.56.1:51820' && s.file && s.file.name === 'proton-nl-free' && s.file.country === 'NL' && !s.file.guessed && !s.keyFrom, JSON.stringify(s));
+    assert(fake().some((o) => o.run === '185.107.56.1:51820' && o.key === KEYS.a), 'run with the file');
+    const shared = await t.main(() => global.__bifrost.vpn.readSecrets().protonKey);
+    assert(shared && shared.key === KEYS.a && shared.from === nl, 'the key Proton’s files share: ' + JSON.stringify(shared && shared.from));
     const p = await open('http://site.test/file');
     assert(p.text.startsWith('hello from site.test/file'), p.text);
     await popoverOpen();
     const pop = await until(() => t.ui(() => { const el = document.querySelector('.vpn-pop .vpn'); const w = el.querySelector('.vpn-hero.on'); return w && /Netherlands/.test(w.textContent) ? { title: w.querySelector('.vpn-title').textContent, where: w.textContent, flag: !!w.querySelector('.vf svg.flag-svg'), sel: [...el.querySelectorAll('.vpn-loc.sel')].map((c) => c.textContent).join('') } : null; }), 4000, 'the popover');
-    assert(pop.title === 'Amsterdam, Netherlands' && pop.flag && /185\.107\.56\.9/.test(pop.where) && /NL-FREE#1/.test(pop.where) && /NL-FREE#1/.test(pop.sel) && /Amsterdam/.test(pop.sel) && /41 ms/.test(pop.sel), JSON.stringify(pop));
+    assert(pop.title === 'Amsterdam, Netherlands' && pop.flag && /185\.107\.56\.9/.test(pop.where) && /NL-FREE#1/.test(pop.where) && /NL-FREE#1/.test(pop.sel) && /Amsterdam/.test(pop.sel), JSON.stringify(pop));
     await closePopover();
     await closeTabs();
   });
 
   let jp;
-  await R.step('locations: three files at once, from Proton VPN’s free servers (Japan, the United States, one whose server doesn’t answer): none tried while one of yours is in use; picked in the popover, Japan: the VPN goes there and sites see you in Japan; then, on WARP, the others are tried', async () => {
+  await R.step('locations: three files at once, from Proton VPN’s free servers (Japan, the United States, one whose server doesn’t answer): none tried; picked in the popover, Japan: the VPN goes there, on the key Proton’s files share (the Netherlands’), and sites see you in Japan; then, on WARP, each tested when asked', async () => {
     ctrl({ seen: WHERE, dead: ['198.51.100.4:51820'] });
     const probes = fake().filter((o) => o.probe).length;
     const r = await t.main((_, items) => global.__bifrost.vpn.importFiles(items), [
@@ -240,7 +246,9 @@ try {
     const runs = fake().filter((o) => o.run).length;
     await t.ui((id) => document.querySelector(`.vpn-pop .vpn-loc[data-loc="${id}"]`).click(), jp);
     await until(async () => { const s = await status(); return s.location === jp && s.state === 'connected' && s.seen && s.seen.loc === 'JP' ? s : null; }, 8000, 'Japan');
-    assert(fake().slice(0).filter((o) => o.run).length > runs && fake().filter((o) => o.run).pop().run === '138.199.21.7:51820', 'not run with Japan’s file');
+    const last = fake().filter((o) => o.run).pop();
+    assert(fake().filter((o) => o.run).length > runs && last.run === '138.199.21.7:51820' && last.key === KEYS.a, 'not run with Japan’s server on the shared key: ' + JSON.stringify(last));
+    assert((await status()).keyFrom === 'proton-nl-free', 'whose key: ' + (await status()).keyFrom);
     const w = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero.on'); return e && /Japan/.test(e.textContent) ? e.textContent : null; }), 4000, 'the popover to say Japan');
     assert(/Sites see you in/.test(w) && /Tokyo, Japan/.test(w) && /138\.199\.21\.70/.test(w), w);
     const btn = await t.ui(() => document.querySelector('#toolbar [data-tb="vpn"]').title);
@@ -248,10 +256,13 @@ try {
     await closePopover();
     const p = await open('http://other.test/japan');
     assert(p.text.startsWith('hello from other.test/japan'), p.text);
-    // (on WARP: the ones not tried yet are, and one that doesn't answer says so)
+    // (tested while one of yours is in use: not)
+    assert((await t.main((_, id) => global.__bifrost.vpn.probe(id), r.added[1].id)) === null && !fake().some((o) => o.probe), 'tested while one of yours is in use');
+    // (on WARP: each tested when asked, and one that doesn't answer says so)
     await set('vpn.source', 'warp');
     await connected('on WARP');
     for (const f of (await status()).files.filter((x) => !x.ms && !x.problem)) await t.main((_, id) => global.__bifrost.vpn.probe(id), f.id);
+    assert(fake().filter((o) => o.probe).every((o) => o.key === KEYS.a), 'tested on their own keys: ' + JSON.stringify(fake().filter((o) => o.probe)));
     const after = (await status()).files;
     const pl = after.find((f) => f.country === 'PL'), us = after.find((f) => f.country === 'US');
     assert(/no answer from 198\.51\.100\.4:51820/.test(pl.problem) && us.ms === 41 && !us.problem, JSON.stringify(after));
@@ -278,12 +289,12 @@ try {
     assert(!seen.some((x) => x.startsWith('site.test/stalled')), 'the page reached the site');
     await popoverOpen();
     const alert = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-alert'); return e ? e.textContent : null; }), 3000, 'the popover’s alert');
-    assert(/Pages aren’t getting through/.test(alert) && /Nothing gets through it/.test(alert) && /Try another location/.test(alert) && /Copy details/.test(alert), alert);
+    assert(/Pages aren’t getting through/.test(alert) && /Nothing gets through it/.test(alert) && /one device at a time/.test(alert) && /Try another location/.test(alert) && /Copy details/.test(alert), alert);
     const hero = await t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero'); return e.className + ' ' + e.textContent; });
     assert(/error/.test(hero) && /Connected, but pages aren’t getting through/.test(hero) && /United States/.test(hero), hero);
     await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-alert button')].find((b) => /Copy details/.test(b.textContent)).click());
     const copied = await until(() => t.main(({ clipboard }) => clipboard.readText()).then((x) => (/trouble: connect/.test(x) ? x : null)), 3000, 'the details copied');
-    assert(/US-FREE#12/.test(copied) && !/PrivateKey|nz5TF/.test(copied), copied);
+    assert(/US-FREE#12/.test(copied) && /Proton free, key of proton-nl-free/.test(copied) && !/PrivateKey|nz5TF/.test(copied), copied);
     // (another location: fine)
     await t.ui((id) => document.querySelector(`.vpn-pop .vpn-loc[data-loc="${id}"]`).click(), jp);
     await until(async () => { const s = await status(); return s.location === jp && s.state === 'connected' ? s : null; }, 8000, 'Japan');
@@ -305,6 +316,59 @@ try {
     const note = await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-note')].map((e) => e.textContent).join(' | '));
     assert(/Not every site agrees/.test(note) && /ipinfo puts this address in Manchester, United Kingdom/.test(note), note);
     await closePopover();
+  });
+
+  await R.step('Proton’s files share a key: a server that doesn’t answer it gets the file’s own (which is then the one they share); no site saying where: still connected; a server that sends nothing back: Proton’s one connection said; one that sends nothing back on the shared key: the file’s own', async () => {
+    const EP = '138.199.22.9:51820';
+    const KEY_E = 'eEnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=';
+    const JP9 = fileFor('JP-FREE#9', EP, 'a').replace(KEYS.a, KEY_E);
+    ctrl({ seen: { ...WHERE, [EP]: { ip: '138.199.22.90', loc: 'JP', colo: 'NRT' } }, keys: { [EP]: KEY_E } });
+    const mark = fake().length;
+    const r = await t.main((_, text) => global.__bifrost.vpn.importFiles([{ text, name: 'JP-FREE-9.conf' }], { use: true }), JP9);
+    const jp9 = r.added[0].id;
+    const s = await until(async () => { const s = await status(); return s.location === jp9 && s.state === 'connected' ? s : null; }, 16000, 'connected on its own key');
+    const keys = fake().slice(mark).filter((o) => o.run === EP).map((o) => (o.key === KEY_E ? 'own' : o.key === KEYS.a ? 'shared' : '?'));
+    assert(keys.join(',') === 'shared,own' && !s.keyFrom && s.seen.loc === 'JP', 'runs: ' + keys.join(',') + ' ' + JSON.stringify({ keyFrom: s.keyFrom, seen: s.seen }));
+    const shared = await t.main(() => global.__bifrost.vpn.readSecrets().protonKey);
+    assert(shared.key === KEY_E && shared.from === jp9, 'the key they share now: ' + shared.from);
+    // (no site says where: connected all the same; the popover says what it's connected to)
+    ctrl({ seen: WHERE, noPlace: [EP] });
+    await set('vpn.on', false);
+    await until(async () => (await status()).state === 'off', 5000, 'off');
+    await set('vpn.on', true);
+    const s2 = await connected('connected with no place said');
+    assert(s2.location === jp9 && s2.seen && !s2.seen.loc, JSON.stringify(s2.seen));
+    const kept = (await status()).files.find((f) => f.id === jp9);
+    assert(kept.seen && kept.seen.loc === 'JP', 'where it put you before, forgotten: ' + JSON.stringify(kept.seen));
+    await popoverOpen();
+    const hero = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero.on'); return e ? e.textContent : null; }), 3000, 'the popover');
+    assert(/Connected to/.test(hero) && /Japan/.test(hero) && /didn’t say where/.test(hero), hero);
+    await closePopover();
+    // (its server sends nothing back: Proton's free plan's one connection, said)
+    ctrl({ seen: WHERE, trouble: { [EP]: 'silent' } });
+    await set('vpn.on', false);
+    await until(async () => (await status()).state === 'off', 5000, 'off');
+    await set('vpn.on', true);
+    const st = await until(async () => { const s = await status(); return s.state === 'stalled' ? s : null; }, 8000, 'stalled');
+    assert(st.trouble.kind === 'silent', JSON.stringify(st.trouble));
+    await popoverOpen();
+    const alert = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-alert'); return e ? e.textContent : null; }), 3000, 'the alert');
+    assert(/sends nothing back/.test(alert) && /one device at a time/.test(alert) && /your other computer/.test(alert), alert);
+    await closePopover();
+    ctrl({ seen: WHERE });
+    await set('vpn.file', jp);
+    await until(async () => { const s = await status(); return s.location === jp && s.state === 'connected' ? s : null; }, 8000, 'Japan again');
+    assert(fake().filter((o) => o.run).pop().key === KEY_E, 'Japan not on the key they share now');
+    // (a server that sends nothing back on the shared key: the file's own tried, and then it's the shared one)
+    const us = (await status()).files.find((f) => f.country === 'US');
+    ctrl({ seen: WHERE, silentKeys: { '149.88.20.1:51820': KEY_E } });
+    const m2 = fake().length;
+    await set('vpn.file', us.id);
+    await until(async () => { const s = await status(); return s.location === us.id && s.state === 'connected' ? s : null; }, 10000, 'the United States on its own key');
+    const usKeys = fake().slice(m2).filter((o) => o.run === '149.88.20.1:51820').map((o) => (o.key === KEY_E ? 'shared' : o.key === KEYS.d ? 'own' : '?'));
+    assert(usKeys.join(',') === 'shared,own', 'runs: ' + usKeys.join(','));
+    assert((await t.main(() => global.__bifrost.vpn.readSecrets().protonKey)).key === KEYS.d, 'the shared key now');
+    ctrl({ seen: WHERE });
   });
 
   await R.step('a site that skips the VPN (its switch in the popover): it goes straight to the site, other sites still through the VPN, WebRTC as usual on it; then through it again', async () => {
@@ -434,7 +498,9 @@ try {
     ctrl({});
   });
 
-  await R.step('Bifrost started with the VPN on: its first page goes through it, without signing up again', async () => {
+  await R.step('Bifrost started with the VPN on: its first page goes through it, without signing up again; what 0.43’s checks said was wrong with your files, forgotten', async () => {
+    // (as 0.43 left it: a problem for each file its checks had tried)
+    await t.main(() => { const v = global.__bifrost.vpn; const s = v.readSecrets(); delete s.checks; v.writeSecrets({ ...s, files: s.files.map((f) => ({ ...f, problem: 'sites answer, but not with pages', problemKind: 'http' })) }); });
     await t.close();
     const registers = fake().filter((o) => o.register).length;
     const mark = fake().length;
@@ -445,6 +511,8 @@ try {
     assert(after.some((o) => o.connect === 'site.test:80'), 'not through the VPN: ' + JSON.stringify(after));
     assert(fake().filter((o) => o.register).length === registers, 'signed up again');
     await connected();
+    const files = (await status()).files;
+    assert(files.length && !files.some((f) => f.problem || f.problemKind), 'kept: ' + JSON.stringify(files.map((f) => f.problemKind)));
     await closeTabs();
   });
 
