@@ -609,11 +609,12 @@ func (tnet *Net) tryOneName(ctx context.Context, name string, qtype dnsmessage.T
 		Type:  qtype,
 		Class: dnsmessage.ClassINET,
 	}
-	if len(tnet.dnsServers) == 0 {
+	servers := tnet.DNS()
+	if len(servers) == 0 {
 		return dnsmessage.Parser{}, "", &net.DNSError{Err: errNoAnswerFromDNSServer.Error(), Name: name}
 	}
 	stagger := tnet.opts.DNSStagger
-	tries := 2 * len(tnet.dnsServers)
+	tries := 2 * len(servers)
 	if stagger <= 0 {
 		stagger = time.Hour // one at a time, as wireguard-go does
 	}
@@ -628,7 +629,7 @@ func (tnet *Net) tryOneName(ctx context.Context, name string, qtype dnsmessage.T
 	answers := make(chan answer, tries)
 	asked, waiting := 0, 0
 	ask := func() {
-		server := tnet.dnsServers[asked%len(tnet.dnsServers)]
+		server := servers[asked%len(servers)]
 		asked++
 		waiting++
 		go func() {
@@ -797,6 +798,21 @@ const (
 	dnsKeepMin = 15 * time.Second
 	dnsKeepMax = 5 * time.Minute
 )
+
+// The DNS servers names are looked up with (through the tunnel).
+func (tnet *Net) DNS() []netip.Addr {
+	tnet.dnsMu.Lock()
+	defer tnet.dnsMu.Unlock()
+	return tnet.dnsServers
+}
+
+// Other DNS servers (still through the tunnel): the tunnel's own don't answer. What was kept is forgotten.
+func (tnet *Net) SetDNS(servers []netip.Addr) {
+	tnet.dnsMu.Lock()
+	defer tnet.dnsMu.Unlock()
+	tnet.dnsServers = servers
+	tnet.dnsCache = map[string]dnsEntry{}
+}
 
 func (tnet *Net) LookupContextHost(ctx context.Context, host string) ([]string, error) {
 	if host == "" || (!tnet.hasV6 && !tnet.hasV4) {

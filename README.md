@@ -139,8 +139,10 @@ a big stylesheet's work kept for the next load, a changed one read again; a page
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
 you, nothing around it when its helper stops, off again, your WireGuard files as locations: their countries, tried
-on their own, picked in the popover, one downloaded in Bifrost offered; a site that skips it, private windows
-only, WARP's next port and starting on it next time, started with it on, Settings and the command palette), `sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
+on their own, picked in the popover, one downloaded in Bifrost offered; a location whose pages don't get
+through (stalled, said, pages held), big packets lost (smaller ones tried), a database that disagrees; a site that
+skips it, private windows only, WARP's next port and starting on it next time, started with it on, Settings and
+the command palette), `sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
 downloads, checksums, restarting into the update), `notifications` (tabs behind others hidden to their pages
 and without the focus, as in Chrome: opened behind, after going to another page, with the window hidden, the
 side panel's website; a page's own notifications, and the ones a site shows through its service worker, from
@@ -220,11 +222,25 @@ on or off".
 Your locations: files added several at once (Add locations…), or offered as they're downloaded in Bifrost (a
 `.conf` that's a WireGuard file, not already one of them). Each is named by its country, guessed from its
 server's name (Proton's "JP-FREE#3", "US-NY#12", "CH-US#1" through Secure Core; Mullvad's "jp-tyo-wg-001"),
-then as seen through it: once it's connected the helper fetches Cloudflare's trace page through the tunnel
-(`ip`, `loc`), which the popover shows ("Sites see you in Japan") and each location keeps. A file just added is
-tried on its own first (`bifrost-vpn probe`: its handshake's time, where it puts you; or that it didn't answer),
-unless one of your files is in use: a free plan has one connection. The same file again (the same key, server
-and endpoint) replaces its copy rather than adding a second.
+then as seen through it, with its flag (common/flags.js: simplified, Windows has no flag emoji). The same file
+again (the same key, server and endpoint) replaces its copy rather than adding a second.
+
+Connected means pages get through, not only that the server answered: a WireGuard handshake can succeed while
+nothing comes back (a server's IPv6 that's broken, its DNS server down, big packets that don't fit the path).
+After the handshake the helper checks for itself (tools/vpn/seen.go): a name looked up, then Cloudflare's trace
+page (`ip`, `loc`, `warp`) and two IP-location services, GeoJS (MaxMind's GeoLite2, which most sites use: the
+city) and ipinfo, fetched through the tunnel. Then it's connected, and the popover says where sites see you
+("Sites see you in Tokyo, Japan", the address), by the country most of them agree on; one that disagrees is
+said too (ipinfo puts some Canadian servers of M247, a Manchester hosting company, in Manchester), since a site
+that uses that database will too. Otherwise the state is `stalled`, with what's wrong (`dns`: Cloudflare's and
+Quad9's DNS servers are asked through the tunnel instead first; `connect`: nothing gets through; `mtu`:
+connections open but big packets don't come back, and Bifrost starts it again with MTU 1280; `http`), pages wait
+rather than going around it, the helper checks again every 10 s, and after 30 s it's started again once.
+"Copy details" copies how it is for a report, without keys. The tunnel's packet size is 1280 unless a file says
+(wg-quick's 1420 needs a full 1500 on the way), and sites' IPv4 addresses are tried first (IPv6 after 0.3 s):
+IPv6 inside VPNs is hit or miss. A file just added is tried on its own the same way (`bifrost-vpn probe`: its
+handshake's time, where it puts you; what's wrong; or that it didn't answer), unless one of your files is in
+use: a free plan has one connection.
 
 Sites that skip it (`vpn.bypass`: a bank or a school's site that turns VPNs away) go straight, their subdomains
 too, with WebRTC as usual on them: the popover's switch for the site you're on, or Settings. `vpn.scope`
@@ -264,9 +280,12 @@ Cloudflare's trace page through it (warp=on), checks where the helper says sites
 `probe`; `tools/vpn/bifrost-check.mjs` does the same in Bifrost itself, the popover's country against a tab's
 trace page. `go test` in tools/vpn checks its WireGuard files, its proxy and its network stack (two of them wired to
 each other: downloads, an echo, names kept, a DNS server that loses questions, IPv6 that doesn't get through;
-`-bench .` for how fast, near and up to 50 ms away) and the trace page read. The e2e suite (tests/e2e/vpn.mjs)
-uses a stand-in helper, tests/e2e/tools/fake-vpn.mjs (the same commands, a real SOCKS5 proxy, no tunnel, where
-each endpoint "puts you" from its control file).
+`-bench .` for how fast, near and up to 50 ms away), the trace page and the location services read, and the
+check's verdicts (pages through; its DNS down, Cloudflare's through it instead; nothing through; big packets lost;
+no pages). tests/unit/vpn-view.test.mjs: which country the popover says, and the one that disagrees. The e2e
+suite (tests/e2e/vpn.mjs) uses a stand-in helper, tests/e2e/tools/fake-vpn.mjs (the same commands, a real SOCKS5
+proxy, no tunnel; from its control file, where each endpoint "puts you", where a database disagrees, and which
+endpoints' pages don't get through: their connections held).
 `BIFROST_VPN_DEBUG=1` makes the helper say everything WireGuard does.
 
 ### Catppuccin for every site

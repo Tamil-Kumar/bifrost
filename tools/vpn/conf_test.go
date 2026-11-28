@@ -27,7 +27,7 @@ func TestProtonFile(t *testing.T) {
 	if len(c.addresses) != 1 || c.addresses[0].String() != "10.2.0.2/32" {
 		t.Fatalf("addresses %v", c.addresses)
 	}
-	if len(c.dns) != 1 || c.dns[0].String() != "10.2.0.1" || c.mtu != 1420 {
+	if len(c.dns) != 1 || c.dns[0].String() != "10.2.0.1" || c.mtu != 1280 {
 		t.Fatalf("dns %v mtu %d", c.dns, c.mtu)
 	}
 	if len(c.peers) != 1 || c.peers[0].endpoint != "185.107.56.1:51820" || len(c.peers[0].allowedIPs) != 1 {

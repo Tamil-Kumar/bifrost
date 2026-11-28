@@ -229,27 +229,36 @@
 
 /* The VPN (vpnWidget): its switch and how it is, where you appear (WARP and your locations), which windows, sites
    that skip it. */
-.vpn-set { display: flex; flex-direction: column; gap: 16px; }
+.vpn-set { display: flex; flex-direction: column; gap: 20px; }
 .vpn-set-row { display: flex; align-items: center; gap: 12px; }
 .vpn-set-row .status-line { margin: 2px 0 0; }
 .vpn-set-main { flex: 1; min-width: 0; }
+.vpn-set-main b { font-size: 1.02rem; }
 .vpn-set-block { display: flex; flex-direction: column; gap: 8px; }
 .vpn-set .hint { margin: 0; color: var(--subtext); font-size: .88rem; line-height: 1.45; max-width: 72ch; }
 .vpn-set .hint a { color: var(--accent); }
-.vpn-set .vpn-locs { display: flex; flex-direction: column; gap: 2px; max-width: 640px; }
-.vpn-set .vpn-loc { display: flex; align-items: center; gap: 4px; border-radius: 10px; }
+/* How it is: tinted by how it's going (green: pages get through; amber: connecting; peach: not, or stuck). */
+.vpn-card { display: flex; flex-direction: column; gap: 10px; max-width: 680px; padding: 14px 16px; border-radius: 14px; background: var(--mantle); box-shadow: inset 0 0 0 1px var(--s0); }
+.vpn-card.on { background: linear-gradient(135deg, color-mix(in srgb, var(--green) 16%, var(--mantle)), var(--mantle) 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 28%, transparent); }
+.vpn-card.connecting { background: linear-gradient(135deg, color-mix(in srgb, var(--yellow) 13%, var(--mantle)), var(--mantle) 70%); }
+.vpn-card.error { background: linear-gradient(135deg, color-mix(in srgb, var(--peach) 15%, var(--mantle)), var(--mantle) 70%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--peach) 28%, transparent); }
+.vpn-card.off .vf { filter: saturate(.55); opacity: .8; }
+.vpn-card-row { display: flex; align-items: center; gap: 14px; }
+.vpn-card .status-line { font-variant-numeric: tabular-nums; }
+.vpn-warn { display: flex; gap: 8px; }
+.vpn-warn svg.i { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--yellow); }
+.vpn-set .vpn-locs { display: flex; flex-direction: column; gap: 2px; max-width: 680px; }
+.vpn-set .vpn-loc { display: flex; align-items: center; gap: 2px; border-radius: 11px; padding-right: 4px; }
 .vpn-set .vpn-loc.sel { background: var(--accent-soft); }
-.vpn-loc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 7px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.vpn-loc-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; padding: 9px 10px; border: 0; border-radius: 11px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .vpn-loc:not(.sel) .vpn-loc-main:hover { background: var(--hover); }
 .vpn-loc-main:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.vpn-loc-main .vf.live { box-shadow: 0 0 0 2px var(--green); }
 .vpn-loc-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
-.vpn-loc-text small { color: var(--overlay); font-size: .82rem; }
+.vpn-loc-text b { font-weight: 650; }
+.vpn-loc-text small { color: var(--overlay); font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vpn-badge-sel { margin-left: 8px; padding: 1px 7px; border-radius: 999px; background: var(--accent); color: var(--accent-text); font-size: .72rem; font-weight: 700; vertical-align: 1px; }
-.vpn-cc { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--s0); color: var(--text); font-size: .76rem; font-weight: 800; letter-spacing: .04em; }
-.vpn-cc.guess { background: none; box-shadow: inset 0 0 0 1px var(--s1); color: var(--subtext); }
-.vpn-cc.pin { color: var(--accent); }
-.vpn-cc.pin svg.i { width: 16px; height: 16px; }
-.vpn-cc.live { background: color-mix(in srgb, var(--green) 18%, transparent); color: var(--green); box-shadow: none; }
+.icon-btn-space { width: 58px; flex: none; }
 .vpn-sites { display: flex; flex-direction: column; gap: 8px; max-width: 480px; }
 .vpn-sites .field { flex: 1; min-width: 0; }
 .vpn-site-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }

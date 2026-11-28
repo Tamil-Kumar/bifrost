@@ -3,13 +3,16 @@
 // points its browsing at. Started by Bifrost (src/main/vpn.js); one JSON object a line both ways.
 //
 //	bifrost-vpn run [--listen 127.0.0.1:port]
-//	                         stdin: {"conf": "<a WireGuard configuration>"}, then kept open (closed: it stops)
+//	                         stdin: {"conf": "<a WireGuard configuration>", "mtu": n (0: the file's, or 1280)},
+//	                         then kept open (closed: it stops)
 //	                         stdout: {"listening": "127.0.0.1:port"} at once (connections then wait for the
 //	                         tunnel), {"socks": "127.0.0.1:port", "endpoint": "ip:port"} once it's up, then
-//	                         {"handshake": unix seconds, "rx": bytes, "tx": bytes} as they change
-//	                         and {"seen": {"ip", "loc", "colo", "warp"}}: where sites see you (seen.go)
-//	bifrost-vpn probe        stdin: {"conf"}; tries it on its own, no proxy: {"ms", "endpoint", "seen"} (the
-//	                         handshake's time; where sites see you through it), or {"error"}
+//	                         {"handshake": unix seconds, "rx": bytes, "tx": bytes} as they change; once pages
+//	                         get through, {"seen": {"ip", "loc", "colo", "warp", "org", "places"}}: where sites see
+//	                         you; until then {"trouble": {"kind", "detail"}} (seen.go); {"dns", "detail"}: its
+//	                         own DNS servers don't answer, others are asked through it
+//	bifrost-vpn probe        stdin: {"conf", "mtu"}; tries it on its own, no proxy: {"ms", "endpoint", "seen" or
+//	                         "trouble"} (the handshake's time; where sites see you, or what's wrong), or {"error"}
 //	bifrost-vpn register     signs up for Cloudflare WARP; stdout: {"conf", "id", "token"}
 //	bifrost-vpn unregister   stdin: {"id", "token"}; takes that sign-up off Cloudflare's list
 //
@@ -73,12 +76,15 @@ func main() {
 		}
 		say(map[string]bool{"ok": true})
 	case "probe":
-		var a struct{ Conf string }
+		var a struct {
+			Conf string
+			MTU  int
+		}
 		line, _ := in.ReadString('\n')
 		if err := json.Unmarshal([]byte(line), &a); err != nil || a.Conf == "" {
 			fail(fmt.Errorf("no configuration given"))
 		}
-		probe(a.Conf)
+		probe(a.Conf, a.MTU)
 	case "run":
 		addr := "127.0.0.1:0"
 		if len(os.Args) > 3 && os.Args[2] == "--listen" {
@@ -93,7 +99,10 @@ func main() {
 			fail(fmt.Errorf("the proxy: %w", err))
 		}
 		say(map[string]string{"listening": ln.Addr().String()})
-		var a struct{ Conf string }
+		var a struct {
+			Conf string
+			MTU  int
+		}
 		line, err := in.ReadString('\n')
 		if err != nil && line == "" {
 			fail(fmt.Errorf("no configuration given"))
@@ -101,7 +110,7 @@ func main() {
 		if err := json.Unmarshal([]byte(line), &a); err != nil {
 			fail(fmt.Errorf("the configuration: %w", err))
 		}
-		run(a.Conf, in, ln)
+		run(a.Conf, a.MTU, in, ln)
 	default:
 		fmt.Fprintln(os.Stderr, "bifrost-vpn: unknown command "+os.Args[1])
 		os.Exit(2)
@@ -139,13 +148,16 @@ func mustPort(s string) uint16 {
 	return uint16(n)
 }
 
-func run(text string, in *bufio.Reader, ln net.Listener) {
+func run(text string, mtu int, in *bufio.Reader, ln net.Listener) {
 	// (connections that come before the tunnel's up wait for it)
 	wait := &waiting{ready: make(chan struct{})}
 	go serveSocks(ln, wait)
 	c, err := parseConf(text)
 	if err != nil {
 		fail(err)
+	}
+	if mtu > 0 {
+		c.mtu = mtu
 	}
 	resolved := make([]string, len(c.peers))
 	for i, p := range c.peers {
@@ -174,8 +186,8 @@ func run(text string, in *bufio.Reader, ln net.Listener) {
 	}
 	wait.d = tnet
 	close(wait.ready)
-	say(map[string]any{"socks": ln.Addr().String(), "endpoint": resolved[0], "version": version})
-	go sayWhereSeen(tnet, dev)
+	say(map[string]any{"socks": ln.Addr().String(), "endpoint": resolved[0], "mtu": c.mtu, "version": version})
+	go watch(tnet, dev)
 
 	// Bifrost gone (stdin closed): stop.
 	go func() {
@@ -201,7 +213,7 @@ func run(text string, in *bufio.Reader, ln net.Listener) {
 }
 
 // The tunnel's network stack (tuning.go says how it's set up), and what the proxy's connections are made with.
-func createTUN(addrs, dns []netip.Addr, mtu int) (tun.Device, dialer, error) {
+func createTUN(addrs, dns []netip.Addr, mtu int) (tun.Device, *netstack.Net, error) {
 	return netstack.CreateNetTUN(addrs, dns, mtu, stackOptions)
 }
 

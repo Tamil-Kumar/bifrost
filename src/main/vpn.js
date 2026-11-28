@@ -14,10 +14,13 @@
 // choose: sites of yours that skip it (vpn.bypass), and with vpn.scope 'private', every window but the private
 // ones.
 //
-// Where sites see you: once it's connected the helper fetches Cloudflare's trace page through it (its "seen":
-// the address, its country), kept for each location so the list says where each puts you. A file just added
-// is tried on its own first (the helper's probe), unless one of your files is in use (a free plan allows one
-// connection at a time).
+// Connected means pages get through, not just that the server answered: after its handshake the helper checks
+// (a name looked up, Cloudflare's trace page and two IP-location services fetched through it) and says where
+// sites see you ("seen": the address, its country by each, the city), kept for each location so the list says
+// where each puts you; or what's wrong ("trouble": its DNS, nothing through, big packets lost): the state is
+// 'stalled' then, and the helper keeps checking. Big packets lost: started again with a smaller packet size
+// (MTU 1280). A file just added is tried on its own first (the helper's probe), unless one of your files is in
+// use (a free plan allows one connection at a time).
 //
 // The sign-up (its key) and your files (their keys) are kept in vpn.json in the profile, encrypted with the
 // system's own protection (safeStorage: Windows' DPAPI) where there is one. Settings: vpn.on, vpn.source
@@ -63,7 +66,11 @@ class Vpn extends EventEmitter {
     this.handshake = 0;
     this.rx = 0; this.tx = 0;
     this.since = 0;          // connected since (ms)
-    this.seen = null;        // where sites see you through it now: { ip, loc, colo, warp, at }
+    this.seen = null;        // where sites see you through it now: { ip, loc, colo, warp, org, places, at }
+    this.passing = false;    // pages get through it (the helper's check)
+    this.trouble = null;     // or what's wrong: { kind, detail }
+    this.dnsNote = '';       // its own DNS servers didn't answer: others asked through it
+    this.mtu = 0;            // the packet size it's on (the helper says); this.smaller: started with 1280 instead
     this.portIndex = 0;
     this.backoff = 0;
     this.timers = new Set();
@@ -209,7 +216,7 @@ class Vpn extends EventEmitter {
     }
     this.stopHelper();
     this.running = want;
-    this.seen = null;
+    this.seen = null; this.smaller = false; this.reconnected = false;
     this.portIndex = this.knownPort(); this.backoff = 0;
     if (want) this.start();
     else { this.port = 0; this.handshake = 0; this.endpoint = ''; this.set('off', ''); this.applyProxy(true); }
@@ -243,6 +250,7 @@ class Vpn extends EventEmitter {
   async start(note = '') {
     const gen = ++this.gen;
     const source = this.running;
+    this.passing = false; this.trouble = null; this.dnsNote = ''; this.seen = null; this.handshake = 0;
     this.set('starting', '', note);
     try {
       if (!this.port) this.port = await freePort();
@@ -286,12 +294,15 @@ class Vpn extends EventEmitter {
       if (o.listening) { this.listening = true; this.emit('listening'); return; }
       if (o.socks) {
         this.endpoint = o.endpoint || '';
+        this.mtu = Number(o.mtu) || 0;
         // (what it's doing about it, if anything, still said: another port)
         this.set('connecting', '', this.note);
         this.later(() => { if (gen === this.gen && !this.fresh()) this.noAnswer(gen); }, NO_ANSWER_MS);
         return;
       }
-      if (o.seen && o.seen.loc) { this.sawWhere(source, o.seen); return; }
+      if (o.seen && o.seen.loc) { this.passing = true; this.trouble = null; this.sawWhere(source, o.seen); this.check(); return; }
+      if (o.trouble) { this.troubled(o.trouble, gen); return; }
+      if (o.dns) { this.dnsNote = String(o.detail || ''); this.emit('changed', this.status()); return; }
       if (o.handshake !== undefined) {
         this.handshake = Number(o.handshake) || 0;
         this.rx = Number(o.rx) || 0; this.tx = Number(o.tx) || 0;
@@ -305,15 +316,42 @@ class Vpn extends EventEmitter {
       this.failed(lastError || `the VPN stopped (${code})`, gen);
     });
     child.stdin.on('error', () => { /* it's gone: the exit handler says so */ });
-    child.stdin.write(JSON.stringify({ conf }) + '\n');
+    child.stdin.write(JSON.stringify({ conf, mtu: this.smaller ? 1280 : 0 }) + '\n');
     // (whether the tunnel's still up: handshakes stop coming when it isn't)
     const tick = () => { if (gen !== this.gen) return; this.check(); this.later(tick, 5000); };
     this.later(tick, 5000);
   }
 
+  // Pages don't get through (the helper's "trouble"): big packets lost, a smaller packet size tried; otherwise
+  // said, and after 30 s of it the tunnel's started again once (a server's session can come back).
+  troubled(t, gen) {
+    const kind = String(t.kind || 'connect'), detail = String(t.detail || '').slice(0, 300);
+    this.passing = false;
+    this.trouble = { kind, detail };
+    if (kind === 'mtu' && !this.smaller && this.mtu > 1280) {
+      this.smaller = true;
+      this.restart(gen, 'Big packets didn’t get through: trying smaller ones');
+      return;
+    }
+    if (!this.reconnected) {
+      this.later(() => {
+        if (gen !== this.gen || this.passing || !this.trouble) return;
+        this.reconnected = true;
+        this.restart(gen, 'Pages weren’t getting through: connecting again');
+      }, 30000);
+    }
+    this.check();
+  }
+
+  // The helper's "seen", as it's kept.
+  static seenOf(s) {
+    const places = Array.isArray(s.places) ? s.places.slice(0, 4).map((p) => ({ by: String(p.by || '').slice(0, 20), country: String(p.country || '').toUpperCase().slice(0, 2), region: String(p.region || '').slice(0, 60), city: String(p.city || '').slice(0, 60) })).filter((p) => p.country) : [];
+    return { ip: String(s.ip || ''), loc: String(s.loc || '').toUpperCase().slice(0, 2), colo: String(s.colo || '').slice(0, 8), warp: s.warp === 'on', org: String(s.org || '').slice(0, 80), places, at: Date.now() };
+  }
+
   // Where sites see you through it (the helper's "seen"): now, and kept for that location.
   sawWhere(source, s) {
-    const seen = { ip: String(s.ip || ''), loc: String(s.loc || '').toUpperCase(), colo: String(s.colo || ''), warp: s.warp === 'on', at: Date.now() };
+    const seen = Vpn.seenOf(s);
     this.seen = seen;
     if (source === 'warp') {
       const w = this.readSecrets().warp;
@@ -331,8 +369,14 @@ class Vpn extends EventEmitter {
     return i > 0 ? i : 0;
   }
 
+  // Connected: a fresh handshake and pages through it; the handshake but not the pages yet: checking, or stalled.
   check() {
     if (!this.running || !this.child) return;
+    if (this.fresh() && !this.passing) {
+      const st = this.trouble ? 'stalled' : 'checking';
+      if (this.state !== st) this.set(st, this.trouble ? this.trouble.detail : '', this.note);
+      return;
+    }
     if (this.fresh()) {
       this.backoff = 0;
       if (this.state !== 'connected') {
@@ -479,12 +523,13 @@ class Vpn extends EventEmitter {
     this.probing.add(id);
     this.emit('changed', this.status());
     try {
-      const r = await this.once(['probe'], { conf: f.conf }, 30000);
-      const patch = { ms: Number(r.ms) || 0, problem: '', tried: Date.now() };
-      if (r.seen && r.seen.loc) patch.seen = { ip: String(r.seen.ip || ''), loc: String(r.seen.loc).toUpperCase(), colo: String(r.seen.colo || ''), warp: r.seen.warp === 'on', at: Date.now() };
+      const r = await this.once(['probe'], { conf: f.conf, mtu: 0 }, 45000);
+      const patch = { ms: Number(r.ms) || 0, problem: '', problemKind: '', tried: Date.now() };
+      if (r.seen && r.seen.loc) patch.seen = Vpn.seenOf(r.seen);
+      if (r.trouble) { patch.problem = String(r.trouble.detail || '').slice(0, 300); patch.problemKind = String(r.trouble.kind || ''); }
       this.updateFile(id, patch);
     } catch (e) {
-      this.updateFile(id, { problem: String(e.message || e).slice(0, 200), tried: Date.now() });
+      this.updateFile(id, { problem: String(e.message || e).slice(0, 200), problemKind: 'answer', tried: Date.now() });
     } finally {
       this.probing.delete(id);
       this.emit('changed', this.status());
@@ -541,7 +586,7 @@ class Vpn extends EventEmitter {
       id: f.id, name: f.name, server: f.server || '', endpoint: f.endpoint || '',
       // (where it puts you: seen through it, or guessed from its server's name until then)
       country: (seen && seen.loc) || f.guess || '', seen, guessed: !(seen && seen.loc) && !!f.guess,
-      ms: f.ms || 0, problem: f.problem || '', probing: this.probing.has(f.id),
+      ms: f.ms || 0, problem: f.problem || '', problemKind: f.problemKind || (f.problem ? 'answer' : ''), probing: this.probing.has(f.id),
     };
   }
 
@@ -557,7 +602,8 @@ class Vpn extends EventEmitter {
       location: c.source === 'file' ? (chosen ? chosen.id : '') : 'warp',
       state: this.state, error: this.error, note: this.note,
       endpoint: this.endpoint, since: this.since, rx: this.rx, tx: this.tx,
-      seen: this.state === 'connected' || this.state === 'connecting' ? this.seen : null,
+      seen: this.state === 'connected' ? this.seen : null,
+      trouble: this.state === 'stalled' ? this.trouble : null, dnsNote: this.dnsNote, mtu: this.mtu, smaller: !!this.smaller,
       warpTerms: !!c.warpTerms, warp: !!(s.warp && s.warp.conf), warpSeen: (s.warp && s.warp.seen) || null,
       files: s.files.map((f) => this.publicFile(f)),
       file: this.publicFile(chosen),

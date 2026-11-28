@@ -1,13 +1,12 @@
-## Bifrost 0.42.0
+## Bifrost 0.43.0
 
-- **Appear in another country:** the VPN now keeps a list of locations, each named by its country. They're WireGuard files from a VPN service. Proton VPN's free plan has servers in 10 countries: the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland and Singapore. Its own free app picks a server for you; with its files, Bifrost lets you pick.
-- **Getting free locations:** the VPN's popover walks you through it. Sign in at Proton VPN, go to Downloads → WireGuard configuration, pick a free server for each country you want, and download its file. Bifrost offers to add each file as it downloads. Files you already have: Add locations, several at once.
-- **See where sites see you:** once it's connected, the popover says "Sites see you in Japan", with the address sites get. Bifrost checks this through the VPN itself (Cloudflare's trace page), so it isn't a guess. Each location you add is tried on its own first, so you know whether it answers, and how quickly, before you pick it.
-- **One click to switch:** pick a location in the popover and the VPN goes there, turning on if it was off. Cloudflare WARP is still there as "Near you": free, no account, the fastest, but it keeps you in your own country.
-- **Sites that skip the VPN:** some banks, school sites and streaming sites turn VPNs away. The popover has a switch for the site you're on, and Settings keeps the list. Those sites are reached directly; everything else still goes through the VPN.
-- **Private windows only, if you like:** Settings → Privacy & security → VPN → Which windows: every window, or only private ones.
-- **Settings → VPN, redone:** each location with its country, server and how fast it answered, with buttons to try it again or forget it.
+- **Locations where pages never loaded should now work:** on some servers, Proton's Japan and Netherlands ones among them, the VPN connected but nothing came back, so pages and the "where sites see you" check hung forever. Both likely causes are fixed:
+  - **IPv6:** Proton's files now include IPv6, and on some servers IPv6 connects and then stalls. The VPN now tries a site's IPv4 address first, and IPv6 only if a site has no IPv4 address or IPv4 doesn't connect.
+  - **Packet size:** files that don't set one now use 1280, which fits every network; the old 1420 drops big packets on some connections.
+- **"Connected" means pages get through:** after connecting, Bifrost checks that pages actually load before it says connected. If they don't, the VPN shows what's wrong (the DNS server, packet size, or nothing getting through) and the buttons to switch location, reconnect, or copy the details for a report. It also fixes what it can by itself: other DNS servers through the VPN, smaller packets, one reconnect. Pages still wait rather than going around the VPN.
+- **Where sites see you, with the city:** the popover now says "Sites see you in Tokyo, Japan", from Cloudflare and two IP-location services.
+  - **When they disagree:** some sites use a database that places an address elsewhere, so the popover says that too. That's the likely reason a site said Manchester for a Canadian Proton server: some of Proton's Canadian servers are run by M247, a Manchester hosting company, and some databases put their addresses in Manchester. Another Canadian server may not have that problem.
+- **A redesigned popover:** your current location at the top with its flag, then the connection time and data used. Below that, every location with its flag, speed and status, and a switch for the site you're on. Settings → Privacy & security → VPN matches it.
+- **A new toolbar icon:** a globe with a padlock, open when the VPN is off.
 
-Proton's free plan allows one connection at a time, so while Bifrost uses one of its servers, Proton's own app signed in to the same account may be turned away.
-
-**Install:** `Bifrost-Setup-0.42.0-x64.exe` for most PCs, `Bifrost-Setup-0.42.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.42.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). Bifrost 0.24.0 and later update themselves.
+**Install:** `Bifrost-Setup-0.43.0-x64.exe` for most PCs, `Bifrost-Setup-0.43.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.43.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). Bifrost 0.24.0 and later update themselves.

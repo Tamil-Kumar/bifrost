@@ -70,13 +70,13 @@ else {
     const t1 = Date.now();
     while (Date.now() - t1 < 15000 && !t.lines.some((o) => o.seen)) await sleep(200);
     const seen = (t.lines.find((o) => o.seen) || {}).seen;
-    log(seen ? `the helper says sites see you in ${seen.loc} (${seen.ip}, ${seen.colo}, warp=${seen.warp}); the trace page through it: ${g(trace, 'loc')}` : 'the helper didn’t say where sites see you');
-    if (!seen || seen.warp !== 'on' || seen.loc !== g(trace, 'loc')) { failed = true; log('✗ where sites see you'); }
+    log(seen ? `the helper says sites see you in ${seen.loc} (${seen.ip}, ${seen.colo}, warp=${seen.warp}; ${(seen.places || []).map((p) => `${p.by}: ${[p.city, p.region, p.country].filter(Boolean).join(', ')}`).join('; ')}; ${seen.org || ''}); the trace page through it: ${g(trace, 'loc')}` : 'the helper didn’t say where sites see you: ' + JSON.stringify(t.lines.filter((o) => o.trouble || o.dns)));
+    if (!seen || seen.warp !== 'on' || seen.loc !== g(trace, 'loc') || !(seen.places || []).length) { failed = true; log('✗ where sites see you'); }
   } catch (e) { failed = true; log('✗ trace: ' + e.message.split('\n')[0]); }
   for (const [name, args] of [['through the VPN', proxy], ['straight', []]]) {
     try {
-      const [speed, s] = curl([...args, '-o', NUL, '-w', '%{speed_download} %{time_total}', 'https://speed.cloudflare.com/__down?bytes=25000000']).trim().split(' ').map(Number);
-      log(`25 MB ${name}: ${(speed * 8 / 1e6).toFixed(0)} Mbit/s (${s.toFixed(1)} s)`);
+      const [code, size, speed, s] = curl([...args, '-o', NUL, '-w', '%{http_code} %{size_download} %{speed_download} %{time_total}', 'https://speed.cloudflare.com/__down?bytes=25000000']).trim().split(' ').map(Number);
+      log(code === 200 && size >= 25e6 ? `25 MB ${name}: ${(speed * 8 / 1e6).toFixed(0)} Mbit/s (${s.toFixed(1)} s)` : `download ${name}: Cloudflare's speed test answered ${code} with ${size} bytes`);
     } catch (e) { log(`download ${name}: ${e.message.split('\n')[0]}`); }
   }
   const up = path.join(os.tmpdir(), 'bifrost-vpn-check-up.bin');
@@ -91,7 +91,7 @@ else {
   // (a location tried on its own, as Bifrost does with a file just added: probe)
   await sleep(1500);
   const p = await once(['probe'], { conf: t.conf }).catch((e) => ({ error: e.message }));
-  log(p.seen ? `probe: answered in ${p.ms} ms, sites see it in ${p.seen.loc} (warp=${p.seen.warp})` : 'probe: ' + JSON.stringify(p));
+  log(p.seen ? `probe: answered in ${p.ms} ms, sites see it in ${p.seen.loc} (warp=${p.seen.warp}; ${(p.seen.places || []).map((x) => `${x.by}: ${x.city || '?'}, ${x.country}`).join('; ')})` : 'probe: ' + JSON.stringify(p));
   if (!p.seen || p.seen.warp !== 'on' || !(p.ms > 0)) { failed = true; log('✗ probe'); }
 }
 await sleep(1000);

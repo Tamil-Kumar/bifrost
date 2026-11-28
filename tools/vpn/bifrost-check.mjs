@@ -85,7 +85,7 @@ try {
   if (on.rtc !== 'disable_non_proxied_udp') { failed = true; log('✗ WebRTC: ' + on.rtc); }
   // (where sites see you, as the popover says: the helper's own look at the trace page)
   const said = await until(async () => (await main(() => global.__bifrost.vpn.status())).seen, 20000, 'where sites see you').catch(() => null);
-  log(said ? `Bifrost says sites see you in ${said.loc} (${said.ip}); the tab’s trace page: ${on.loc} (${on.ip})` : 'Bifrost didn’t say where sites see you');
+  log(said ? `Bifrost says sites see you in ${said.loc} (${said.ip}; ${(said.places || []).map((p) => `${p.by}: ${p.city || '?'}, ${p.country}`).join('; ')}); the tab’s trace page: ${on.loc} (${on.ip})` : 'Bifrost didn’t say where sites see you');
   if (!said || said.loc !== on.loc) { failed = true; log('✗ where sites see you'); }
   const vpnLoad = (await page('https://example.com/')).ms;
   log(`example.com: ${vpnLoad} ms through the VPN, ${straightLoad} ms straight`);

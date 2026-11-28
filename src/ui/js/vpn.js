@@ -1,15 +1,20 @@
-// Bifrost browser UI — the VPN: its toolbar button (how it is, at a glance) and its popover: on or off, where
-// sites see you, where you appear (Cloudflare WARP, near you, or one of your locations: WireGuard files, Proton
-// VPN's free servers in ten countries among them), and whether this site goes through it. The VPN itself is
-// main/vpn.js; how it is comes as 'vpn-state'. On and off, which location, Cloudflare's terms, sites that skip
-// it: settings (vpn.*). A WireGuard file downloaded in Bifrost is offered as a location ('vpn-offer').
+// Bifrost browser UI — the VPN: its toolbar button (how it is, at a glance) and its popover. At the top, where you
+// are now: the location's flag, where sites see you (city and country, as IP-location databases have it, and
+// the address), the switch; then whether pages get through (if they don't, what's wrong and what to do); your
+// locations (Cloudflare WARP, near you, and WireGuard files, Proton VPN's free servers in ten countries among
+// them) with their handshake times; this site's switch. The VPN itself is main/vpn.js; how it is comes as
+// 'vpn-state'. On and off, which location, Cloudflare's terms, sites that skip it: settings (vpn.*). A WireGuard
+// file downloaded in Bifrost is offered as a location ('vpn-offer').
 import { on, emit, activeTab, S } from './state.js';
-import { h, hostOf } from './util.js';
+import { h, hostOf, copyText } from './util.js';
 import { icon } from './icons.js';
 import { popover } from './menus.js';
 import { toast } from './prompts.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
+import { countryName, whereSeen, placeOf, codeOf, flagTile, speed, mb, since, troubleText, details } from '/_/common/vpn-view.js';
+
+export { countryName };
 
 const wb = window.wb;
 const TERMS = 'https://www.cloudflare.com/application/terms/';
@@ -21,56 +26,37 @@ let guide = false; // (the popover's Proton VPN steps, open)
 const plain = (e) => String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const set = (path, value) => wb.invoke('settings:set', path, value).catch((e) => toast({ text: plain(e), iconName: 'warn' }));
 
-let regions = null;
-export function countryName(code) {
-  if (!code) return '';
-  try { regions = regions || new Intl.DisplayNames([navigator.language, 'en'], { type: 'region' }); return regions.of(code) || code; } catch { return code; }
-}
-
-// What a location's called: its country, or its file's name when that's not known.
-const placeOf = (f) => (f ? countryName(f.country) || f.name : '');
-function where(s) {
-  if (s.location === 'warp') return 'Cloudflare WARP';
-  return s.file ? placeOf(s.file) : 'your WireGuard file';
-}
 // Whether this window goes through it (a VPN for private windows only: not this one, if it's not private).
 const forHere = (s) => s.scope !== 'private' || S.isPrivate;
+const chosen = (s) => (s.location === 'warp' ? null : s.file);
+const nameOf = (s) => (s.location === 'warp' ? 'Cloudflare WARP' : s.file ? placeOf(s.file) : 'your WireGuard file');
 
-// off | on (connected) | connecting | error
+// off | on (pages get through) | connecting (starting, signing up, checking) | error (not connected, or stalled)
 function kind(s) {
   if (!s || !s.on || !s.available || !forHere(s)) return 'off';
   if (s.state === 'connected') return 'on';
-  if (s.state === 'error') return 'error';
+  if (s.state === 'error' || s.state === 'stalled') return 'error';
   return 'connecting';
 }
 
 function line(s) {
   if (!s.available) return 'Not in this build of Bifrost';
-  if (!s.on) return 'Off · Bifrost goes straight to sites';
+  if (!s.on) return 'Off';
   if (!forHere(s)) return 'On in private windows only';
   switch (s.state) {
-    case 'connected': return `On · ${where(s)}`;
+    case 'connected': { const w = whereSeen(s.seen); return w ? `Sites see you in ${w.label}` : `On · ${nameOf(s)}`; }
     case 'signing-up': return 'Signing up with Cloudflare…';
+    case 'checking': return 'Checking that pages get through…';
+    case 'stalled': return 'Connected, but pages aren’t getting through';
     case 'error': return 'Not connected';
-    default: return s.note || `Connecting to ${where(s)}…`;
+    default: return s.note || `Connecting to ${nameOf(s)}…`;
   }
-}
-
-const mb = (n) => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB' : Math.round(n / 1e3) + ' KB');
-function since(ms) {
-  const m = Math.floor((Date.now() - ms) / 60000);
-  return m < 1 ? 'just now' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 }
 
 function toggle(checked, onChange, label) {
   const input = h('input', { type: 'checkbox', checked, role: 'switch', 'aria-label': label });
   input.addEventListener('change', () => onChange(input.checked));
   return h('label.switch', null, input, h('span.switch-track', null, h('span.switch-thumb')));
-}
-
-// A country's code in a little tile (flags don't show on Windows); WARP's is a pin: wherever you are.
-export function ccTile(code, cls = '') {
-  return code ? h('span.vpn-cc' + cls, { 'aria-hidden': 'true' }, code) : h('span.vpn-cc.pin' + cls, { 'aria-hidden': 'true' }, icon('location'));
 }
 
 // Files added: said, with what didn't go (and why); one added can be gone to straight away.
@@ -112,82 +98,131 @@ function turn(on) {
   set('vpn.on', on);
 }
 
+function copyDetails(s) {
+  copyText(details(s));
+  toast({ text: 'The VPN’s details are copied: no keys in them', iconName: 'check', timeout: 2500 });
+}
+
+// The top: where you are (or would be), and the switch.
+function hero(s) {
+  const k = kind(s);
+  const f = chosen(s);
+  const w = k === 'on' ? whereSeen(s.seen) : null;
+  const code = w ? w.country : f ? codeOf(f) : '';
+  const warp = s.location === 'warp';
+  let eyebrow, title, sub;
+  if (!s.on || !forHere(s)) {
+    eyebrow = !s.on ? 'VPN is off' : 'On in private windows only';
+    title = warp ? 'Near you' : f ? placeOf(f) : 'No location yet';
+    sub = warp ? 'Cloudflare WARP: hides your browsing from this network' : f ? `Turn it on to browse through ${placeOf(f)}` : 'Add a location below';
+  } else if (k === 'on') {
+    eyebrow = 'Sites see you in';
+    title = w ? w.label : nameOf(s);
+    sub = [s.seen && s.seen.ip, warp ? 'Cloudflare WARP' : f && (f.server || f.name)].filter(Boolean).join(' · ');
+  } else {
+    eyebrow = line(s);
+    title = warp ? 'Cloudflare WARP' : f ? placeOf(f) : 'Your WireGuard file';
+    sub = s.state === 'stalled' ? 'Connected to its server' : (s.note && s.note !== eyebrow ? s.note : warp ? 'Near you' : f ? f.server || f.name : '');
+  }
+  return h('div.vpn-hero.' + k, null,
+    flagTile(warp && k !== 'on' ? '' : code, 'lg', { icon: icon('location') }),
+    h('div.vpn-hero-text', null, h('small.vpn-eyebrow', null, eyebrow), h('b.vpn-title', null, title), sub ? h('small.vpn-sub', null, sub) : null),
+    s.available ? toggle(s.on, turn, 'VPN') : null);
+}
+
+// Under it: how it's going (connected for, in and out), what's wrong, or that a database disagrees.
+function status(s) {
+  const k = kind(s);
+  if (!s.on || !forHere(s)) return null;
+  if (k === 'on') {
+    const w = whereSeen(s.seen);
+    return h('div.vpn-status', null,
+      h('div.vpn-meter', null, h('span.vpn-dot.on'), `Connected ${since(s.since)}`, h('span.vpn-sep'), `${mb(s.rx)} in`, h('span.vpn-sep'), `${mb(s.tx)} out`),
+      w && w.others.length
+        ? h('p.vpn-note', null, icon('info'), `Not every site agrees: ${w.others.map((o) => `${o.by} puts this address in ${o.label}`).join('; ')}. A site that uses that database will too; another server of this country may not.`)
+        : null,
+      s.dnsNote ? h('p.vpn-note', null, icon('info'), 'Its own DNS server didn’t answer, so names are looked up with Cloudflare’s and Quad9’s, still through the VPN.') : null);
+  }
+  if (s.state === 'stalled' || s.state === 'error') {
+    const stalled = s.state === 'stalled';
+    return h('div.vpn-alert', null,
+      h('div.vpn-alert-head', null, h('b', null, stalled ? 'Pages aren’t getting through' : 'Not connected'),
+        h('button.link-btn', { type: 'button', title: 'Copy what’s wrong, to report it (no keys in it)', onclick: () => copyDetails(s) }, icon('copy'), 'Copy details')),
+      h('p', null, stalled ? troubleText(s.trouble && s.trouble.kind) + ' Pages wait instead of going around the VPN.' : s.error),
+      s.note ? h('small', null, s.note) : null,
+      h('div.vpn-alert-btns', null,
+        stalled && s.files.length + 1 > 1 ? h('button.btn.small', { type: 'button', onclick: () => { const el = pop && pop.el.querySelector('.vpn-loc:not(.sel)'); if (el) el.focus(); } }, 'Try another location') : null,
+        h('button.btn.small', { type: 'button', onclick: () => { set('vpn.on', false).then(() => set('vpn.on', true)); } }, icon('reload'), 'Reconnect')));
+  }
+  return h('div.vpn-status', null, h('div.vpn-meter', null, h('span.vpn-dot.wait'), line(s)));
+}
+
 // One place you can appear: WARP (near you) or one of your files.
 function locRow(s, id) {
   const f = id === 'warp' ? null : s.files.find((x) => x.id === id);
   const sel = s.location === id;
   const live = sel && s.on && s.state === 'connected';
-  let title, sub, meta = null, cc;
+  let title, sub, chip = null, tile;
   if (!f) {
-    cc = ccTile('');
+    const near = s.warpSeen && whereSeen(s.warpSeen);
+    tile = flagTile('', 'sm', { icon: icon('location') });
     title = 'Near you';
-    const near = s.warpSeen && s.warpSeen.loc ? countryName(s.warpSeen.loc) + ' · ' : '';
-    sub = `${near}Cloudflare WARP, free`;
+    sub = (near ? near.label + ' · ' : '') + 'Cloudflare WARP';
+    chip = h('span.vpn-chip.fast', null, 'Fastest');
   } else {
-    cc = ccTile(f.country, f.guessed ? '.guess' : '');
+    const w = whereSeen(f.seen);
+    tile = flagTile(codeOf(f), 'sm', { guess: f.guessed });
     title = placeOf(f);
-    sub = f.server && f.server !== title ? f.server : f.country ? f.name : f.endpoint;
-    if (f.probing) meta = h('span.vpn-meta', null, 'Checking…');
-    else if (f.problem) { meta = h('span.vpn-meta.bad', { title: f.problem }, icon('warn')); sub = 'Didn’t answer when it was tried'; }
-    else if (f.ms) meta = h('span.vpn-meta', { title: 'How long its handshake took when it was tried' }, `${f.ms} ms`);
+    sub = [f.server && f.server !== title ? f.server : f.name, w && w.city].filter(Boolean).join(' · ');
+    if (f.probing) chip = h('span.vpn-chip.wait', null, 'Checking…');
+    else if (f.problem) chip = h('span.vpn-chip.bad', { title: f.problem }, f.problemKind === 'answer' ? 'No answer' : 'No pages');
+    else if (f.ms) chip = h('span.vpn-chip.' + speed(f.ms), { title: 'How long its handshake took when it was tried' }, `${f.ms} ms`);
   }
   const b = h('button.vpn-loc' + (sel ? '.sel' : '') + (live ? '.live' : ''), { type: 'button', role: 'radio', 'aria-checked': String(sel), dataset: { loc: id } },
-    cc, h('span.vpn-loc-text', null, h('b', null, title), h('small', null, sub)), meta,
-    sel ? h('span.vpn-loc-check', { 'aria-hidden': 'true' }, icon('check')) : null);
+    tile, h('span.vpn-loc-text', null, h('b', null, title), h('small', null, sub)), chip,
+    h('span.vpn-loc-check', { 'aria-hidden': 'true' }, sel ? icon('check') : null));
   b.addEventListener('click', () => { if (!sel || !s.on) go(id); });
   return b;
 }
 
 function protonGuide() {
   return h('div.vpn-guide', null,
-    h('p', null, 'Proton VPN’s free plan has servers in 10 countries, and its WireGuard files let you pick which one: Bifrost keeps each as a location.'),
+    h('div.vpn-guide-head', null, h('span.vpn-guide-ico', null, icon('globe')), h('div', null,
+      h('b', null, 'Appear in another country, free'),
+      h('small', null, 'Proton VPN’s free plan has servers in 10 countries. Bifrost keeps each as a location.'))),
     h('ol', null,
       h('li', null, 'Make a free Proton VPN account and sign in.'),
-      h('li', null, 'Go to Downloads, then WireGuard configuration.'),
-      h('li', null, 'Pick a free server for each country you want (JP-FREE, NL-FREE, US-FREE…): Create, then Download.'),
-      h('li', null, 'Bifrost offers to add each file as it downloads. Files you already have: Add locations.')),
+      h('li', null, 'Go to Downloads → WireGuard configuration.'),
+      h('li', null, 'For each country you want, pick the free server with the lowest load, then Create and Download.'),
+      h('li', null, 'Bifrost offers to add each file as it downloads.')),
     h('button.btn.small.primary', { type: 'button', onclick: () => { pop && pop.close(); T.openUrl(PROTON, { where: 'newtab' }); } }, icon('external'), 'Open Proton VPN’s downloads'));
 }
 
 function body() {
   const s = st;
-  const k = kind(s);
   const t = activeTab();
   const url = t ? t.url : '';
   const host = /^https?:/i.test(url) ? hostOf(url).replace(/^www\./, '') : '';
   const skipped = host && s.bypass.some((b) => host === b || host.endsWith('.' + b));
-  const connected = s.on && s.state === 'connected' && forHere(s);
-  const seen = connected ? s.seen : null;
-  const live = s.file && s.location !== 'warp' ? s.file : null;
   return h('div.vpn', null,
-    h('div.vpn-head', null,
-      h('span.vpn-badge.' + k, null, icon(k === 'off' ? 'vpnOff' : 'vpn')),
-      h('div', null, h('b', null, 'VPN'), h('small.vpn-line', null, line(s))),
-      s.available ? toggle(s.on, turn, 'VPN') : null),
-    s.on && s.state === 'error' && forHere(s) ? h('div.vpn-err', null, s.error, s.note ? h('small', null, s.note) : null) : null,
-    // Where sites see you: the address they get, and its country, as Cloudflare saw it through the tunnel.
-    connected
-      ? h('div.vpn-where', null,
-        ccTile(seen ? seen.loc : live ? live.country : '', '.big'),
-        h('div', null,
-          h('b', null, seen ? `Sites see you in ${countryName(seen.loc)}` : 'Finding out where sites see you…'),
-          h('small', null, [seen && seen.ip, `connected ${since(s.since)}`, `${mb(s.rx)} in`].filter(Boolean).join(' · '))))
-      : null,
-    h('div.vpn-sec', null, h('span', null, 'Where you appear'),
-      h('button.link-btn', { type: 'button', onclick: () => addFiles({ use: !s.files.length && s.source === 'file' }) }, icon('plus'), 'Add locations…')),
-    h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Where you appear' },
+    hero(s),
+    status(s),
+    h('div.vpn-sec', null, h('span', null, 'Locations'),
+      h('button.link-btn', { type: 'button', title: 'Add WireGuard files (several at once)', onclick: () => addFiles({ use: !s.files.length && s.source === 'file' }) }, icon('plus'), 'Add')),
+    h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Locations' },
       locRow(s, 'warp'),
       ...s.files.map((f) => locRow(s, f.id))),
     s.files.length && !guide
-      ? h('button.link-btn.vpn-more', { type: 'button', onclick: () => { guide = true; render(); } }, icon('globe'), 'More countries, free, from Proton VPN')
+      ? h('button.link-btn.vpn-more', { type: 'button', onclick: () => { guide = true; render(); } }, icon('globe'), 'More free countries from Proton VPN')
       : protonGuide(),
     !s.warpTerms
-      ? h('p.vpn-terms', null, 'WARP is Cloudflare’s. Going there signs this computer up with Cloudflare, no account needed, and means you agree to ',
-        h('a', { href: TERMS, onclick: (e) => { e.preventDefault(); pop && pop.close(); T.openUrl(TERMS, { where: 'newtab' }); } }, 'Cloudflare’s terms'), '. It hides what you browse from your network, not your country.')
+      ? h('p.vpn-terms', null, 'Going to WARP signs this computer up with Cloudflare (no account) and means you agree to ',
+        h('a', { href: TERMS, onclick: (e) => { e.preventDefault(); pop && pop.close(); T.openUrl(TERMS, { where: 'newtab' }); } }, 'its terms'), '.')
       : null,
     // This site: through the VPN, or straight (a bank or a school's site that turns VPNs away).
     s.on && host && forHere(s)
       ? h('div.vpn-site', null,
+        h('span.vpn-site-ico', null, icon(skipped ? 'globe' : 'vpn')),
         h('div', null, h('b', null, host), h('small', null, skipped ? 'Skips the VPN: goes straight to the site' : 'Goes through the VPN')),
         toggle(!skipped, async (v) => {
           try { st = await wb.invoke('vpn:skip-site', host, !v); render(); if (t) V.reload(t); } catch (e) { toast({ text: plain(e), iconName: 'warn' }); }
@@ -217,8 +252,7 @@ function paint() {
       b.dataset.vpn = k;
       b.firstChild.replaceWith(icon(k === 'off' ? 'vpnOff' : 'vpn'));
     }
-    const seen = st && k === 'on' && st.seen ? ` · sites see you in ${countryName(st.seen.loc)}` : '';
-    b.title = st ? 'VPN: ' + line(st) + seen : 'VPN';
+    b.title = st ? 'VPN: ' + line(st) : 'VPN';
     b.setAttribute('aria-label', b.title);
   }
 }
@@ -231,9 +265,9 @@ export function init() {
     st = s;
     paint();
     render();
-    // (it dropped, or came back, while you weren't looking at it)
+    // (it dropped, or stopped carrying pages, while you weren't looking at it)
     const now = kind(st);
-    if (was === 'on' && now === 'error') toast({ text: 'The VPN isn’t connected. Pages wait for it: nothing goes around it.', iconName: 'warn', timeout: 5000 });
+    if (was === 'on' && now === 'error') toast({ text: st.state === 'stalled' ? 'Pages aren’t getting through the VPN. They wait: nothing goes around it.' : 'The VPN isn’t connected. Pages wait for it: nothing goes around it.', iconName: 'warn', timeout: 5000 });
   });
   // A WireGuard file just downloaded (from Proton VPN's downloads page, say): one of your locations?
   wb.on('vpn-offer', (o) => {

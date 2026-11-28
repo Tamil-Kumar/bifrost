@@ -4,10 +4,14 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -77,5 +81,118 @@ func TestTraceThroughDialer(t *testing.T) {
 	// (a page that isn't the trace page: an error, not a country)
 	if _, err := trace(ctx, toServer{srv.Listener.Addr().String()}, "https://www.cloudflare.com/elsewhere", roots); err == nil {
 		t.Fatal("a 404 taken for a trace")
+	}
+}
+
+const sampleGeoJS = `{"organization_name":"M247 Europe SRL","region":"Quebec","accuracy":20,"asn":9009,"organization":"AS9009 M247 Europe SRL","timezone":"America\/Toronto","longitude":"-73.5878","country_code3":"CAN","area_code":"0","ip":"149.88.20.10","city":"Montreal","country":"Canada","continent_code":"NA","country_code":"CA","latitude":"45.5063"}`
+const sampleIPInfo = `{"ip":"149.88.20.10","city":"Manchester","region":"England","country":"GB","loc":"53.4809,-2.2374","org":"AS9009 M247 Europe SRL","postal":"M1","timezone":"Europe/London","readme":"https://ipinfo.io/missingauth"}`
+
+func TestParseGeo(t *testing.T) {
+	g, err := parseGeo("GeoJS", []byte(sampleGeoJS))
+	if err != nil || g.Country != "CA" || g.City != "Montreal" || g.Region != "Quebec" || g.org != "M247 Europe SRL" || g.ip != "149.88.20.10" {
+		t.Fatalf("GeoJS: %+v %v", g, err)
+	}
+	i, err := parseGeo("ipinfo", []byte(sampleIPInfo))
+	if err != nil || i.Country != "GB" || i.City != "Manchester" || i.org != "M247 Europe SRL" {
+		t.Fatalf("ipinfo: %+v %v", i, err)
+	}
+	if _, err := parseGeo("GeoJS", []byte(`{"error":"rate limited"}`)); err == nil {
+		t.Fatal("no country taken for one")
+	}
+}
+
+// A tunnel for check: every connection to one address; names answered only by the servers dnsOK likes.
+type fakeTunnel struct {
+	addr    string
+	noDial  bool
+	dnsOK   func([]netip.Addr) bool
+	servers []netip.Addr
+}
+
+func (f *fakeTunnel) DialContext(ctx context.Context, network, _ string) (net.Conn, error) {
+	if f.noDial {
+		<-ctx.Done()
+		return nil, errors.New("i/o timeout")
+	}
+	var d net.Dialer
+	return d.DialContext(ctx, network, f.addr)
+}
+func (f *fakeTunnel) LookupContextHost(ctx context.Context, host string) ([]string, error) {
+	if f.dnsOK(f.servers) {
+		return []string{"127.0.0.1"}, nil
+	}
+	return nil, errors.New("no answer from DNS server")
+}
+func (f *fakeTunnel) DNS() []netip.Addr     { return f.servers }
+func (f *fakeTunnel) SetDNS(s []netip.Addr) { f.servers = s }
+
+func TestCheck(t *testing.T) {
+	checkWait, testWait = 2*time.Second, time.Second
+	defer func() { checkWait, testWait = 12*time.Second, 6*time.Second }()
+	var down atomic.Bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		geoDown := down.Load()
+		switch {
+		case r.URL.Path == "/cdn-cgi/trace" && !geoDown:
+			fmt.Fprint(w, strings.Replace(strings.Replace(sampleTrace, "loc=jp", "loc=ca", 1), "colo=NRT", "colo=YUL", 1))
+		case r.URL.Path == "/v1/ip/geo.json" && !geoDown:
+			fmt.Fprint(w, sampleGeoJS)
+		case r.URL.Path == "/json" && !geoDown:
+			fmt.Fprint(w, sampleIPInfo)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
+	roots := &tls.Config{RootCAs: pool, ServerName: "example.com"}
+	own := []netip.Addr{netip.MustParseAddr("10.2.0.1")}
+	always := func([]netip.Addr) bool { return true }
+	never := func([]netip.Addr) bool { return false }
+	notOwn := func(s []netip.Addr) bool { return s[0] != own[0] }
+	noted := func(m *[]map[string]any) func(map[string]any) {
+		return func(x map[string]any) { *m = append(*m, x) }
+	}
+
+	// pages through it: the trace page's country, both services' places, the network's owner
+	var notes []map[string]any
+	s, tr := check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes))
+	if tr != nil || s.Loc != "CA" || s.Colo != "YUL" || len(s.Places) != 2 || s.Places[0].City != "Montreal" || s.Places[1].City != "Manchester" || s.Org != "M247 Europe SRL" || len(notes) != 0 {
+		t.Fatalf("through it: %+v %+v %v", s, tr, notes)
+	}
+	// its own DNS server doesn't answer, Cloudflare's through it does: said, and pages still get through
+	ft := &fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: notOwn, servers: own}
+	s, tr = check(ft, roots, noted(&notes))
+	if tr != nil || s.Loc != "CA" || len(notes) != 1 || !strings.Contains(fmt.Sprint(notes[0]["dns"]), "1.1.1.1") || ft.servers[0].String() != "1.1.1.1" {
+		t.Fatalf("its DNS: %+v %+v %v", s, tr, notes)
+	}
+	// no DNS server answers at all
+	if _, tr = check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: never, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "dns" || !strings.Contains(tr.Detail, "10.2.0.1") {
+		t.Fatalf("no DNS: %+v", tr)
+	}
+	// nothing gets through
+	if _, tr = check(&fakeTunnel{noDial: true, dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "connect" {
+		t.Fatalf("nothing through: %+v", tr)
+	}
+	// connections open, nothing comes back on them (big packets lost)
+	silent, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer silent.Close()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close()
+		}
+	}()
+	if _, tr = check(&fakeTunnel{addr: silent.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "mtu" {
+		t.Fatalf("big packets: %+v", tr)
+	}
+	// sites answer, not with pages
+	down.Store(true)
+	if _, tr = check(&fakeTunnel{addr: srv.Listener.Addr().String(), dnsOK: always, servers: own}, roots, noted(&notes)); tr == nil || tr.Kind != "http" {
+		t.Fatalf("no pages: %+v", tr)
 	}
 }

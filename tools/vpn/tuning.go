@@ -20,9 +20,13 @@ var stackOptions = netstack.Options{
 	// A name looked up once for all the connections a page opens to it, and kept for its TTL (15 s to 5 min):
 	// a connection to a site already open, a lookup's round trip sooner.
 	DNSCache: true,
+	// IPv4 addresses first, IPv6 if a site has no IPv4 or it hasn't connected in 0.3 s (wireguard-go: IPv6 first
+	// when the tunnel has it). IPv6 inside VPNs is hit or miss: on some of Proton VPN's servers it connects and
+	// then nothing comes back, so pages never load.
+	V4First: true,
 	// The next DNS server asked too when one hasn't answered in half a second (wireguard-go waits 5 s).
 	DNSStagger: 500 * time.Millisecond,
-	// A site's IPv4 address tried as well when IPv6 hasn't connected in 0.3 s (a network or a VPN where IPv6
-	// doesn't get through: wireguard-go waits for it to time out).
+	// The other kind of address (IPv6, IPv4 first) tried as well when the first hasn't connected in 0.3 s
+	// (wireguard-go waits for it to time out).
 	HappyAfter: 300 * time.Millisecond,
 }

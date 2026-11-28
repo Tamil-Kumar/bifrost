@@ -11,6 +11,9 @@
 //    isn't one turned away
 //  · locations: several files at once, each tried (one that doesn't answer said so), picked in the popover: there,
 //    and sites see you there; none tried while one of yours is in use
+//  · pages that don't get through a location's server: stalled, not connected, saying why; pages held; the
+//    details copied; another location fine
+//  · big packets lost: smaller ones tried by itself; a database that places the server elsewhere, said
 //  · a site that skips it: straight to that site, the rest through it; WebRTC as usual there
 //  · private windows only: the others straight, private ones through it
 //  · a WireGuard file downloaded in Bifrost: offered as a location, added and gone to
@@ -119,29 +122,30 @@ try {
     await popoverOpen();
     const p = await t.ui(() => {
       const el = document.querySelector('.vpn-pop .vpn');
-      return { line: el.querySelector('.vpn-line').textContent, sel: [...el.querySelectorAll('.vpn-loc')].map((c) => c.dataset.loc + (c.classList.contains('sel') ? '*' : '')).join(' '),
-        terms: [...el.querySelectorAll('.vpn-terms')].map((e) => e.textContent).join(' | '), on: el.querySelector('.vpn-head input[role="switch"]').checked,
-        guide: (el.querySelector('.vpn-guide') || {}).textContent || '', foot: el.querySelector('.vpn-foot').textContent, where: !!el.querySelector('.vpn-where') };
+      const hero = el.querySelector('.vpn-hero');
+      return { hero: hero.className + ' ' + hero.textContent, sel: [...el.querySelectorAll('.vpn-loc')].map((c) => c.dataset.loc + (c.classList.contains('sel') ? '*' : '')).join(' '),
+        terms: [...el.querySelectorAll('.vpn-terms')].map((e) => e.textContent).join(' | '), on: el.querySelector('.vpn-hero input[role="switch"]').checked,
+        guide: (el.querySelector('.vpn-guide') || {}).textContent || '', foot: el.querySelector('.vpn-foot').textContent, status: !!el.querySelector('.vpn-status, .vpn-alert') };
     });
-    assert(p.sel === 'warp*' && !p.on && /Off/.test(p.line) && !p.where, JSON.stringify(p));
-    assert(/Cloudflare’s terms/.test(p.terms) && /Only Bifrost goes through it/.test(p.foot), p.terms + ' | ' + p.foot);
+    assert(p.sel === 'warp*' && !p.on && /vpn-hero off/.test(p.hero) && /VPN is off/.test(p.hero) && /Near you/.test(p.hero) && !p.status, JSON.stringify(p));
+    assert(/its terms/.test(p.terms) && /Only Bifrost goes through it/.test(p.foot), p.terms + ' | ' + p.foot);
     assert(/10 countries/.test(p.guide) && /WireGuard configuration/.test(p.guide), 'the Proton VPN steps: ' + p.guide);
     assert(!fake().length, 'nothing should have started: ' + JSON.stringify(fake()));
   });
 
   let first;
   await R.step('turned on in the popover (WARP; turning it on is agreeing to the terms): signed up once, connected, and a page goes through it, WebRTC only through the proxy', async () => {
-    await t.ui(() => document.querySelector('.vpn-pop .vpn-head input[role="switch"]').click());
+    await t.ui(() => document.querySelector('.vpn-pop .vpn-hero input[role="switch"]').click());
     const s = await connected();
     assert((await get('vpn.warpTerms')) === true && (await get('vpn.on')) === true, 'the settings');
     assert(s.source === 'warp' && s.warp && s.endpoint === '162.159.192.1:2408', JSON.stringify(s));
     const f = fake();
     assert(f.filter((o) => o.register).length === 1 && f.some((o) => o.run === 'engage.cloudflareclient.com:2408'), JSON.stringify(f));
     // (the popover, as it is now: where sites see you, as the helper found out through it; then the button)
-    const line = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-line'); return e && /On · Cloudflare WARP/.test(e.textContent) ? e.textContent : null; }), 3000, 'the popover to say so');
-    assert(line, line);
-    const w = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-where'); return e && /Sites see you in United States/.test(e.textContent) ? e.textContent : null; }), 4000, 'where sites see you');
-    assert(/104\.28\.0\.7/.test(w), w);
+    const w = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero.on'); return e && /Sites see you in/.test(e.textContent) && /Ashburn, United States/.test(e.querySelector('.vpn-title').textContent) ? e.textContent : null; }), 4000, 'where sites see you');
+    assert(/104\.28\.0\.7/.test(w) && /Cloudflare WARP/.test(w), w);
+    const meter = await t.ui(() => document.querySelector('.vpn-pop .vpn-meter').textContent);
+    assert(/Connected/.test(meter) && /in/.test(meter) && /out/.test(meter), meter);
     const st = await status();
     assert(st.seen && st.seen.loc === 'US' && st.warpSeen && st.warpSeen.loc === 'US', JSON.stringify(st.seen));
     await closePopover();
@@ -175,7 +179,7 @@ try {
 
   await R.step('turned off: pages go straight to sites again, WebRTC as usual', async () => {
     await popoverOpen();
-    await t.ui(() => document.querySelector('.vpn-pop .vpn-head input[role="switch"]').click());
+    await t.ui(() => document.querySelector('.vpn-pop .vpn-hero input[role="switch"]').click());
     await until(async () => (await status()).state === 'off', 5000, 'off');
     await closePopover();
     const through = fake().filter((o) => o.connect).length;
@@ -205,8 +209,8 @@ try {
     const p = await open('http://site.test/file');
     assert(p.text.startsWith('hello from site.test/file'), p.text);
     await popoverOpen();
-    const pop = await until(() => t.ui(() => { const el = document.querySelector('.vpn-pop .vpn'); const w = el.querySelector('.vpn-where'); return w && /Netherlands/.test(w.textContent) ? { line: el.querySelector('.vpn-line').textContent, where: w.textContent, sel: [...el.querySelectorAll('.vpn-loc.sel')].map((c) => c.textContent).join('') } : null; }), 4000, 'the popover');
-    assert(/On · Netherlands/.test(pop.line) && /Sites see you in Netherlands/.test(pop.where) && /185\.107\.56\.9/.test(pop.where) && /NL-FREE#1/.test(pop.sel) && /41 ms/.test(pop.sel), JSON.stringify(pop));
+    const pop = await until(() => t.ui(() => { const el = document.querySelector('.vpn-pop .vpn'); const w = el.querySelector('.vpn-hero.on'); return w && /Netherlands/.test(w.textContent) ? { title: w.querySelector('.vpn-title').textContent, where: w.textContent, flag: !!w.querySelector('.vf svg.flag-svg'), sel: [...el.querySelectorAll('.vpn-loc.sel')].map((c) => c.textContent).join('') } : null; }), 4000, 'the popover');
+    assert(pop.title === 'Amsterdam, Netherlands' && pop.flag && /185\.107\.56\.9/.test(pop.where) && /NL-FREE#1/.test(pop.where) && /NL-FREE#1/.test(pop.sel) && /Amsterdam/.test(pop.sel) && /41 ms/.test(pop.sel), JSON.stringify(pop));
     await closePopover();
     await closeTabs();
   });
@@ -230,16 +234,16 @@ try {
     assert(fake().filter((o) => o.probe).length === probes, 'tried while one of yours is in use: ' + JSON.stringify(fake().slice(-3)));
     // (picked in the popover)
     await popoverOpen();
-    const rows = await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-loc')].map((b) => b.querySelector('.vpn-cc').textContent + ':' + b.querySelector('b').textContent));
-    assert(rows.join(' | ') === ':Near you | NL:Netherlands | JP:Japan | US:United States | PL:Poland', rows.join(' | '));
+    const rows = await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-loc')].map((b) => { const v = b.querySelector('.vf'); return (v.classList.contains('near') ? 'near' : v.querySelector('svg.flag-svg') ? 'flag' : v.textContent) + ':' + b.querySelector('b').textContent; }));
+    assert(rows.join(' | ') === 'near:Near you | flag:Netherlands | flag:Japan | flag:United States | flag:Poland', rows.join(' | '));
     const runs = fake().filter((o) => o.run).length;
     await t.ui((id) => document.querySelector(`.vpn-pop .vpn-loc[data-loc="${id}"]`).click(), jp);
     await until(async () => { const s = await status(); return s.location === jp && s.state === 'connected' && s.seen && s.seen.loc === 'JP' ? s : null; }, 8000, 'Japan');
     assert(fake().slice(0).filter((o) => o.run).length > runs && fake().filter((o) => o.run).pop().run === '138.199.21.7:51820', 'not run with Japan’s file');
-    const w = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-where'); return e && /Japan/.test(e.textContent) ? e.textContent : null; }), 4000, 'the popover to say Japan');
-    assert(/Sites see you in Japan/.test(w) && /138\.199\.21\.70/.test(w), w);
+    const w = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero.on'); return e && /Japan/.test(e.textContent) ? e.textContent : null; }), 4000, 'the popover to say Japan');
+    assert(/Sites see you in/.test(w) && /Tokyo, Japan/.test(w) && /138\.199\.21\.70/.test(w), w);
     const btn = await t.ui(() => document.querySelector('#toolbar [data-tb="vpn"]').title);
-    assert(/sites see you in Japan/.test(btn), btn);
+    assert(/Sites see you in Tokyo, Japan/.test(btn), btn);
     await closePopover();
     const p = await open('http://other.test/japan');
     assert(p.text.startsWith('hello from other.test/japan'), p.text);
@@ -252,9 +256,54 @@ try {
     assert(/no answer from 198\.51\.100\.4:51820/.test(pl.problem) && us.ms === 41 && !us.problem, JSON.stringify(after));
     await popoverOpen();
     const plRow = await t.ui((id) => document.querySelector(`.vpn-pop .vpn-loc[data-loc="${id}"]`).textContent, pl.id);
-    assert(/Didn’t answer/.test(plRow), plRow);
+    assert(/No answer/.test(plRow), plRow);
     await closePopover();
     await closeTabs();
+  });
+
+  await R.step('a location whose pages don’t get through (its server answers, nothing comes back): not called connected but stalled, saying what’s wrong; its pages wait, nothing goes around it; the details copied (no keys); another location and it’s fine', async () => {
+    const us = (await status()).files.find((f) => f.country === 'US');
+    ctrl({ seen: WHERE, dead: ['198.51.100.4:51820'], trouble: { '149.88.20.1:51820': 'connect' } });
+    await set('vpn.file', us.id);
+    await set('vpn.source', 'file');
+    const s = await until(async () => { const s = await status(); return s.location === us.id && s.state === 'stalled' ? s : null; }, 8000, 'stalled');
+    assert(s.trouble && s.trouble.kind === 'connect' && !s.seen, JSON.stringify(s.trouble));
+    await until(() => t.ui(() => document.querySelector('#toolbar [data-tb="vpn"]').dataset.vpn === 'error'), 3000, 'the button');
+    // (a page: held by the VPN, neither loaded through it nor sent straight)
+    const mark = fake().filter((o) => o.connect).length;
+    await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), 'http://site.test/stalled');
+    await until(() => fake().filter((o) => o.connect).slice(mark).some((o) => o.connect === 'site.test:80' && o.held), 5000, 'the page held');
+    await sleep(800);
+    assert(!seen.some((x) => x.startsWith('site.test/stalled')), 'the page reached the site');
+    await popoverOpen();
+    const alert = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-alert'); return e ? e.textContent : null; }), 3000, 'the popover’s alert');
+    assert(/Pages aren’t getting through/.test(alert) && /Nothing gets through it/.test(alert) && /Try another location/.test(alert) && /Copy details/.test(alert), alert);
+    const hero = await t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero'); return e.className + ' ' + e.textContent; });
+    assert(/error/.test(hero) && /Connected, but pages aren’t getting through/.test(hero) && /United States/.test(hero), hero);
+    await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-alert button')].find((b) => /Copy details/.test(b.textContent)).click());
+    const copied = await until(() => t.main(({ clipboard }) => clipboard.readText()).then((x) => (/trouble: connect/.test(x) ? x : null)), 3000, 'the details copied');
+    assert(/US-FREE#12/.test(copied) && !/PrivateKey|nz5TF/.test(copied), copied);
+    // (another location: fine)
+    await t.ui((id) => document.querySelector(`.vpn-pop .vpn-loc[data-loc="${id}"]`).click(), jp);
+    await until(async () => { const s = await status(); return s.location === jp && s.state === 'connected' ? s : null; }, 8000, 'Japan');
+    await closePopover();
+    await closeTabs();
+  });
+
+  await R.step('a server big packets don’t come back from (its file says MTU 1420): tried again with smaller ones by itself, then fine; a database that places it elsewhere (ipinfo: Manchester) is said', async () => {
+    const CA = fileFor('CA-FREE#14', '149.88.30.1:51820', 'a').replace('DNS = 10.2.0.1\n', 'DNS = 10.2.0.1\nMTU = 1420\n');
+    ctrl({ seen: { ...WHERE, '149.88.30.1:51820': { ip: '149.88.30.10', loc: 'CA', colo: 'YUL' } }, trouble: { '149.88.30.1:51820': 'mtu' }, disagree: { '149.88.30.1:51820': { country: 'GB', city: 'Manchester' } } });
+    const r = await t.main((_, text) => global.__bifrost.vpn.importFiles([{ text, name: 'CA-FREE-14.conf' }], { use: true }), CA);
+    const ca = r.added[0].id;
+    const s = await until(async () => { const s = await status(); return s.location === ca && s.state === 'connected' ? s : null; }, 12000, 'connected through Canada');
+    const runs = fake().filter((o) => o.run === '149.88.30.1:51820').map((o) => o.mtu);
+    assert(runs.join(',') === '1420,1280' && s.smaller && s.mtu === 1280, 'runs: ' + runs.join(',') + ' ' + JSON.stringify({ smaller: s.smaller, mtu: s.mtu }));
+    await popoverOpen();
+    const hero = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-hero.on'); return e ? e.textContent : null; }), 3000, 'the popover');
+    assert(/Montreal, Canada/.test(hero), hero);
+    const note = await t.ui(() => [...document.querySelectorAll('.vpn-pop .vpn-note')].map((e) => e.textContent).join(' | '));
+    assert(/Not every site agrees/.test(note) && /ipinfo puts this address in Manchester, United Kingdom/.test(note), note);
+    await closePopover();
   });
 
   await R.step('a site that skips the VPN (its switch in the popover): it goes straight to the site, other sites still through the VPN, WebRTC as usual on it; then through it again', async () => {
@@ -364,8 +413,10 @@ try {
   await R.step('Settings → Privacy → VPN: how it is and its switch; the command palette turns it off and on; forgetting WARP’s sign-up takes it off Cloudflare’s list', async () => {
     await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), 'bifrost://settings#privacy');
     const inSettings = (code) => t.guest('bifrost://settings', code);
-    const txt = await until(() => inSettings('(() => { const e = document.querySelector(".vpn-set"); return e && /On, through Cloudflare WARP/.test(e.textContent) ? e.textContent : null; })()'), 8000, 'the VPN in Settings');
-    assert(/Where you appear/.test(txt) && /Near you: Cloudflare WARP/.test(txt) && /Japan/.test(txt) && /Netherlands/.test(txt) && /Forget WARP’s sign-up/.test(txt) && /Sites that skip the VPN/.test(txt) && /Only private windows/.test(txt), txt.slice(0, 400));
+    const txt = await until(() => inSettings('(() => { const e = document.querySelector(".vpn-set"); return e && /Sites see you in Ashburn, United States/.test(e.textContent) ? e.textContent : null; })()'), 8000, 'the VPN in Settings');
+    assert(/Locations/.test(txt) && /Near you/.test(txt) && /Cloudflare WARP/.test(txt) && /Japan/.test(txt) && /Netherlands/.test(txt) && /Forget WARP’s sign-up/.test(txt) && /Sites that skip the VPN/.test(txt) && /Only private windows/.test(txt) && /Copy details/.test(txt), txt.slice(0, 400));
+    const flags = await inSettings('document.querySelectorAll(".vpn-set .vpn-loc .vf svg.flag-svg").length');
+    assert(flags >= 3, 'flags in Settings: ' + flags);
     // (a location forgotten there: its row gone)
     const pl = (await status()).files.find((f) => f.country === 'PL');
     await t.main((_, id) => global.__bifrost.vpn.forget('file', id), pl.id);

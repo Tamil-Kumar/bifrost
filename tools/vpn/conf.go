@@ -152,8 +152,10 @@ func parseConf(text string) (*wgConf, error) {
 			c.peers[i].allowedIPs = []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
 		}
 	}
+	// (not said: 1280, which fits every path, IPv6's least; 1420, wg-quick's, needs a whole 1500 on the way, and
+	// a network that has less, or a server's path that does, sends nothing big back: pages that never load)
 	if c.mtu == 0 {
-		c.mtu = 1420
+		c.mtu = 1280
 	}
 	if len(c.dns) == 0 {
 		c.dns = []netip.Addr{netip.MustParseAddr("1.1.1.1"), netip.MustParseAddr("1.0.0.1")}

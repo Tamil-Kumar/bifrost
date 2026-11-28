@@ -3,7 +3,10 @@
 // "host=ip:port,..." , where they point), and writes down (FAKE_VPN_LOG, one JSON object a line).
 //   FAKE_VPN_CTRL  a JSON file read as it starts: { silentPorts: endpoint ports it gives no handshake for (WARP's
 //                  next port, tried), failRegister: the sign-up fails, seen: { "ip:port": { loc, ip } } where
-//                  each endpoint puts you (WARP: US), dead: endpoints a probe gets no answer from }
+//                  each endpoint puts you (WARP: US), dead: endpoints a probe gets no answer from, trouble:
+//                  { "ip:port": dns | connect | mtu } endpoints pages don't get through (its connections are held;
+//                  mtu: until it's run with MTU 1280), disagree: { "ip:port": { country, city } } where ipinfo puts
+//                  it instead, dnsNote: endpoints whose own DNS "doesn't answer" }
 import net from 'node:net';
 import fs from 'node:fs';
 import readline from 'node:readline';
@@ -22,15 +25,23 @@ if (cmd === 'register') {
   say({ conf: `[Interface]\nPrivateKey = ${KEY}\nAddress = 172.16.0.2/32\nDNS = 1.1.1.1\nMTU = 1280\n\n[Peer]\nPublicKey = bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = engage.cloudflareclient.com:2408\n`, id: 'fake-device', token: 'fake-token' });
   process.exit(0);
 }
-// Where an endpoint puts you (the helper's "seen": Cloudflare's trace page through it).
-const seenAt = (ep) => (ctrl.seen && ctrl.seen[ep]) || (/cloudflareclient|^162\.159\./.test(ep) ? { ip: '104.28.0.7', loc: 'US', colo: 'IAD', warp: 'on' } : { ip: '203.0.113.9', loc: 'NL', colo: 'AMS', warp: 'off' });
+// Where an endpoint puts you (the helper's "seen": Cloudflare's trace page and two location services through it).
+const CITY = { US: 'Ashburn', NL: 'Amsterdam', JP: 'Tokyo', CA: 'Montreal', PL: 'Warsaw' };
+const seenAt = (ep) => {
+  const s = (ctrl.seen && ctrl.seen[ep]) || (/cloudflareclient|^162\.159\./.test(ep) ? { ip: '104.28.0.7', loc: 'US', colo: 'IAD', warp: 'on' } : { ip: '203.0.113.9', loc: 'NL', colo: 'AMS', warp: 'off' });
+  const other = ctrl.disagree && ctrl.disagree[ep];
+  return { warp: 'off', ...s, org: 'Example Hosting', places: [{ by: 'GeoJS', country: s.loc, city: CITY[s.loc] || '' }, other ? { by: 'ipinfo', ...other } : { by: 'ipinfo', country: s.loc, city: CITY[s.loc] || '' }] };
+};
+const TROUBLE = { dns: 'names can’t be looked up through it', connect: 'nothing gets through it: connections to sites time out', mtu: 'connections open, but big packets don’t come back through it' };
+let broken = false; // (pages don't get through: connections held)
 if (cmd === 'probe') {
   const rl = readline.createInterface({ input: process.stdin });
   rl.once('line', (l) => {
     const ep = (/^\s*Endpoint\s*=\s*(\S+)/mi.exec(JSON.parse(l).conf) || [])[1] || '';
     note({ probe: ep });
     if ((ctrl.dead || []).includes(ep)) { say({ error: `no answer from ${ep}` }); process.exit(1); }
-    setTimeout(() => { say({ seen: seenAt(ep), ms: 41, endpoint: ep }); process.exit(0); }, 150);
+    const kind = ctrl.trouble && ctrl.trouble[ep];
+    setTimeout(() => { say(kind ? { trouble: { kind, detail: TROUBLE[kind] }, ms: 41, endpoint: ep } : { seen: seenAt(ep), ms: 41, endpoint: ep }); process.exit(0); }, 150);
   });
 } else if (cmd === 'unregister') {
   const rl = readline.createInterface({ input: process.stdin });
@@ -46,15 +57,24 @@ if (cmd === 'probe') {
     rl.on('line', (l) => {
       if (got) return;
       got = true;
-      const conf = JSON.parse(l).conf;
+      const input = JSON.parse(l);
+      const conf = input.conf;
       const ep = (/^\s*Endpoint\s*=\s*(\S+)/mi.exec(conf) || [])[1] || '';
-      note({ run: ep, listen: `${host}:${server.address().port}` });
-      say({ socks: `${host}:${server.address().port}`, endpoint: ep.replace(/^engage\.cloudflareclient\.com/, '162.159.192.1') });
+      const mtu = Number(input.mtu) || Number((/^\s*MTU\s*=\s*(\d+)/mi.exec(conf) || [])[1]) || 1280;
+      note({ run: ep, listen: `${host}:${server.address().port}`, mtu });
+      say({ socks: `${host}:${server.address().port}`, endpoint: ep.replace(/^engage\.cloudflareclient\.com/, '162.159.192.1'), mtu });
       const quiet = (ctrl.silentPorts || []).map(String).includes(ep.split(':').pop());
+      const kind = ctrl.trouble && ctrl.trouble[ep];
+      broken = !!kind && !(kind === 'mtu' && mtu <= 1280);
       let rx = 0, tx = 0, told = false;
       setInterval(() => {
         say({ handshake: quiet ? 0 : Math.floor(Date.now() / 1000), rx: (rx += 1200), tx: (tx += 400) });
-        if (!quiet && !told) { told = true; say({ seen: seenAt(ep) }); }
+        if (!quiet && !told) {
+          told = true;
+          if (broken) { say({ trouble: { kind, detail: TROUBLE[kind] } }); return; }
+          if ((ctrl.dnsNote || []).includes(ep)) say({ dns: '1.1.1.1, 9.9.9.9', detail: 'its own DNS server (10.2.0.1) doesn’t answer' });
+          say({ seen: seenAt(ep) });
+        }
       }, 700);
     });
     rl.on('close', () => process.exit(0));
@@ -84,7 +104,8 @@ function socks(c) {
       const rest = buf.subarray(off + 2);
       stage = 2;
       c.removeListener('data', onData);
-      note({ connect: `${host}:${port}` });
+      note({ connect: `${host}:${port}`, held: broken || undefined });
+      if (broken) return; // (pages don't get through: held, never answered)
       const to = MAP[host] || `${host}:${port}`;
       const [th, tp] = to.split(':');
       const r = net.connect(Number(tp), th, () => {
