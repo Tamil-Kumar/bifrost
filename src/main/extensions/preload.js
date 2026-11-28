@@ -34,7 +34,9 @@ if (isWorker || isExtensionPage) {
     },
   };
   try {
-    contextBridge.executeInMainWorld({ func: installApis, args: [bridge] });
+    // (an extension page without context isolation, like an offscreen document: this is its own world already)
+    if (process.contextIsolated === false) installApis(bridge);
+    else contextBridge.executeInMainWorld({ func: installApis, args: [bridge] });
   } catch (e) {
     console.error('[bifrost] extension APIs could not be installed:', e);
   }
@@ -344,6 +346,39 @@ function installApis(B) {
     add('TAB_ID_NONE', -1);
     add('TAB_INDEX_NONE', -1);
     add('MAX_CAPTURE_VISIBLE_TAB_CALLS_PER_SECOND', 2);
+    // (Bifrost's own tab groups: api-tabgroups.js)
+    add('group', call('tabs.group'));
+    add('ungroup', call('tabs.ungroup'));
+  }
+
+  // ------------------------------------------------------------- tabGroups
+  // Bifrost's tab groups, by the number extensions know them by (a tab's groupId). Claude's extension reads
+  // chrome.tabGroups.Color as its worker starts: without this namespace its worker never ran at all.
+  if (has('tabGroups')) {
+    define(chrome, 'tabGroups', {
+      get: call('tabGroups.get'), query: call('tabGroups.query'), update: call('tabGroups.update'), move: call('tabGroups.move'),
+      onCreated: new Ev('tabGroups.onCreated'), onUpdated: new Ev('tabGroups.onUpdated'), onRemoved: new Ev('tabGroups.onRemoved'), onMoved: new Ev('tabGroups.onMoved'),
+      Color: { GREY: 'grey', BLUE: 'blue', RED: 'red', YELLOW: 'yellow', GREEN: 'green', PINK: 'pink', PURPLE: 'purple', CYAN: 'cyan', ORANGE: 'orange' },
+      TAB_GROUP_ID_NONE: -1,
+    });
+  }
+
+  // ------------------------------------------------- declarativeNetRequest
+  // Session and dynamic rules, applied by Bifrost (api-dnr.js): Chromium takes them here but never applies them.
+  if ((has('declarativeNetRequest') || has('declarativeNetRequestWithHostAccess')) && chrome.declarativeNetRequest) {
+    const d = chrome.declarativeNetRequest;
+    for (const m of ['updateSessionRules', 'getSessionRules', 'updateDynamicRules', 'getDynamicRules', 'isRegexSupported']) define(d, m, call('declarativeNetRequest.' + m));
+  }
+
+  // -------------------------------------------------------------- debugger
+  // The DevTools protocol on a tab (api-debugger.js): for extensions that drive pages, like Claude's.
+  if (has('debugger')) {
+    define(chrome, 'debugger', {
+      attach: call('debugger.attach'), detach: call('debugger.detach'), sendCommand: call('debugger.sendCommand'), getTargets: call('debugger.getTargets'),
+      onEvent: new Ev('debugger.onEvent'), onDetach: new Ev('debugger.onDetach'),
+      DetachReason: { CANCELED_BY_USER: 'canceled_by_user', TARGET_CLOSED: 'target_closed' },
+      TargetInfoType: { PAGE: 'page', BACKGROUND_PAGE: 'background_page', WORKER: 'worker', OTHER: 'other' },
+    });
   }
 
   // -------------------------------------------------------------- commands

@@ -21,6 +21,9 @@ function install(extensions) {
   require('./api-misc').install(env);
   require('./api-webrequest').install(env);
   require('./sidepanel').install(env);
+  require('./api-tabgroups').install(env);
+  require('./api-debugger').install(env);
+  require('./api-dnr').install(env);
 
   // Each extension service worker says which process it runs in (for the task manager).
   extensions.swPids = new Map();

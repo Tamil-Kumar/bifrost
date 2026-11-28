@@ -442,12 +442,13 @@ class Extensions {
     const d = this.disabled; d.delete(id); this.disabled = d;
     const pinned = (ctx.settings.get('extensions.pinned') || []).filter((x) => x !== id);
     ctx.settings.set('extensions.pinned', pinned);
-    // Its data goes with it: sync storage, shortcuts, side panel and privacy settings it made.
+    // Its data goes with it: sync storage, shortcuts, side panel and privacy settings it made, its network rules.
     if (this.syncStore) this.syncStore.drop(id);
     if (this.commands) this.commands.forget(id);
     if (this.forgetPrivacy) this.forgetPrivacy(id);
     if (this.forgetAlarms) this.forgetAlarms(id);
     if (this.lifecycle) this.lifecycle.forget(id);
+    if (this.dnrForget) this.dnrForget(id);
     const behavior = ctx.db.kvGet('extensions.sidePanelBehavior', {}) || {};
     if (id in behavior) { delete behavior[id]; ctx.db.kvSet('extensions.sidePanelBehavior', behavior); }
     this.broadcast();

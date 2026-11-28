@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Bifrost network rules check",
+  "version": "1.0",
+  "description": "Test extension: declarativeNetRequest session and dynamic rules (a request header set, an answer's header set, a request blocked), as Claude's extension sets its sign-in on its requests.",
+  "background": { "service_worker": "sw.js" },
+  "permissions": ["declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["<all_urls>"]
+}

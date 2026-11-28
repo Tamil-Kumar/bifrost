@@ -39,6 +39,7 @@ class WebRequestHub {
     // Request headers: only while something changes them (wantHeaders(): privacy headers, a site's own user
     // agent…) or an extension watches them, since it's a second round trip here for every request.
     this.wantHeaders = () => true;
+    this.headerWants = [];     // more reasons to look at request headers (extensions' header rules: api-dnr.js)
     this.headersOn = false;
     this.onSend = (d, cb) => {
       const headers = Object.assign({}, d.requestHeaders);
@@ -72,7 +73,7 @@ class WebRequestHub {
   // Attaches or lets go of the request headers' event, as it's needed now.
   syncHeaders() {
     let want = this.observers.sendHeaders.length > 0;
-    if (!want && this.sendHeaders.length) { try { want = !!this.wantHeaders(); } catch { want = true; } }
+    if (!want && this.sendHeaders.length) { try { want = !!this.wantHeaders() || this.headerWants.some((f) => f()); } catch { want = true; } }
     if (want === this.headersOn) return;
     this.headersOn = want;
     if (want) this.wr.onBeforeSendHeaders(this.filter, this.onSend);

@@ -460,6 +460,12 @@ function register() {
     return { panel: ctx.extensions.openSidePanel(String(id), ctl) };
   });
 
+  // The window's "… is controlling this tab" notice: Stop it (chrome.debugger: api-debugger.js).
+  ipc.handle('extensions:debugger-stop', 'ui', (event, id, windowId) => {
+    if (ctx.extensions && ctx.extensions.stopDebugging) ctx.extensions.stopDebugging(String(id), Number(windowId));
+    return true;
+  });
+
   ipc.handle('perf:usage', ['settings', 'tasks'], () => require('./perf').usage());
 
   // ------------------------------------------------------- start page modules

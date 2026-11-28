@@ -73,7 +73,9 @@ export function visibleTabs() {
 }
 
 // -------------------------------------------------------------------- tabs
-let groupSeq = 0;
+// (groups' numbers, which extensions know them by: each window's start at its own thousand, so two windows'
+// never clash)
+let groupSeq = (Number(new URLSearchParams(location.search).get('id')) || 0) * 1000;
 
 export function makeTab(p = {}) {
   return {
@@ -345,7 +347,7 @@ export function syncPayload() {
     const g = groupById(t.groupId);
     return {
       id: t.id, wcId: t.wcId, url: t.url, title: t.title || '', favicon: t.favicon || '', pinned: t.pinned,
-      groupId: t.groupId, groupNumeric: g ? g.numeric : null, workspaceId: t.workspaceId, splitId: t.splitId,
+      groupId: t.groupId, groupNumeric: g ? g.numeric : null, group: g ? { title: g.title || '', color: g.color, collapsed: !!g.collapsed } : null, workspaceId: t.workspaceId, splitId: t.splitId,
       active: t === act, lastActive: t.lastActive || 0, audible: !!t.audible, muted: !!t.muted, discarded: !t.wv, index,
     };
   });
@@ -356,6 +358,8 @@ export function syncPayload() {
 const sendSync = debounce(() => { if (S.ready) wb.send('tabs:sync', syncPayload()); }, 50, 250);
 const sendSave = debounce(() => { if (S.ready && !S.isPrivate) wb.send('session:save', serialize()); }, 900, 5000);
 export function syncSoon() { sendSync(); }
+// (now: before an answer to the main process that depends on it, which arrives after it)
+export function syncNow() { sendSync(); sendSync.flush(); }
 export function saveSoon() { sendSave(); }
 export function flushSave() { sendSync.flush(); if (!S.isPrivate && S.ready) sendSave.flush(); }
 

@@ -58,6 +58,8 @@ const site = await startSite(path.join(ROOT, 'tests', 'site'), { routes: {
   '/cascade.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Cascade</title><style>.x{color:rgb(255,0,0)}</style><p class=x id=x>Styled by the page</p>'); },
   '/strict.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html', 'content-security-policy': "default-src 'self'; style-src 'self'" }); res.end('<!doctype html><title>Strict</title><link rel=stylesheet href="/strict.css"><p class=x id=x>Strict CSP</p>'); },
   '/strict.css': (req, res) => { res.writeHead(200, { 'content-type': 'text/css' }); res.end('.x{color:rgb(255,0,0)}'); },
+  '/echo-headers': (req, res) => { res.writeHead(200, { 'content-type': 'text/plain', 'cache-control': 'no-store' }); res.end(JSON.stringify(req.headers)); },
+  '/blocked-by-dnr': (req, res) => { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('not blocked'); },
 } });
 
 const NO_PROXY = { HTTPS_PROXY: '', https_proxy: '', HTTP_PROXY: '', http_proxy: '', ALL_PROXY: '', all_proxy: '', NO_PROXY: '*', no_proxy: '*' };
@@ -316,6 +318,107 @@ try {
       await t.main((_, id) => global.__bifrost.extensions.setEnabled(id, false), stylusId);
     });
   } else console.log('  - Stylus or the Catppuccin export not available (offline): skipped');
+
+  // An extension shaped like Claude's (tests/fixtures/ext-agent): its module worker reads chrome.tabGroups as it
+  // starts (Bifrost had none: Claude's worker threw, so its toolbar button did nothing), and its button opens
+  // its side panel for that tab, groups the tab and drives it through chrome.debugger.
+  await R.step('an extension like Claude’s: its toolbar button opens its side panel for the tab, puts the tab in an orange “Agent” group (chrome.tabGroups) and reads it through chrome.debugger; the window says it’s controlling the tab, and Stop it ends that; its site can message it (externally_connectable), others can’t', async () => {
+    const agentId = await t.main(async (_, dir) => (await global.__bifrost.extensions.loadUnpacked(dir)).id, path.join(FIX, 'ext-agent'));
+    await sleep(1500);
+    const broke = (await swLogs()).filter((l) => /Cannot read properties of undefined/.test(l));
+    assert(!broke.length, 'its worker: ' + broke.join(' | '));
+    await open(site.url + '/a.html?agent');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().includes('/a.html?agent') && !w.isLoading())), 8000, 'the page');
+    const tabId = await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().includes('/a.html?agent')).id);
+    await t.ui(([id, tabId]) => window.wb.invoke('extensions:action-click', id, 0).then((r) => (r && r.panel ? r : window.wb.crx('browserAction.activate', { eventType: 'click', extensionId: id, tabId, alignment: 'bottom', anchorRect: { x: 1300, y: 10, width: 28, height: 28 } }))), [agentId, tabId]);
+    const line = await until(async () => (await swLogs()).find((l) => l.startsWith('AGENT ')), 10000, 'the button’s work');
+    const r = JSON.parse(line.slice('AGENT '.length));
+    assert(!r.error, 'it failed: ' + r.error);
+    assert(r.tabId === tabId && Number.isInteger(r.groupId) && r.groupId > 0 && r.tabGroupId === r.groupId, 'tabs.group: ' + JSON.stringify(r));
+    assert(r.group && r.group.title === 'Agent' && r.group.color === 'orange' && r.group.collapsed === false && r.query.includes(r.groupId), 'tabGroups: ' + JSON.stringify(r.group) + ' ' + JSON.stringify(r.query));
+    assert(r.title === 'Page A' || (typeof r.title === 'string' && r.title.length > 0), 'Runtime.evaluate through chrome.debugger: ' + r.title);
+    assert(r.targets.length === 1 && r.targets[0].attached && r.targets[0].type === 'page', 'getTargets: ' + JSON.stringify(r.targets));
+    assert(/Not allowed/.test(r.browserClose) && /already attached/.test(r.twice), 'Browser.close: ' + r.browserClose + '; twice: ' + r.twice);
+    // (the tab strip has it: orange is Bifrost's peach)
+    const g = await t.ui((n) => { const S = window.__wbTest.state; const g = S.groups.find((x) => x.numeric === n); return g ? { title: g.title, color: g.color, tabs: S.tabs.filter((x) => x.groupId === g.id).length } : null; }, r.groupId);
+    assert(g && g.title === 'Agent' && g.color === 'peach' && g.tabs === 1, 'the tab strip’s group: ' + JSON.stringify(g));
+    // (its side panel, for that tab)
+    await until(() => t.main(({ webContents }, tabId) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().includes(`/panel.html?tabId=${tabId}`)), tabId), 8000, 'its side panel');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getTitle() === 'Agent panel')), 8000, 'its side panel’s page');
+    await sleep(1500);
+    await t.shot('extensions-agent-panel');
+    // (the window says so, and Stop it ends it: onDetach, canceled_by_user)
+    const toast = await until(() => t.ui(() => { const e = [...document.querySelectorAll('.toast')].find((x) => /is controlling this tab/.test(x.textContent)); return e ? e.textContent : null; }), 4000, 'the window’s notice');
+    assert(/Bifrost agent check/.test(toast) && /Stop it/.test(toast), toast);
+    await t.ui(() => [...document.querySelectorAll('.toast')].find((x) => /is controlling this tab/.test(x.textContent)).querySelector('.toast-btn').click());
+    const det = await until(async () => (await swLogs()).find((l) => l.startsWith('AGENT-DETACH ')), 5000, 'onDetach');
+    assert(JSON.parse(det.slice('AGENT-DETACH '.length)).reason === 'canceled_by_user', det);
+    // (Bifrost's own pages: not. Asked through its page in a tab: its panel's for the other tab, so it's gone
+    // once another tab's in front)
+    await open('bifrost://newtab/');
+    const own = await until(() => t.main(({ webContents }) => { const w = webContents.getAllWebContents().find((x) => !x.isDestroyed() && x.getType() === 'webview' && x.getURL().startsWith('bifrost://newtab')); return w ? w.id : null; }), 5000, 'a new tab');
+    await until(() => t.main(({ webContents }) => !webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getTitle() === 'Agent panel')), 5000, 'its panel to go with its tab');
+    await open(`chrome-extension://${agentId}/panel.html`);
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getTitle() === 'Agent panel')), 8000, 'its page in a tab');
+    const ask = (m) => t.main(async ({ webContents }, m) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getTitle() === 'Agent panel').executeJavaScript(`window.ask(${JSON.stringify(m)})`), m);
+    const refused = await ask({ attach: own });
+    assert(refused && /Cannot access a bifrost/.test(refused.error || ''), 'attached to Bifrost’s own page: ' + JSON.stringify(refused));
+    // (ungrouped: the group's gone, and the worker hears it. The tabs opened from its tab joined it, as in Chrome)
+    const un = await ask({ ungroup: r.groupId });
+    assert(un && un.ok && un.ids.includes(tabId) && un.ids.length === 3, 'tabs.query({ groupId }), tabs.ungroup: ' + JSON.stringify(un));
+    await until(async () => (await swLogs()).some((l) => l.startsWith('AGENT-GROUP-REMOVED ') && JSON.parse(l.slice(20)).id === r.groupId), 5000, 'tabGroups.onRemoved (heard: ' + (await swLogs()).filter((l) => l.startsWith('AGENT-GROUP')).join(' | ') + ')');
+    assert((await swLogs()).some((l) => l.startsWith('AGENT-GROUP-UPDATED ') && /"title":"Agent"/.test(l)), 'tabGroups.onUpdated');
+    // (its site can message it, as claude.ai does Claude's when you sign in: chrome.runtime.sendMessage there,
+    // onMessageExternal in its worker with the page as the sender, answers now or later, a callback's lastError;
+    // other sites get no chrome.runtime. Electron does this itself: this checks it still does)
+    await open(site.url + '/b.html?ext');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().includes('/b.html?ext') && !w.isLoading())), 8000, 'its site');
+    const ext = await t.guest('/b.html?ext', `(async () => {
+      const id = ${JSON.stringify(agentId)};
+      const out = { has: typeof chrome === 'object' && !!chrome.runtime && typeof chrome.runtime.sendMessage === 'function' };
+      out.now = await chrome.runtime.sendMessage(id, { ping: 1 });
+      out.later = await chrome.runtime.sendMessage(id, { later: 1 });
+      out.silent = (await chrome.runtime.sendMessage(id, { silent: 1 })) === undefined ? 'none' : 'answered';
+      try { await chrome.runtime.sendMessage('abcdefghijklmnopabcdefghijklmnop', { ping: 2 }); out.other = 'answered'; } catch (e) { out.other = e.message; }
+      out.cb = await new Promise((r) => chrome.runtime.sendMessage('abcdefghijklmnopabcdefghijklmnop', { ping: 3 }, (v) => r({ v: v === undefined ? null : v, err: chrome.runtime.lastError && chrome.runtime.lastError.message })));
+      return JSON.stringify(out);
+    })()`).then(JSON.parse);
+    const tabNow = await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().includes('/b.html?ext')).id);
+    assert(ext.has && ext.now && ext.now.pong.ping === 1 && ext.now.origin === new URL(site.url).origin && ext.now.url.includes('/b.html?ext') && ext.now.tab === tabNow, 'sendMessage: ' + JSON.stringify(ext));
+    assert(ext.later && ext.later.later === true && ext.silent === 'none', 'later / no answer: ' + JSON.stringify(ext));
+    assert(/Receiving end does not exist/.test(ext.other) && /Receiving end does not exist/.test(ext.cb.err || ''), 'another extension: ' + JSON.stringify(ext));
+    await open('https://www.youtube.com/results?search_query=x');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().startsWith('https://www.youtube.com/results') && !w.isLoading())), 8000, 'another site');
+    const elsewhere = await t.guest('www.youtube.com/results', 'typeof chrome === "object" && !!chrome && !!chrome.runtime');
+    assert(elsewhere === false, 'another site has chrome.runtime');
+    await t.main((_, id) => global.__bifrost.extensions.setEnabled(id, false), agentId);
+  });
+
+  // declarativeNetRequest (tests/fixtures/ext-dnr): Chromium takes rules in Electron but never applies them;
+  // Bifrost does (api-dnr.js). Claude's extension sets its sign-in on its requests this way.
+  await R.step('an extension’s network rules (declarativeNetRequest) apply: a header set on a page’s and a fetch’s requests and on an answer, a fetch blocked; a rule id used twice turned away', async () => {
+    await t.main(() => { global.__swlogs.length = 0; });
+    const dnrId = await t.main(async (_, dir) => (await global.__bifrost.extensions.loadUnpacked(dir)).id, path.join(FIX, 'ext-dnr'));
+    const line = await until(async () => (await swLogs()).find((l) => l.startsWith('DNR ')), 10000, 'its rules');
+    const r = JSON.parse(line.slice(4));
+    assert(!r.error && r.session.join() === '1,2' && r.dynamic.join() === '10' && /unique ID/.test(r.dup), line);
+    await open(site.url + '/echo-headers?page');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().includes('/echo-headers?page') && !w.isLoading())), 8000, 'the page');
+    const page = JSON.parse(await t.guest('/echo-headers?page', 'document.body.innerText'));
+    assert(page['x-bifrost-dnr'] === 'yes', 'the page’s request: ' + JSON.stringify(page));
+    const f = JSON.parse(await t.guest('/echo-headers?page', `(async () => {
+      const a = await fetch('/echo-headers?xhr');
+      const out = { sent: (await a.json())['x-bifrost-dnr'] || null, answer: a.headers.get('x-dnr-answer') };
+      try { await fetch('/blocked-by-dnr'); out.blocked = false; } catch { out.blocked = true; }
+      return JSON.stringify(out);
+    })()`));
+    assert(f.sent === 'yes' && f.answer === 'set' && f.blocked === true, 'fetch: ' + JSON.stringify(f));
+    await t.main((_, id) => global.__bifrost.extensions.setEnabled(id, false), dnrId);
+    await open(site.url + '/echo-headers?off');
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getURL().includes('/echo-headers?off') && !w.isLoading())), 8000, 'the page');
+    const off = JSON.parse(await t.guest('/echo-headers?off', 'document.body.innerText'));
+    assert(!off['x-bifrost-dnr'], 'still set with the extension off: ' + JSON.stringify(off));
+  });
 
   await R.step('your own style for a site wins over the site’s styles, with no reload', async () => {
     await open(site.url + '/cascade.html');

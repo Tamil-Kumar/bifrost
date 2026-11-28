@@ -15,7 +15,12 @@ function install({ handle, router, extensions }) {
   const manifestPath = (e) => (e && e.manifest && e.manifest.side_panel && e.manifest.side_panel.default_path) || '';
   const sidebarPath = (e) => (e && e.manifest && e.manifest.sidebar_action && e.manifest.sidebar_action.default_panel) || '';
   const popupPath = (e) => { const m = (e && e.manifest) || {}; return (m.action || m.browser_action || m.page_action || {}).default_popup || ''; };
-  const hasSidePanel = (e) => ((e.manifest && e.manifest.permissions) || []).includes('sidePanel') && !!(manifestPath(e) || (opts.get(e.id) && opts.get(e.id).global.path));
+  // (a panel for some tabs only counts too: Claude's has no default page, only one it sets for each tab it opens on)
+  const hasSidePanel = (e) => {
+    if (!((e.manifest && e.manifest.permissions) || []).includes('sidePanel')) return false;
+    const s = opts.get(e.id);
+    return !!(manifestPath(e) || (s && (s.global.path || [...s.tabs.values()].some((t) => t.path))));
+  };
   // Its own side panel's page for that tab, if it has one and it's turned on there. (Bitwarden turns its own off
   // and only uses it now and then, for one tab: then its popup page is what can go in the side panel.)
   const ownPath = (e, tabId) => { if (!hasSidePanel(e)) return ''; const eff = effective(e.id, tabId); return eff.path && eff.enabled ? eff.path : ''; };

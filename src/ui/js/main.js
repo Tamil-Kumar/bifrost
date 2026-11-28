@@ -1,5 +1,5 @@
 // Bifrost browser UI — startup, events from the main process, keyboard shortcuts and layout glue.
-import { S, on, emit, restore, normalize, activeTab, tabByWc, tabById, setTab, flushSave, syncSoon, saveSoon, setting, serialize } from './state.js';
+import { S, on, emit, restore, normalize, activeTab, tabByWc, tabById, setTab, flushSave, syncSoon, saveSoon, setting, serialize, createGroup, addToGroup, removeFromGroup, groupTabs, syncNow } from './state.js';
 import * as Theme from './theme.js';
 import * as V from './views.js';
 import * as T from './tabs.js';
@@ -84,7 +84,12 @@ function listen() {
   wb.on('extension-activate-action', ({ id }) => EXT.activateById(id));
   wb.on('extension-side-panel', (o) => Panels.extensionPanel(o || {}));
   wb.on('extension-side-panels-changed', () => Panels.refreshExtensionPanels());
-  wb.on('toast', (o) => emit('toast', o || {}));
+  // (a toast's buttons from the main process: what each asks it, { label, invoke: [channel, ...args] })
+  wb.on('toast', (o) => {
+    const t = Object.assign({}, o || {});
+    if (Array.isArray(t.actions)) t.actions = t.actions.filter((a) => a && a.label).map((a) => (Array.isArray(a.invoke) ? { label: String(a.label), action: () => wb.invoke(...a.invoke).catch(() => {}) } : a));
+    emit('toast', t);
+  });
   wb.on('ui-request', async ({ id, method, args }) => {
     try {
       const result = await handleRequest(method, args || {});
@@ -135,6 +140,47 @@ async function handleRequest(method, args) {
         case 'duplicate': { const d = T.duplicateTab(t); return { wcId: await V.waitForWc(d) }; }
         case 'discard': await T.sleep(t); return { ok: !t.wv };
         default: throw new Error('unknown tab operation ' + args.op);
+      }
+    }
+    // Extensions' chrome.tabGroups and tabs.group / ungroup (main/extensions/api-tabgroups.js): groups by number.
+    case 'extension-group-op': {
+      const group = (n) => { const g = S.groups.find((x) => x.numeric === n); if (!g) throw new Error(`No group with id: ${n}.`); return g; };
+      const tabs = (ids) => (ids || []).map((id) => { const t = tabByWc(id); if (!t) throw new Error(`No tab with id: ${id}.`); return t; });
+      switch (args.op) {
+        case 'group': {
+          const list = tabs(args.wcIds);
+          for (const t of list) if (t.pinned) T.togglePin(t);
+          let g;
+          if (args.numeric != null) { g = group(args.numeric); for (const t of list) if (t.groupId !== g.id) addToGroup(t, g); }
+          else {
+            // (a tab that's in a group already leaves it for the new one)
+            for (const t of list) if (t.groupId) removeFromGroup(t);
+            g = createGroup(list);
+          }
+          if (!g) throw new Error('Those tabs can’t be grouped.');
+          emit('structure');
+          syncNow();
+          return { numeric: g.numeric };
+        }
+        case 'ungroup': { for (const t of tabs(args.wcIds)) if (t.groupId) removeFromGroup(t); emit('structure'); syncNow(); return { ok: true }; }
+        case 'update': {
+          const g = group(args.numeric);
+          if (typeof args.title === 'string') g.title = args.title;
+          if (typeof args.color === 'string') g.color = args.color;
+          if (typeof args.collapsed === 'boolean') g.collapsed = args.collapsed;
+          emit('structure');
+          syncNow();
+          return { ok: true };
+        }
+        case 'move': {
+          const g = group(args.numeric);
+          let i = Number.isInteger(args.index) ? args.index : -1;
+          for (const t of groupTabs(g)) { T.moveToIndex(t, i); if (i >= 0) i++; }
+          emit('structure');
+          syncNow();
+          return { ok: true };
+        }
+        default: throw new Error('unknown group operation ' + args.op);
       }
     }
     case 'permission-prompt': return Prompts.permissionPrompt(args);

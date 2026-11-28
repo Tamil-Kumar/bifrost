@@ -83,7 +83,8 @@ questions, notifications, dialogs; arranging it: its + off with its menu, its ro
 the sidebar's bottom row evenly spaced, collapsed and open), find, zoom,
 context menu, tab dragging in every tab layout and pinning, the tab group line, private windows), `extensions` (MV3 service worker APIs,
 onInstalled, storage and alarm events in the worker, context menus, popups and a popup in the side panel, Dark Reader, Stylus with a
-usercss theme on a local YouTube stand-in, site styles), `daily` (the address bar, unsaved changes, downloads and
+usercss theme on a local YouTube stand-in, site styles; an extension shaped like Claude's, tests/fixtures/ext-agent: its side panel
+for one tab, tab groups, chrome.debugger and the window's notice, its site messaging it; network rules, tests/fixtures/ext-dnr), `daily` (the address bar, unsaved changes, downloads and
 the side panel's (a bar and the percentage as one goes, Cancel, Restart, Remove), files opened with Bifrost (a later start handing over a PDF in a folder with spaces, as Windows does) and files dropped on a tab, the tab list, a page or the address bar, pages' dialogs, tabs back after a restart, and the window working while Bifrost is still starting: its own
 pages at once, web pages once it has started), `gestures` (two-finger swipes: the arrow, on
 either side, and turning back taking it out at once; going only once the fingers lift, said by the touchpad watcher, played here by
@@ -207,6 +208,36 @@ when the window was shown, when its UI had loaded and when the first page was in
 keeps itself (src/main/timing.js; `BIFROST_TIMING=1` prints them on any start). `pageload` loads a local page
 of about 200 requests over five origins in a tab, as Bifrost comes, with the ad blocker off, and with nothing
 of Bifrost's on the requests (the floor). `--root` measures another checkout (an older version) the same way.
+
+### Extensions
+
+Chrome extensions run on Electron's own support plus electron-chrome-extensions (src/vendor), and what neither
+has is added in src/main/extensions: preload.js puts it in chrome.* in every extension page and worker, and the
+api-*.js modules answer it. Among them, what Claude's extension (Claude in Chrome) needs, which did nothing in
+Bifrost before 0.44: its worker read chrome.tabGroups as it started and stopped there.
+
+- `chrome.tabGroups`, `tabs.group` and `tabs.ungroup` (api-tabgroups.js): Bifrost's own tab groups, which
+  extensions know by number (each window's UI numbers its groups from its own thousand). Chrome's nine colors
+  map onto Bifrost's (orange is peach, purple lavender, cyan teal, grey the accent). The window makes the changes
+  (main.js: extension-group-op) and sends its tab snapshot before it answers; onCreated, onUpdated and
+  onRemoved come from the snapshots.
+- `chrome.debugger` (api-debugger.js): a tab's DevTools protocol session (webContents.debugger, shared with
+  Bifrost's own uses through tab-debugger.js), for tabs whose page the extension may reach, not Bifrost's own
+  pages or another extension's, and not the commands that reach past the tab (Browser.*, browser targets).
+  The window says "… is controlling this tab", with Stop it (the extension hears onDetach,
+  canceled_by_user), as Chrome's bar does.
+- `chrome.declarativeNetRequest` session and dynamic rules (api-dnr.js): Chromium takes them in Electron but
+  never applies them, since requests go through Electron's webRequest, which Bifrost uses (webrequest.js).
+  Bifrost applies block, allow, redirect, upgradeScheme and request and response header changes, matched by
+  urlFilter or regexFilter, resource types, methods, domains and tab ids. Claude's sets its client headers on
+  its requests to Anthropic's API this way.
+- A side panel that only some tabs have (sidePanel.setOptions with a tabId, as Claude's sets one for each tab
+  it opens on) shows for those tabs.
+- Extension pages without context isolation (an offscreen document) get these APIs too.
+
+Pages on the sites an extension names in externally_connectable already get chrome.runtime.sendMessage to it
+from Chromium, and its worker hears onMessageExternal (claude.ai hands Claude's extension its sign-in this
+way); the `extensions` suite checks that it still does.
 
 ### The VPN
 
