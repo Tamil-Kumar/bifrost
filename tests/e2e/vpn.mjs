@@ -17,6 +17,7 @@
 //  · a site that skips it: straight to that site, the rest through it; WebRTC as usual there
 //  · private windows only: the others straight, private ones through it
 //  · a WireGuard file downloaded in Bifrost: offered as a location, added and gone to
+//  · ones downloaded elsewhere: found in Downloads, imported with a click, originals to the Recycle Bin
 //  · WARP's port not answered: the next one tried
 //  · Bifrost started with it on: the first page goes through it, no sign-up again
 //  · Settings → Privacy → VPN, the command palette's toggle, forgetting a location and WARP's sign-up
@@ -370,6 +371,43 @@ try {
     const no = await t.main(() => { try { global.__bifrost.vpn.addDownloaded('/etc/hostname', false); return 'added'; } catch (e) { return e.message; } });
     assert(/wasn’t offered/.test(no), no);
     await closeTabs();
+  });
+
+  await R.step('Proton VPN’s files downloaded in another browser: found in Downloads (WireGuard files that aren’t locations yet, each once; not a .conf that isn’t one), the popover’s Import takes them, only them; then their originals to the Recycle Bin; and its Import .conf files button is there', async () => {
+    const dir = await t.main(({ app }) => app.getPath('downloads'));
+    fs.mkdirSync(dir, { recursive: true });
+    // (what earlier runs left there: gone, so only this step's files are new)
+    for (const n of fs.readdirSync(dir)) if (/\.conf$/i.test(n)) fs.rmSync(path.join(dir, n), { force: true });
+    const MX = fileFor('MX-FREE#2', '146.70.198.2:51820', 'c').replace('PrivateKey = c', 'PrivateKey = m');
+    const NO = fileFor('NO-FREE#5', '146.70.170.5:51820', 'd').replace('PrivateKey = d', 'PrivateKey = n');
+    fs.writeFileSync(path.join(dir, 'wg-MX-FREE-2.conf'), MX);
+    fs.writeFileSync(path.join(dir, 'wg-NO-FREE-5.conf'), NO);
+    fs.writeFileSync(path.join(dir, 'wg-NO-FREE-5 (1).conf'), NO); // (the same file twice: once)
+    fs.writeFileSync(path.join(dir, 'proton-nl-free.conf'), PROTON); // (a location already)
+    fs.writeFileSync(path.join(dir, 'notes.conf'), 'listen 80;\nserver_name example.com;\n'); // (not a WireGuard file)
+    // (the Netherlands' file a location already, as earlier steps made it: the same again changes nothing)
+    await t.main((_, text) => global.__bifrost.vpn.importFiles([{ text, name: 'proton-nl-free.conf' }]), PROTON);
+    const before = (await status()).files.length;
+    await popoverOpen();
+    const card = await until(() => t.ui(() => { const e = document.querySelector('.vpn-pop .vpn-found'); return e ? e.textContent : null; }), 3000, 'the card');
+    assert(/2 WireGuard files in Downloads/.test(card) && /Mexico/.test(card) && /Norway/.test(card) && /Import/.test(card), card);
+    const btn = await t.ui(() => { const b = document.querySelector('.vpn-pop .vpn-import'); return b ? b.textContent : null; });
+    assert(/Import \.conf files/.test(btn), 'the file picker’s button: ' + btn);
+    // (a path it didn't find: not taken)
+    const no = await t.main(() => { try { global.__bifrost.vpn.importDownloaded(['/etc/passwd']); return 'taken'; } catch (e) { return e.message; } });
+    assert(/No WireGuard files were found/.test(no), no);
+    await t.ui(() => document.querySelector('.vpn-pop .vpn-found button').click());
+    const s = await until(async () => { const s = await status(); return s.files.length === before + 2 ? s : null; }, 5000, 'two locations added');
+    assert(s.files.some((f) => f.server === 'MX-FREE#2' && f.country === 'MX') && s.files.some((f) => f.server === 'NO-FREE#5' && f.country === 'NO'), JSON.stringify(s.files.map((f) => f.server)));
+    await until(() => t.ui(() => !document.querySelector('.vpn-pop .vpn-found')), 3000, 'the card gone');
+    const toastText = await until(() => t.ui(() => { const e = [...document.querySelectorAll('.toast')].find((x) => /2 locations added/.test(x.textContent)); return e ? e.textContent : null; }), 3000, 'the toast');
+    assert(/Mexico/.test(toastText) && /Norway/.test(toastText) && /Recycle Bin/.test(toastText), toastText);
+    await t.ui(() => [...[...document.querySelectorAll('.toast')].find((x) => /2 locations added/.test(x.textContent)).querySelectorAll('.toast-btn')].find((b) => /Recycle Bin/.test(b.textContent)).click());
+    // (the originals and the copy of one of them; not the file that isn't a WireGuard one, nor a location's own)
+    await until(() => !['wg-MX-FREE-2.conf', 'wg-NO-FREE-5.conf', 'wg-NO-FREE-5 (1).conf'].some((n) => fs.existsSync(path.join(dir, n))), 5000, 'the originals moved');
+    assert(fs.existsSync(path.join(dir, 'notes.conf')) && fs.existsSync(path.join(dir, 'proton-nl-free.conf')), 'others moved too: ' + fs.readdirSync(dir).join(', '));
+    await closePopover();
+    for (const n of fs.readdirSync(dir)) if (/\.conf$/i.test(n)) fs.rmSync(path.join(dir, n), { force: true });
   });
 
   await R.step('WARP on a network that doesn’t let its port through: the next one tried, by itself, and started on next time', async () => {

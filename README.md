@@ -139,7 +139,8 @@ a big stylesheet's work kept for the next load, a changed one read again; a page
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
 you, nothing around it when its helper stops, off again, your WireGuard files as locations: their countries, tried
-on their own, picked in the popover, one downloaded in Bifrost offered; a location whose pages don't get
+on their own, picked in the popover, one downloaded in Bifrost offered, ones in Downloads imported and binned; a
+location whose pages don't get
 through (stalled, said, pages held), big packets lost (smaller ones tried), a database that disagrees; a site that
 skips it, private windows only, WARP's next port and starting on it next time, started with it on, Settings and
 the command palette), `sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
@@ -219,8 +220,11 @@ and others' files work too. The toolbar's VPN button and its popover turn it on 
 you, and pick where you appear; Settings → Privacy & security → VPN too, and the command palette's "Turn the VPN
 on or off".
 
-Your locations: files added several at once (Add locations…), or offered as they're downloaded in Bifrost (a
-`.conf` that's a WireGuard file, not already one of them). Each is named by its country, guessed from its
+Your locations: files added several at once (Import .conf files…), offered as they're downloaded in Bifrost (a
+`.conf` that's a WireGuard file, not already one of them), or found in Downloads (Bifrost's folder and the
+system's, for files downloaded in another browser): the popover and Settings show how many there are and Import
+takes them, each once however many copies, and then offers to move them all to the Recycle Bin (they hold keys;
+Bifrost keeps its own copy). Only files it found or offered are taken, never a path a window names. Each is named by its country, guessed from its
 server's name (Proton's "JP-FREE#3", "US-NY#12", "CH-US#1" through Secure Core; Mullvad's "jp-tyo-wg-001"),
 then as seen through it, with its flag (common/flags.js: simplified, Windows has no flag emoji). The same file
 again (the same key, server and endpoint) replaces its copy rather than adding a second.

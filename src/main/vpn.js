@@ -26,7 +26,7 @@
 // system's own protection (safeStorage: Windows' DPAPI) where there is one. Settings: vpn.on, vpn.source
 // (warp | file), vpn.file (which of your files: its id; '' the first), vpn.warpTerms (you agreed to Cloudflare's
 // terms), vpn.bypass, vpn.scope; they stay on this computer (sync leaves them out).
-const { app, safeStorage, webContents } = require('electron');
+const { app, safeStorage, webContents, shell } = require('electron');
 const { spawn } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
@@ -556,6 +556,67 @@ class Vpn extends EventEmitter {
     if (!this.offered.has(file)) throw new Error('That file wasn’t offered');
     this.offered.delete(file);
     return this.importFiles([{ text: fs.readFileSync(file, 'utf8'), name: path.basename(file) }], { use });
+  }
+
+  // Where WireGuard files are probably downloaded to: Bifrost's downloads folder, and the system's (another
+  // browser's) when that's another.
+  downloadFolders() {
+    const out = [];
+    try { out.push(require('./downloads').folder()); } catch { /* none */ }
+    try { out.push(app.getPath('downloads')); } catch { /* none */ }
+    return [...new Set(out.filter(Boolean).map((p) => path.resolve(p)))];
+  }
+
+  // WireGuard files in them (Proton VPN's, say) that aren't your locations yet, newest first: what Import from
+  // Downloads takes. Each file once, however many copies (the same key, server and endpoint): its copies go to the
+  // Recycle Bin with it.
+  findDownloaded() {
+    const have = new Set(this.files().map((f) => { try { return parseConf(f.conf).same; } catch { return ''; } }));
+    const found = [];
+    const bySame = new Map();
+    for (const dir of this.downloadFolders()) {
+      let names = [];
+      try { names = fs.readdirSync(dir); } catch { continue; }
+      for (const n of names) {
+        if (!/\.conf$/i.test(n)) continue;
+        const file = path.join(dir, n);
+        try {
+          const st = fs.statSync(file);
+          if (!st.isFile() || st.size > FILE_MAX_BYTES) continue;
+          const info = parseConf(fs.readFileSync(file, 'utf8'));
+          if (bySame.has(info.same)) { bySame.get(info.same).copies.push(file); continue; }
+          if (have.has(info.same)) continue;
+          const name = n.replace(/\.conf$/i, '');
+          const f = { path: file, name, server: info.server, country: guessCountry(info.server, name), at: st.mtimeMs, copies: [file] };
+          bySame.set(info.same, f);
+          found.push(f);
+        } catch { /* not a WireGuard file */ }
+      }
+    }
+    found.sort((a, b) => b.at - a.at);
+    const out = found.slice(0, MAX_FILES);
+    this.found = new Map(out.map((f) => [f.path, f.copies]));
+    return out;
+  }
+
+  // The files found taken as locations (only those found: not any path the window names). Their originals can
+  // then go to the Recycle Bin (trashImported): they hold keys, and Bifrost keeps its own copy.
+  importDownloaded(paths, { use = false } = {}) {
+    const ok = (paths || []).map(String).filter((p) => this.found && this.found.has(p));
+    if (!ok.length) throw new Error('No WireGuard files were found in Downloads');
+    const items = ok.map((p) => { try { return { name: path.basename(p), text: fs.readFileSync(p, 'utf8'), path: p }; } catch (e) { return { name: path.basename(p), error: e.message, path: p }; } });
+    const r = this.importFiles(items, { use });
+    const failed = new Set(r.errors.map((e) => e.name));
+    this.imported = new Set(items.filter((it) => !it.error && !failed.has(it.name.replace(/\.conf$/i, ''))).flatMap((it) => this.found.get(it.path) || [it.path]));
+    for (const p of ok) this.found.delete(p);
+    return { ...r, files: this.imported.size };
+  }
+  async trashImported() {
+    const files = [...(this.imported || [])];
+    this.imported = new Set();
+    let moved = 0;
+    for (const f of files) { try { await shell.trashItem(f); moved++; } catch (e) { console.warn('[vpn] to the bin', e.message); } }
+    return { moved, of: files.length };
   }
 
   async forget(what, id) {

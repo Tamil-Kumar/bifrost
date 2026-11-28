@@ -367,6 +367,11 @@ function register() {
   // A WireGuard file downloaded in Bifrost that it offered to add (vpn-offer).
   ipc.handle('vpn:add-downloaded', 'internal', (event, file, use) => ctx.vpn.addDownloaded(String(file), !!use));
   ipc.handle('vpn:probe', 'internal', (event, id) => ctx.vpn.probe(String(id)));
+  // WireGuard files in Downloads (Bifrost's folder and the system's) not yet locations; importing them (only
+  // the ones found); their originals to the Recycle Bin after.
+  ipc.handle('vpn:find-downloads', 'internal', () => ctx.vpn.findDownloaded().map(({ path: file, name, server, country }) => ({ path: file, name, server, country })));
+  ipc.handle('vpn:import-downloads', 'internal', (event, paths, use) => ctx.vpn.importDownloaded(Array.isArray(paths) ? paths : [], { use: !!use }));
+  ipc.handle('vpn:trash-imported', 'internal', () => ctx.vpn.trashImported());
   ipc.handle('vpn:skip-site', 'internal', (event, site, skip) => ctx.vpn.setSkipped(String(site), !!skip));
   ipc.handle('vpn:forget', 'internal', (event, what, id) => ctx.vpn.forget(what === 'file' ? 'file' : 'warp', id ? String(id) : ''));
   ipc.handle('adblock:status', 'internal', () => Object.assign(ctx.adblock ? ctx.adblock.status() : { enabled: false }, { youtube: ctx.youtubeRules ? ctx.youtubeRules.info() : null }));

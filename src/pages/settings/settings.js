@@ -826,6 +826,21 @@ const VPN_PROTON = 'https://account.protonvpn.com/downloads#wireguard-configurat
 
 function vpnWidget() {
   const el = h('div.vpn-set');
+  let found = []; // (WireGuard files in Downloads not yet locations)
+  const look = async () => { found = await wb.invoke('vpn:find-downloads').catch(() => []); draw(); };
+  // The ones found, imported; their originals then to the Recycle Bin if you like (they hold keys).
+  const importFound = async () => {
+    let r;
+    try { r = await wb.invoke('vpn:import-downloads', found.map((f) => f.path), false); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); return; }
+    const actions = r.files ? [{ label: r.files === 1 ? 'Move the file to the Recycle Bin' : 'Move the files to the Recycle Bin', action: async () => {
+      const t = await wb.invoke('vpn:trash-imported').catch(() => null);
+      if (t) toast({ text: t.moved === 1 ? 'The file’s in the Recycle Bin' : `${t.moved} files moved to the Recycle Bin`, iconName: 'trash', timeout: 3000 });
+    } }] : [];
+    if (r.added.length) toast({ text: r.added.length === 1 ? `${vpnPlace(r.added[0])} is one of your VPN’s locations` : `${r.added.length} locations added: ${r.added.map(vpnPlace).join(', ')}`, iconName: 'vpn', timeout: 12000, actions });
+    for (const e of r.errors.slice(0, 3)) toast({ text: `${e.name} isn’t a WireGuard file you can use: ${e.error}`, iconName: 'warn', timeout: 7000 });
+    vpnState = r.status;
+    look();
+  };
   const plain = (e) => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
   const report = (r) => {
     if (!r) return;
@@ -833,7 +848,7 @@ function vpnWidget() {
     for (const e of r.errors.slice(0, 3)) toast({ text: `${e.name} isn’t a WireGuard file you can use: ${e.error}`, iconName: 'warn', timeout: 7000 });
     vpnState = r.status; draw();
   };
-  const add = async (use) => { try { report(await wb.invoke('vpn:import', { use })); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); } };
+  const add = async (use) => { try { report(await wb.invoke('vpn:import', { use })); look(); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); } };
   const copy = (s) => { navigator.clipboard.writeText(vpnDetails(s)).then(() => toast({ text: 'The VPN’s details are copied: no keys in them', iconName: 'check', timeout: 2500 })).catch(() => {}); };
   // To a location: WARP, or one of your files (turned on, if it's off: picking one is asking for it).
   const go = async (s, id) => {
@@ -918,10 +933,12 @@ function vpnWidget() {
       card(s),
       h('div.vpn-set-block', null,
         h('b', null, 'Locations'),
-        h('p.hint', null, 'Cloudflare WARP keeps you near where you are. To appear in another country, add WireGuard files from a VPN. Proton VPN’s free plan has servers in 10 countries (the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland, Singapore): sign in at Proton VPN, go to Downloads → WireGuard configuration, pick the free server with the lowest load for each country, Create, then Download. Bifrost offers to add each file as it downloads, and tries each one you add.'),
+        h('p.hint', null, 'Cloudflare WARP keeps you near where you are. To appear in another country, add WireGuard files from a VPN. Proton VPN’s free plan has servers in 10 countries (the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland, Singapore): sign in at Proton VPN, go to Downloads → WireGuard configuration, pick the free server with the lowest load for each country, Create, then Download. Bifrost offers to add each file as it downloads; downloaded in another browser, Import from Downloads finds them. It tries each one you add.'),
         h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Locations' }, locRow(s, null), ...s.files.map((f) => locRow(s, f))),
         h('div.btn-row', null,
-          h('button.btn.small', { type: 'button', onclick: () => add(!s.files.length && s.source === 'file') }, icon('folder'), 'Add WireGuard files…'),
+          h('button.btn.small' + (found.length ? '.primary' : ''), { type: 'button', disabled: !found.length, title: found.length ? found.map((f) => f.name + '.conf').join('\n') : 'No WireGuard files in Downloads that aren’t locations already',
+            onclick: importFound }, icon('download'), found.length ? `Import ${found.length === 1 ? 'a file' : found.length + ' files'} from Downloads` : 'Nothing new in Downloads'),
+          h('button.btn.small', { type: 'button', onclick: () => add(!s.files.length && s.source === 'file') }, icon('import'), 'Import .conf files…'),
           h('button.btn.small', { type: 'button', onclick: () => openUrl(VPN_PROTON) }, icon('external'), 'Proton VPN’s downloads')),
         s.warpTerms ? null : h('p.hint', null, 'WARP is Cloudflare’s: going there signs this computer up with Cloudflare and means you agree to ',
           h('a', { href: VPN_TERMS, onclick: (e) => { e.preventDefault(); openUrl(VPN_TERMS); } }, 'Cloudflare’s terms'), '.')),
@@ -943,7 +960,9 @@ function vpnWidget() {
           } }, icon('trash'), 'Forget WARP’s sign-up') : null)));
   };
   vpnListeners.add(draw);
-  wb.invoke('vpn:status').then((s) => { vpnState = s; draw(); }).catch(() => {});
+  wb.invoke('vpn:status').then((s) => { vpnState = s; draw(); look(); }).catch(() => {});
+  // (back from downloading them in another window or browser: looked for again)
+  window.addEventListener('focus', () => { if (el.isConnected) look(); });
   return { el, update: draw };
 }
 

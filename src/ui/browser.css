@@ -1131,6 +1131,13 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .vpn-alert p { margin: 0; color: var(--text); font-size: .84rem; line-height: 1.45; }
 .vpn-alert small { color: var(--subtext); font-size: .78rem; }
 .vpn-alert-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* WireGuard files waiting in Downloads: one click imports them. */
+.vpn-found { display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 12px; border-radius: 12px;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 16%, var(--mantle)), var(--mantle) 80%); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+.vpn-found > div { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; }
+.vpn-found small { color: var(--subtext); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vpn-found-ico { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--accent-soft); color: var(--accent); }
+.vpn-found-ico svg.i { width: 17px; height: 17px; }
 .vpn-sec { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 -6px 4px; color: var(--subtext); font-size: .82rem; font-weight: 650; }
 .vpn-sec .link-btn { margin-right: -4px; }
 .vpn-locs { display: flex; flex-direction: column; gap: 2px; max-height: 290px; overflow-y: auto; margin: 0 -6px; padding: 0 6px; }

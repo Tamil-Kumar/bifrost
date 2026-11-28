@@ -22,6 +22,7 @@ const PROTON = 'https://account.protonvpn.com/downloads#wireguard-configuration'
 let st = null;
 let pop = null;
 let guide = false; // (the popover's Proton VPN steps, open)
+let found = [];     // WireGuard files in Downloads not yet locations (looked for as the popover opens)
 
 const plain = (e) => String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
 const set = (path, value) => wb.invoke('settings:set', path, value).catch((e) => toast({ text: plain(e), iconName: 'warn' }));
@@ -73,6 +74,42 @@ export function reportAdded(r, { offerUse = true } = {}) {
 
 export async function addFiles(opts) {
   try { reportAdded(await wb.invoke('vpn:import', opts)); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); }
+}
+
+// WireGuard files in Downloads (Bifrost's folder, and the system's: another browser's): looked for again.
+async function lookInDownloads() {
+  found = await wb.invoke('vpn:find-downloads').catch(() => []);
+  render();
+}
+
+// The ones found, imported; then their originals can go to the Recycle Bin (they hold keys; Bifrost keeps a copy).
+export async function importFound(list = found) {
+  let r;
+  try { r = await wb.invoke('vpn:import-downloads', list.map((f) => f.path), !st.files.length && st.source === 'file'); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); return; }
+  const names = r.added.map(placeOf);
+  const actions = [];
+  if (r.added.length === 1 && r.status.location !== r.added[0].id) actions.push({ label: 'Go there', action: () => go(r.added[0].id) });
+  if (r.files) {
+    actions.push({ label: r.files === 1 ? 'Move the file to the Recycle Bin' : 'Move the files to the Recycle Bin', action: async () => {
+      const t = await wb.invoke('vpn:trash-imported').catch(() => null);
+      if (t) toast({ text: t.moved === t.of ? (t.moved === 1 ? 'The file’s in the Recycle Bin' : `The ${t.moved} files are in the Recycle Bin`) : `${t.moved} of ${t.of} files moved to the Recycle Bin`, iconName: 'trash', timeout: 3000 });
+    } });
+  }
+  if (r.added.length) toast({ text: r.added.length === 1 ? `${names[0]} is one of your VPN’s locations` : `${r.added.length} locations added: ${names.join(', ')}`, iconName: 'vpn', timeout: 12000, actions });
+  for (const e of r.errors.slice(0, 3)) toast({ text: `${e.name} isn’t a WireGuard file you can use: ${e.error}`, iconName: 'warn', timeout: 7000 });
+  await lookInDownloads();
+}
+
+// The card that offers them: how many, where they put you, Import.
+function foundCard() {
+  if (!found.length) return null;
+  const places = [...new Set(found.map((f) => countryName(f.country) || f.server || f.name))];
+  return h('div.vpn-found', null,
+    h('span.vpn-found-ico', null, icon('download')),
+    h('div', null,
+      h('b', null, found.length === 1 ? 'A WireGuard file in Downloads' : `${found.length} WireGuard files in Downloads`),
+      h('small', null, places.slice(0, 5).join(', ') + (places.length > 5 ? ` and ${places.length - 5} more` : ''))),
+    h('button.btn.small.primary', { type: 'button', title: found.map((f) => f.name + '.conf').join('\n'), onclick: () => importFound() }, 'Import'));
 }
 
 // To a location ('warp' or one of your files' id), turning it on if it's off (picking one is asking for it).
@@ -194,7 +231,7 @@ function protonGuide() {
       h('li', null, 'Make a free Proton VPN account and sign in.'),
       h('li', null, 'Go to Downloads → WireGuard configuration.'),
       h('li', null, 'For each country you want, pick the free server with the lowest load, then Create and Download.'),
-      h('li', null, 'Bifrost offers to add each file as it downloads.')),
+      h('li', null, 'Bifrost offers to add each file as it downloads. Downloaded them in another browser? Import .conf files, or they show up here from your Downloads folder.')),
     h('button.btn.small.primary', { type: 'button', onclick: () => { pop && pop.close(); T.openUrl(PROTON, { where: 'newtab' }); } }, icon('external'), 'Open Proton VPN’s downloads'));
 }
 
@@ -207,8 +244,9 @@ function body() {
   return h('div.vpn', null,
     hero(s),
     status(s),
+    foundCard(),
     h('div.vpn-sec', null, h('span', null, 'Locations'),
-      h('button.link-btn', { type: 'button', title: 'Add WireGuard files (several at once)', onclick: () => addFiles({ use: !s.files.length && s.source === 'file' }) }, icon('plus'), 'Add')),
+      h('button.link-btn.vpn-import', { type: 'button', title: 'Choose WireGuard (.conf) files, several at once, from Proton VPN or another VPN', onclick: () => addFiles({ use: !s.files.length && s.source === 'file' }) }, icon('import'), 'Import .conf files…')),
     h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Locations' },
       locRow(s, 'warp'),
       ...s.files.map((f) => locRow(s, f.id))),
@@ -241,6 +279,7 @@ async function open(anchor) {
   st = await wb.invoke('vpn:status').catch(() => st);
   if (!st) return;
   guide = false;
+  found = await wb.invoke('vpn:find-downloads').catch(() => []);
   pop = popover(body(), { anchor, side: 'bottom', align: 'end' }, { className: 'vpn-pop', onClose: () => { pop = null; } });
 }
 
