@@ -74,6 +74,8 @@ function start() {
       // BifrostPortable: default-browser.js)
       setTimeout(() => require('./default-browser').registerAppId().catch((e) => console.warn('[notifications] not registered with Windows:', e.message)), 3000);
     }
+    // (Linux: Bifrost in your app menu, with its icon, pointing at where it is now: default-browser.js)
+    if (process.platform === 'linux') setTimeout(() => require('./default-browser').integrateLinux().catch((e) => console.warn('[desktop entry]', e.message)), 3000);
     // Widevine (protected content): starts installing or checking now; tabs start once it's there, or after
     // a few seconds at most.
     const drm = require('./drm');

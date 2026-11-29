@@ -8,13 +8,16 @@
 // The swap happens while Bifrost isn't running: an installed Bifrost's "Uninstall Bifrost.exe" (/apply)
 // or the installer (/wait), and a portable Bifrost's BifrostPortable.exe, do it before they start it again.
 // A signed release (Widevine) replaces an unsigned build whole: the signature belongs to Bifrost.exe.
-// Only the Windows builds that the release workflow makes update themselves; Bifrost run from source,
-// or on Linux, doesn't.
+// Linux: the folder from the .tar.gz updates the same way (its own files into resources/app.next, or the
+// new .tar.gz's folder next to it as <folder>.next for a newer Electron), and an AppImage gets the new
+// AppImage next to it; a little shell script swaps them in once Bifrost has quit, and starts it again.
+// Either only where they're yours to write in. Bifrost run from source doesn't update itself.
 const electron = require('electron');
 const { app, net } = electron;
 const fs = require('node:fs');
 const fsp = fs.promises;
 const path = require('node:path');
+const os = require('node:os');
 const crypto = require('node:crypto');
 const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
@@ -38,13 +41,33 @@ function newer(a, b) {
   return false;
 }
 
+// Linux's builds (tests: as BIFROST_UPDATE_LAYOUT says).
+const LINUX = TEST ? /^(linux|appimage)$/.test(process.env.BIFROST_UPDATE_LAYOUT || '') : process.platform === 'linux';
+const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } };
+
+// Linux: { kind: 'linux', build (the folder of the bifrost program) } or { kind: 'appimage', file }.
+function linuxLayout() {
+  const exe = app.getPath('exe');
+  const appimage = TEST ? (process.env.BIFROST_UPDATE_LAYOUT === 'appimage' ? process.env.BIFROST_UPDATE_APPIMAGE : '') : process.env.APPIMAGE;
+  if (appimage) {
+    if (!writable(path.dirname(appimage))) return { kind: null, why: `This AppImage’s folder (${path.dirname(appimage)}) isn’t yours to write in, so Bifrost can’t update it: move it to a folder of yours, or get new versions from its releases page.` };
+    return { kind: 'appimage', file: appimage };
+  }
+  const build = TEST && process.env.BIFROST_UPDATE_BUILD ? process.env.BIFROST_UPDATE_BUILD : path.dirname(exe);
+  if (!TEST && (path.basename(exe) !== 'bifrost' || !fs.existsSync(path.join(build, 'resources', 'app', 'package.json')))) return { kind: null, why: 'This Bifrost runs from its source files, so it doesn’t update itself.' };
+  if (fs.existsSync(path.join(build, 'portable'))) return { kind: null, why: 'This portable Bifrost (one build on its own) doesn’t update itself.' };
+  if (!writable(path.join(build, 'resources')) || !writable(path.dirname(build))) return { kind: null, why: `Bifrost’s folder (${build}) isn’t yours to write in, so it doesn’t update itself: get new versions from its releases page.` };
+  return { kind: 'linux', build };
+}
+
 // How this Bifrost was installed: { kind: 'installed' | 'portable', build (folder of Bifrost.exe), root
-// (portable: the BifrostPortable folder), helper (the program that swaps in an update) } or { kind: null,
-// why } when it can't update itself.
+// (portable: the BifrostPortable folder), helper (the program that swaps in an update) }, Linux's (above),
+// or { kind: null, why } when it can't update itself.
 function layout() {
+  if (LINUX) return linuxLayout();
   const exe = app.getPath('exe');
   const build = TEST && process.env.BIFROST_UPDATE_BUILD ? process.env.BIFROST_UPDATE_BUILD : path.dirname(exe);
-  if (!TEST && process.platform !== 'win32') return { kind: null, why: 'Bifrost updates itself on Windows; elsewhere, get new versions from its releases page.' };
+  if (!TEST && process.platform !== 'win32') return { kind: null, why: 'Bifrost updates itself on Windows and Linux; elsewhere, get new versions from its releases page.' };
   if (!TEST && path.basename(exe).toLowerCase() !== 'bifrost.exe') return { kind: null, why: 'This Bifrost runs from its source files, so it doesn’t update itself.' };
   if (fs.existsSync(path.join(build, 'portable.ini'))) {
     const root = path.dirname(path.dirname(build));
@@ -69,6 +92,7 @@ function staged(where) {
   const out = [];
   const look = (folder) => { const m = readJson(path.join(folder, MARK)); if (m && m.version) out.push({ folder, version: String(m.version), kind: m.kind || '' }); };
   if (where.kind === 'installed') look(path.join(where.build, 'resources', 'app.next'));
+  if (where.kind === 'linux') { look(path.join(where.build, 'resources', 'app.next')); look(where.build + '.next'); }
   if (where.kind === 'portable') {
     const appDir = path.join(where.root, 'App');
     let names = [];
@@ -149,7 +173,10 @@ class Updater extends EventEmitter {
       try { f = await this.feed(); } catch (e) { this.set({ state: 'error', error: 'Couldn’t check for updates: ' + e.message, checkedAt: Date.now() }); return; }
       const current = app.getVersion();
       if (!newer(f.version, current)) { this.set({ state: 'current', latest: f.version, checkedAt: Date.now() }); return; }
-      const kind = f.runtime && f.runtime === RUNTIME && f.app && !(f.signed && !signedBuild(this.where)) ? 'app' : 'full';
+      // (Linux's builds aren't signed for Widevine; an AppImage can't take only Bifrost's own files)
+      const kind = LINUX
+        ? (this.where.kind === 'linux' && f.runtime && f.runtime === RUNTIME && f.linuxApp ? 'app' : 'full')
+        : (f.runtime && f.runtime === RUNTIME && f.app && !(f.signed && !signedBuild(this.where)) ? 'app' : 'full');
       this.set({ state: 'available', latest: f.version, kind, notes: String(f.notes || ''), checkedAt: Date.now(), url: `https://github.com/${REPO}/releases/tag/v${f.version}` });
       const go = download != null ? download : (!auto || ctx.settings.get('updates.auto') !== false);
       if (go) await this.fetchAndStage(f, kind);
@@ -194,8 +221,39 @@ class Updater extends EventEmitter {
     try {
       await fsp.mkdir(work, { recursive: true });
       const mark = (folder, k) => fs.writeFileSync(path.join(folder, MARK), JSON.stringify({ version: f.version, kind: k, at: Date.now() }));
-      if (kind === 'app') {
-        const zip = await this.download(f.app, path.join(work, `Bifrost-${f.version}-app.zip`));
+      if (LINUX && kind !== 'app') {
+        const a = f['linux-' + (process.arch === 'arm64' ? 'arm64' : 'x64')];
+        if (w.kind === 'appimage') {
+          if (!a || !a.appimage) throw new Error('this release has no AppImage for ' + process.arch);
+          // (next to it, hidden: the swap is a rename in the same folder)
+          const next = path.join(path.dirname(w.file), '.' + path.basename(w.file) + '.next');
+          await this.download(a.appimage, next);
+          await fsp.chmod(next, 0o755);
+          this.setStaged({ version: f.version, file: next });
+        } else {
+          if (!a || !a.tar) throw new Error('this release has no Linux build for ' + process.arch);
+          const file = await this.download(a.tar, path.join(work, a.tar.file));
+          const tmp = w.build + '.unpack';
+          await fsp.rm(tmp, { recursive: true, force: true });
+          await fsp.mkdir(tmp, { recursive: true });
+          await new Promise((resolve, reject) => {
+            const p = spawn('tar', ['-xzf', file, '-C', tmp], { stdio: 'ignore' });
+            p.on('error', reject);
+            p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error('the download couldn’t be unpacked (tar ' + code + ')'))));
+          });
+          // (the .tar.gz holds a Bifrost folder)
+          const inner = fs.existsSync(path.join(tmp, 'Bifrost')) ? path.join(tmp, 'Bifrost') : path.join(tmp, fs.readdirSync(tmp)[0] || '');
+          const pkg = readJson(path.join(inner, 'resources', 'app', 'package.json'));
+          if (!pkg || pkg.version !== f.version) throw new Error('the update doesn’t hold Bifrost ' + f.version);
+          const dest = w.build + '.next';
+          await fsp.rm(dest, { recursive: true, force: true });
+          await fsp.rename(inner, dest);
+          mark(dest, 'full');
+          await fsp.rm(tmp, { recursive: true, force: true });
+          await fsp.rm(file, { force: true });
+        }
+      } else if (kind === 'app') {
+        const zip = await this.download(LINUX ? f.linuxApp : f.app, path.join(work, `Bifrost-${f.version}-app.zip`));
         const builds = w.kind === 'portable' ? this.portableBuilds() : [w.build];
         for (const b of builds) {
           const dest = path.join(b, 'resources', 'app.next');
@@ -241,9 +299,38 @@ class Updater extends EventEmitter {
     return fs.readdirSync(appDir).filter((n) => /^Bifrost-(x64|arm64)$/i.test(n)).map((n) => path.join(appDir, n)).filter((b) => fs.existsSync(path.join(b, 'resources', 'app')));
   }
 
+  // Linux: a shell script that waits for Bifrost to quit, swaps the update in (renames in the same folder)
+  // and starts it again. A whole new folder or AppImage first; else Bifrost's own files.
+  linuxScript() {
+    const w = this.where;
+    const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+    const swap = (from, to) => `if [ -e ${q(from)} ]; then rm -rf ${q(to + '.old')}; { [ ! -e ${q(to)} ] || mv ${q(to)} ${q(to + '.old')}; } && mv ${q(from)} ${q(to)} && rm -rf ${q(to + '.old')}; fi; `;
+    let script = `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; `;
+    let start;
+    if (w.kind === 'appimage') {
+      const s = this.stagedInstaller();
+      if (s) script += `mv -f ${q(s.file)} ${q(w.file)} && chmod 755 ${q(w.file)}; rm -f ${q(this.stagedFile())}; `;
+      start = w.file;
+    } else if (fs.existsSync(path.join(w.build + '.next', MARK))) {
+      script += swap(w.build + '.next', w.build);
+      start = path.join(w.build, 'bifrost');
+    } else {
+      script += swap(path.join(w.build, 'resources', 'app.next'), path.join(w.build, 'resources', 'app'));
+      start = path.join(w.build, 'bifrost');
+    }
+    return script + `exec ${q(start)} >/dev/null 2>&1`;
+  }
+
   // The program that swaps the update in (once Bifrost has quit) and starts Bifrost again.
   runHelper({ wait }) {
     const w = this.where;
+    if (LINUX) {
+      const args = ['-c', this.linuxScript()];
+      if (TEST) { this.emit('helper', { cmd: '/bin/sh', args }); return; }
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'restore-once'), ''); } catch { /* best effort */ }
+      spawn('/bin/sh', args, { detached: true, stdio: 'ignore', cwd: os.homedir() }).unref();
+      return;
+    }
     const installer = this.stagedInstaller();
     let cmd, args;
     if (w.kind === 'installed' && installer && newer(installer.version, app.getVersion())) { cmd = installer.file; args = ['/S', '/wait', '/start']; }
@@ -265,4 +352,4 @@ class Updater extends EventEmitter {
   }
 }
 
-module.exports = { Updater, newer, layout, staged, MARK, RUNTIME };
+module.exports = { Updater, newer, layout, staged, MARK, RUNTIME, LINUX };

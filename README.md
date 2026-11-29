@@ -6,7 +6,8 @@ that searches bookmarks, tabs, history and the web, a built-in ad blocker (EasyL
 Origin's lists and HaGeZi's DNS blocklists), dark mode for websites and userstyles (as Dark Reader and Stylus
 do, styles written in LESS too; Catppuccin's styles in Bifrost's theme, and Catppuccin's colors on every site
 that has no style of its own), a VPN (Cloudflare WARP, free, or a WireGuard file of yours), warnings for dangerous sites, your choice of which Google account Google's sites open with, page translation, Chrome extensions (Manifest V2 and V3), sync between
-your computers through a cloud folder, and a lot of settings — every animation can be turned off.
+your computers through a cloud folder, and a lot of settings — every animation can be turned off. For Windows
+and Linux (x64 and ARM64 each).
 
 ## Layout
 
@@ -145,7 +146,8 @@ location whose pages don't get
 through (stalled, said, pages held), big packets lost (smaller ones tried), a database that disagrees; a site that
 skips it, private windows only, WARP's next port and starting on it next time, started with it on, Settings and
 the command palette), `sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
-downloads, checksums, restarting into the update), `notifications` (tabs behind others hidden to their pages
+downloads, checksums, restarting into the update; on Linux, the folder's and the AppImage's updates swapped in by
+the real script), `notifications` (tabs behind others hidden to their pages
 and without the focus, as in Chrome: opened behind, after going to another page, with the window hidden, the
 side panel's website; a page's own notifications, and the ones a site shows through its service worker, from
 the page or the worker, really shown: Bifrost runs on a stand-in for libnotify, tests/fixtures/fake-libnotify.c,
@@ -402,6 +404,25 @@ published with RELEASE_NOTES.md. Bifrost's updater
 downloads just those, otherwise the installer or the portable builds, and the helpers in tools/win swap
 them in when Bifrost restarts.
 
+Its `linux` job, on an Ubuntu runner, builds Bifrost for Linux at the same time: the VPN helper for Linux
+(x64, ARM64), then `tools/release-linux.mjs`: castlabs' Linux runtimes (checked against their SHASUMS256.txt),
+Bifrost put together on each (tools/assemble.cjs, layout `linux`: the profile in ~/.config/Bifrost, Electron's
+fuses turned off as in the portable builds; Linux builds aren't signed for Widevine, castlabs signs only
+Windows and macOS ones), and for each a `.tar.gz` (a Bifrost folder) and an AppImage (AppImage's static type2
+runtime, release 20251108, checked; tools/linux/AppRun runs Bifrost without Chromium's sandbox where the
+system turns off unprivileged user namespaces, as Ubuntu 24.04 does), plus `Bifrost-<v>-linux-app.zip` and
+the Linux part of latest.json. `tools/linux/smoke.mjs` starts the .tar.gz's Bifrost and the AppImage under
+Xvfb (their window, their app menu entry), and the Linux VPN helper goes through Cloudflare WARP. The
+Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
+release goes out without them.
+
+On Linux, Bifrost puts itself in your app menu as it starts (~/.local/share/applications/bifrost.desktop,
+its icon in ~/.local/share/icons/hicolor; src/main/default-browser.js), pointing at the folder or AppImage
+it runs from. Its window's class is `Bifrost` (and its Wayland app id `bifrost`: package.json's
+desktopName). It updates itself where it's yours to write in: the .tar.gz's folder takes Bifrost's own files
+into resources/app.next, or the new .tar.gz's folder as `<folder>.next` for a newer Electron; an AppImage the
+new AppImage next to it, hidden. A shell script swaps them in once Bifrost has quit and starts it again.
+
 Release builds keep Electron's own fuses: castlabs' signing service refuses a binary whose fuses were
 changed (local and Linux builds still turn RunAsNode, NODE_OPTIONS, --inspect and the file:// privileges
 off). So src/main/file-guard.js holds pages opened from local files to what Chrome allows; Electron's
@@ -416,6 +437,8 @@ sh tools/win/build.sh                     # the Windows stubs and assets/bin/tou
                                           # the version, the icon or their C sources
 node tools/package.mjs win-setup          # dist/Bifrost-<version>-Windows.zip (builds Bifrost on the PC)
 node tools/release.mjs [--sign]           # dist/release: what the release workflow publishes
+node tools/release-linux.mjs              # dist/linux: the Linux builds (needs unzip, tar, and mksquashfs
+                                          # for the AppImages; --no-appimage without it, --arch=x64)
 ```
 
 The zip holds `Install Bifrost.cmd`: on the user's PC it downloads the Electron runtime (castlabs' build,

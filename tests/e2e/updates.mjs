@@ -204,6 +204,99 @@ try {
     const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the helper');
     assert(/Uninstall Bifrost\.exe$/.test(calls[0].cmd) && calls[0].args.join(' ') === '/apply /start /wait', JSON.stringify(calls));
   });
+
+  // ---------------------------------------------------------------- Linux
+  // Its builds: the folder from the .tar.gz and the AppImage. What swaps an update in is a shell script, run
+  // here for real (with a stand-in "bifrost" that says it was started) once the Bifrost it waits for "quits".
+  const ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
+  const RUNTIME = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).engines.electron;
+  const starter = (dir) => { fs.writeFileSync(path.join(dir, 'bifrost'), '#!/bin/sh\necho started > "$(dirname "$0")/started"\n'); fs.chmodSync(path.join(dir, 'bifrost'), 0o755); };
+  const linuxAppDir = path.join(TMP, 'linux-app-src');
+  fs.mkdirSync(path.join(linuxAppDir, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(linuxAppDir, 'package.json'), JSON.stringify({ name: 'bifrost-browser', productName: 'Bifrost', version: NEXT }, null, 2));
+  fs.writeFileSync(path.join(linuxAppDir, 'src', 'new.txt'), 'the new version, for Linux');
+  const linuxAppZip = zip(linuxAppDir, path.join(rel, `Bifrost-${NEXT}-linux-app.zip`));
+  const tarSrc = path.join(TMP, 'tar-src', 'Bifrost');
+  fs.mkdirSync(path.join(tarSrc, 'resources', 'app'), { recursive: true });
+  fs.writeFileSync(path.join(tarSrc, 'resources', 'app', 'package.json'), JSON.stringify({ version: NEXT }));
+  starter(tarSrc);
+  const tarFile = path.join(rel, `Bifrost-${NEXT}-linux-${ARCH}.tar.gz`);
+  require('node:child_process').execFileSync('tar', ['-czf', tarFile, '-C', path.dirname(tarSrc), 'Bifrost']);
+  const newAppImage = path.join(rel, `Bifrost-${NEXT}-x86_64.AppImage`);
+  fs.writeFileSync(newAppImage, '#!/bin/sh\necho started > "$(dirname "$0")/started"\n');
+  // (the script, run now: the Bifrost it waits for is this test's, so another process id stands in)
+  const runScript = (call) => require('node:child_process').execFileSync('/bin/sh', ['-c', call.args[1].replace(/kill -0 \d+/, 'kill -0 2147483')], { timeout: 20000 });
+  const linuxEnv = (extra) => ({ ...NO_PROXY, BIFROST_UPDATE_FEED: site.url + '/latest.json', BIFROST_UPDATE_FIRST_MS: '600000', ...extra });
+  const relaunch = async (extra) => { await t.close(); t = await launch({ profile: 'updates', fresh: false, env: linuxEnv(extra) }); await sleep(800); await watchHelper(); };
+
+  const lin = path.join(TMP, 'apps', 'Bifrost');
+  fs.mkdirSync(path.join(lin, 'resources', 'app', 'src'), { recursive: true });
+  fs.writeFileSync(path.join(lin, 'resources', 'app', 'package.json'), JSON.stringify({ version: VERSION }));
+  starter(lin);
+
+  await R.step('Linux, the folder from the .tar.gz: only Bifrost’s own files (Linux’s) come, into resources/app.next; Restart to update: the script swaps them in and starts it again', async () => {
+    await relaunch({ BIFROST_UPDATE_LAYOUT: 'linux', BIFROST_UPDATE_BUILD: lin });
+    feed = { version: NEXT, runtime: RUNTIME, app: asset(appZip), linuxApp: asset(linuxAppZip), ['linux-' + ARCH]: { tar: asset(tarFile) } };
+    const i = await check();
+    assert(i.state === 'ready' && i.mode === 'linux' && i.kind === 'app', JSON.stringify(i));
+    assert(fs.readFileSync(path.join(lin, 'resources', 'app.next', 'src', 'new.txt'), 'utf8') === 'the new version, for Linux', 'not Linux’s files');
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script');
+    assert(calls[0].cmd === '/bin/sh' && /resources\/app\.next/.test(calls[0].args[1]), JSON.stringify(calls));
+    runScript(calls[0]);
+    assert(fs.readFileSync(path.join(lin, 'resources', 'app', 'src', 'new.txt'), 'utf8') === 'the new version, for Linux' && !fs.existsSync(path.join(lin, 'resources', 'app.next')) && !fs.existsSync(path.join(lin, 'resources', 'app.old')), 'not swapped in');
+    assert(fs.existsSync(path.join(lin, 'started')), 'not started again');
+  });
+
+  await R.step('Linux, a newer Electron: the new .tar.gz’s folder comes next to it (<folder>.next); the script swaps the whole folder in', async () => {
+    fs.writeFileSync(path.join(lin, 'resources', 'app', 'package.json'), JSON.stringify({ version: VERSION }));
+    fs.rmSync(path.join(lin, 'started'), { force: true });
+    await relaunch({ BIFROST_UPDATE_LAYOUT: 'linux', BIFROST_UPDATE_BUILD: lin });
+    feed = { version: NEXT, runtime: '99.0.0+wvcus', linuxApp: asset(linuxAppZip), ['linux-' + ARCH]: { tar: asset(tarFile) } };
+    const i = await check();
+    assert(i.state === 'ready' && i.kind === 'full', JSON.stringify(i));
+    assert(readJson(path.join(lin + '.next', 'resources', 'app', 'package.json')).version === NEXT && readJson(path.join(lin + '.next', 'bifrost-update.json')).kind === 'full', 'not staged');
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script');
+    runScript(calls[0]);
+    assert(readJson(path.join(lin, 'resources', 'app', 'package.json')).version === NEXT && !fs.existsSync(lin + '.next') && !fs.existsSync(lin + '.old'), 'the folder isn’t the new one');
+    assert(fs.existsSync(path.join(lin, 'started')), 'not started again');
+  });
+
+  await R.step('Linux, an AppImage: the new AppImage comes next to it (hidden), whatever the Electron; the script puts it in its place and starts it', async () => {
+    const dir = path.join(TMP, 'apps2');
+    fs.mkdirSync(dir, { recursive: true });
+    const img = path.join(dir, 'Bifrost.AppImage');
+    fs.writeFileSync(img, '#!/bin/sh\necho the old one\n');
+    fs.chmodSync(img, 0o755);
+    await relaunch({ BIFROST_UPDATE_LAYOUT: 'appimage', BIFROST_UPDATE_APPIMAGE: img });
+    feed = { version: NEXT, runtime: RUNTIME, linuxApp: asset(linuxAppZip), ['linux-' + ARCH]: { tar: asset(tarFile), appimage: asset(newAppImage) } };
+    const i = await check();
+    assert(i.state === 'ready' && i.mode === 'appimage' && i.kind === 'full', JSON.stringify(i));
+    const next = path.join(dir, '.Bifrost.AppImage.next');
+    assert(fs.existsSync(next) && (fs.statSync(next).mode & 0o111), 'not staged next to it, runnable');
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script');
+    runScript(calls[0]);
+    assert(/started/.test(fs.readFileSync(img, 'utf8')) && !fs.existsSync(next), 'not put in its place');
+    assert(fs.existsSync(path.join(dir, 'started')), 'not started');
+    const leftover = await t.main(() => global.__require('node:fs').existsSync(global.__require('electron').app.getPath('userData') + '/update.json'));
+    assert(!leftover, 'update.json left behind');
+  });
+
+  await R.step('Linux, a folder that isn’t yours to write in (/opt): doesn’t update itself, and says where to get new versions', async () => {
+    const ro = path.join(TMP, 'ro');
+    const b = path.join(ro, 'Bifrost');
+    fs.mkdirSync(path.join(b, 'resources', 'app'), { recursive: true });
+    fs.writeFileSync(path.join(b, 'resources', 'app', 'package.json'), JSON.stringify({ version: VERSION }));
+    fs.chmodSync(path.join(b, 'resources'), 0o555);
+    fs.chmodSync(ro, 0o555);
+    try {
+      await relaunch({ BIFROST_UPDATE_LAYOUT: 'linux', BIFROST_UPDATE_BUILD: b });
+      const i = await info();
+      assert(!i.enabled && /isn’t yours to write in/.test(i.why), JSON.stringify(i));
+    } finally { fs.chmodSync(ro, 0o755); fs.chmodSync(path.join(b, 'resources'), 0o755); }
+  });
 } finally {
   const errs = t.logs.filter((l) => /pageerror|Uncaught|\[ui error\]/.test(l));
   if (errs.length) console.log('page errors:\n  ' + errs.slice(0, 10).join('\n  '));

@@ -1,7 +1,8 @@
 # Builds Bifrost for Windows (x64 and ARM64) on castlabs' Electron, which has Widevine; signs it for Widevine
 # with the castlabs EVS account in this repository's secrets (EVS_ACCOUNT_NAME, EVS_PASSWD), so streaming
 # services like Netflix play; checks that protected video plays and that files opened with Bifrost open in it;
-# and publishes the release, whose latest.json is what Bifrost's updater reads.
+# builds it for Linux too (x64 and ARM64: a .tar.gz and an AppImage each), checks that those start; and
+# publishes the release, whose latest.json is what Bifrost's updater reads.
 # Runs when main gets a version (package.json) that has no release yet, when a version tag (v1.2.3, matching
 # package.json) is pushed, or by hand (Actions → Release → Run workflow) for the version in package.json.
 name: Release
@@ -44,9 +45,80 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
-  release:
+  # Linux: tools/release-linux.mjs on castlabs' Linux runtimes, with the VPN helper built for Linux; the
+  # .tar.gz's Bifrost and the AppImage started under Xvfb (their window, their app menu entry). The release
+  # job publishes them with the Windows builds; if this job fails, the release goes out without them.
+  linux:
     needs: check
     if: needs.check.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: tools/vpn/go.mod
+          cache: false
+
+      - name: Version
+        run: echo "VERSION=${{ needs.check.outputs.version }}" >> "$GITHUB_ENV"
+
+      - name: Electron runtime (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/cache
+          key: electron-linux-${{ hashFiles('package.json') }}
+          restore-keys: electron-linux-
+
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q squashfs-tools xvfb imagemagick > /dev/null
+
+      - name: VPN helper (Linux)
+        working-directory: tools/vpn
+        run: |
+          go vet ./... && go test ./...
+          for a in amd64:x64 arm64:arm64; do
+            GOOS=linux GOARCH=${a%%:*} CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../../assets/bin/bifrost-vpn-linux-${a##*:} .
+          done
+          ls -la ../../assets/bin
+
+      - name: Build
+        run: node tools/release-linux.mjs --out=dist/linux
+
+      # The .tar.gz's Bifrost (its sandbox made setuid root, as its README says Ubuntu 24.04 needs) and the
+      # AppImage (AppRun runs it without the sandbox there; without FUSE, unpacked and run).
+      - name: They start
+        run: |
+          mkdir -p /tmp/run && tar -xzf "dist/linux/Bifrost-$VERSION-linux-x64.tar.gz" -C /tmp/run
+          sudo chown root:root /tmp/run/Bifrost/chrome-sandbox && sudo chmod 4755 /tmp/run/Bifrost/chrome-sandbox
+          xvfb-run -a -s '-screen 0 1440x900x24' node tools/linux/smoke.mjs --label="the .tar.gz" --home=/tmp/h1 --expect-exec=/tmp/run/Bifrost/bifrost --shot=/tmp/tar.png -- /tmp/run/Bifrost/bifrost
+          cp "dist/linux/Bifrost-$VERSION-x86_64.AppImage" /tmp/Bifrost.AppImage
+          if ! xvfb-run -a -s '-screen 0 1440x900x24' node tools/linux/smoke.mjs --label="the AppImage" --home=/tmp/h2 --expect-exec=/tmp/Bifrost.AppImage --shot=/tmp/appimage.png -- /tmp/Bifrost.AppImage; then
+            echo "(again, unpacked: no FUSE here?)"
+            APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1440x900x24' node tools/linux/smoke.mjs --label="the AppImage, unpacked" --home=/tmp/h3 --shot=/tmp/appimage.png -- /tmp/Bifrost.AppImage
+          fi
+
+      # (Doesn't hold up a release: Cloudflare may turn sign-ups from GitHub's machines away now and then.)
+      - name: VPN through Cloudflare WARP (Linux)
+        continue-on-error: true
+        run: node tools/vpn/check.mjs assets/bin/bifrost-vpn-linux-x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/linux
+          retention-days: 3
+
+  release:
+    needs: [check, linux]
+    if: ${{ !cancelled() && needs.check.outputs.release == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:
@@ -101,9 +173,18 @@ jobs:
           done
           ls -la ../../assets/bin
 
+      # (the linux job's builds, when it got them made)
+      - name: Linux builds
+        if: needs.linux.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist/linux
+
       - name: Build
         shell: bash
-        run: node tools/release.mjs --out=dist/release --notes=RELEASE_NOTES.md --notes-out=dist/notes.md ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
+        run: node tools/release.mjs --out=dist/release --notes=RELEASE_NOTES.md --notes-out=dist/notes.md --linux=dist/linux ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
 
       # (Only a signed build has to pass: Google's test license server may refuse an unsigned one.)
       - name: Protected video plays

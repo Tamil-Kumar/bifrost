@@ -124,6 +124,49 @@ resources/app/src/vendor.
 `;
 }
 
+function linuxReadme(pkg) {
+  return `Bifrost ${pkg.version} for Linux
+=====================================
+
+A keyboard-first browser: vertical or horizontal tabs, spaces, split view, a launcher that searches
+bookmarks, tabs, history and the web, a built-in ad blocker, Vim keys and Chrome extensions.
+
+Running it
+----------
+Put this folder where you keep programs (~/Applications/Bifrost, say) and run ./bifrost. The first time,
+Bifrost adds itself to your app menu (~/.local/share/applications/bifrost.desktop) with its icon.
+
+It updates itself while the folder is yours to write in. In a folder only root can write to (/opt), it
+says where to get new versions instead.
+
+On Wayland (GNOME, KDE Plasma, Hyprland, Sway) it runs natively; on X11 too.
+
+If it doesn't start because of Chromium's sandbox, your system blocks unprivileged user namespaces
+(Ubuntu 24.04 does): make chrome-sandbox setuid root (sudo chown root:root chrome-sandbox && sudo chmod
+4755 chrome-sandbox), or run ./bifrost --no-sandbox.
+
+Your data
+---------
+Your profile (bookmarks, history, settings, extensions, cookies) is in ~/.config/Bifrost. Passwords and
+VPN keys are encrypted with your desktop's keyring (GNOME Keyring, KWallet) where there is one.
+
+First steps
+-----------
+Ctrl+T          search and open (the launcher)
+Ctrl+Shift+P    every command
+Ctrl+Shift+\\    split view with the next tab
+Alt+1..9        switch spaces
+Ctrl+,          settings
+
+License
+-------
+Bifrost is free software under the GNU General Public License v3 or later (LICENSE.txt). It includes
+Electron (MIT, LICENSE.electron.txt) and Chromium (LICENSES.chromium.html), electron-chrome-extensions
+(GPL-3.0), Ghostery's adblocker (MPL-2.0) and Mozilla's Readability (Apache-2.0); see
+resources/app/src/vendor.
+`;
+}
+
 function appInfo(pkg) {
   return `[Format]
 Type=PortableApps.comFormat
@@ -169,6 +212,8 @@ function clearKeepingData(out) {
 // layout: 'single'    a portable folder of its own (a "portable" marker, Data, README, PortableApps info)
 //         'build'     one build inside a dual portable folder (portable.ini points at the shared Data)
 //         'installed' what the installer puts in Program Files (no portable marker; uninstaller added)
+//         'linux'     Linux's release folder (the .tar.gz's and the AppImage's): no portable marker (the
+//                     profile is ~/.config/Bifrost), a README for Linux
 // keepFuses: leave Electron's fuses as they are (castlabs' Widevine signing refuses a binary with changed
 // fuses; the release builds keep them, and src/main/file-guard.js makes up for the file:// one).
 function assemble({ runtime, app, out, log = () => {}, layout = 'single', uninstaller = null, keepFuses = false }) {
@@ -200,6 +245,8 @@ function assemble({ runtime, app, out, log = () => {}, layout = 'single', uninst
     fs.writeFileSync(path.join(out, 'portable.ini'), nl('; Bifrost keeps its profile in the shared Data folder of this portable install.\nDataDir=..\\..\\Data\n'));
   } else if (layout === 'installed') {
     if (uninstaller) fs.copyFileSync(uninstaller, path.join(out, 'Uninstall Bifrost.exe'));
+  } else if (layout === 'linux') {
+    fs.writeFileSync(path.join(out, 'README.txt'), linuxReadme(pkg));
   } else {
     fs.writeFileSync(path.join(out, 'portable'), nl('This file makes Bifrost keep its profile in the Data folder next to it. Delete it to use the normal per-user profile.\n'));
     fs.mkdirSync(path.join(out, 'Data'), { recursive: true });

@@ -27,7 +27,8 @@ function regAdd(key, name, value) {
   return reg(args);
 }
 
-function exe() { return app.getPath('exe'); }
+// (an AppImage's program is inside it, mounted for as long as it runs: the AppImage file is what to run)
+function exe() { return process.platform === 'linux' && process.env.APPIMAGE ? process.env.APPIMAGE : app.getPath('exe'); }
 
 // Whether Bifrost is the default browser (a promise). The answer is kept a few seconds: the settings, about
 // and welcome pages all ask, and one question is enough for all of them.
@@ -86,7 +87,7 @@ Name=${NAME}
 GenericName=Web Browser
 Comment=A fast, customizable browser
 Exec="${exe()}" %U
-Icon=${path.join(path.dirname(exe()), 'resources', 'app', 'assets', 'icons', 'icon-256.png')}
+Icon=bifrost
 Terminal=false
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;application/pdf;
@@ -103,6 +104,37 @@ Exec="${exe()}" --private
 `;
 }
 
+// Linux: Bifrost in your app menu (its .desktop entry, and its icon in your icon theme's hicolor folders,
+// where launchers and docks look for it), kept pointing at where Bifrost is now. A release build (its folder
+// from the .tar.gz, or its AppImage) does it as it starts; nothing's written when it's all there already.
+const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
+function writeDesktopEntry() {
+  const dir = path.join(os.homedir(), '.local', 'share', 'applications');
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, 'bifrost.desktop');
+  const text = desktopEntry();
+  let had = '';
+  try { had = fs.readFileSync(file, 'utf8'); } catch { /* none yet */ }
+  if (had !== text) fs.writeFileSync(file, text);
+  const icons = path.join(app.getAppPath(), 'assets', 'icons');
+  for (const s of ICON_SIZES) {
+    const to = path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor', `${s}x${s}`, 'apps', 'bifrost.png');
+    const from = path.join(icons, `icon-${s}.png`);
+    try { if (!fs.existsSync(to) || fs.statSync(to).size !== fs.statSync(from).size) { fs.mkdirSync(path.dirname(to), { recursive: true }); fs.copyFileSync(from, to); } } catch { /* that size skipped */ }
+  }
+  if (had !== text) run('update-desktop-database', [dir]).catch(() => {});
+  return { file, changed: had !== text };
+}
+function releaseBuild() {
+  if (process.platform !== 'linux') return false;
+  if (process.env.APPIMAGE) return true;
+  return path.basename(app.getPath('exe')) === 'bifrost' && fs.existsSync(path.join(path.dirname(app.getPath('exe')), 'resources', 'app', 'package.json'));
+}
+async function integrateLinux() {
+  if (!releaseBuild()) return null;
+  return writeDesktopEntry();
+}
+
 async function makeDefault() {
   forget();
   if (process.platform === 'win32') {
@@ -112,9 +144,7 @@ async function makeDefault() {
     return { opened: 'settings' };
   }
   if (process.platform === 'linux') {
-    const dir = path.join(os.homedir(), '.local', 'share', 'applications');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, 'bifrost.desktop'), desktopEntry());
+    writeDesktopEntry();
     try { await run('xdg-settings', ['set', 'default-web-browser', 'bifrost.desktop']); } catch { /* not available */ }
     try { await run('xdg-mime', ['default', 'bifrost.desktop', 'x-scheme-handler/http', 'x-scheme-handler/https', 'text/html']); } catch { /* not available */ }
     forget();
@@ -140,11 +170,7 @@ async function installShortcuts({ desktop = true, startMenu = true } = {}) {
     }
     await registerWindows();
   } else if (process.platform === 'linux') {
-    const dir = path.join(os.homedir(), '.local', 'share', 'applications');
-    fs.mkdirSync(dir, { recursive: true });
-    const p = path.join(dir, 'bifrost.desktop');
-    fs.writeFileSync(p, desktopEntry());
-    made.push(p);
+    made.push(writeDesktopEntry().file);
   }
   return made;
 }
@@ -170,4 +196,4 @@ async function registerAppId() {
   return wrote;
 }
 
-module.exports = { isDefault, makeDefault, installShortcuts, registerAppId };
+module.exports = { isDefault, makeDefault, installShortcuts, registerAppId, integrateLinux, desktopEntry };

@@ -36,7 +36,7 @@ function init() {
   if (!components || ready) return;
   state.status = 'installing';
   ready = components.whenReady([components.WIDEVINE_CDM_ID])
-    .then(() => { state.error = ''; state.status = 'ready'; refresh(); return true; })
+    .then(() => { state.error = ''; state.status = 'ready'; refresh(); console.log('[drm] Widevine ' + (state.version || '') + ' ready'); return true; })
     .catch((e) => {
       state.status = 'error'; state.error = describe(e); refresh();
       console.warn('[drm] Widevine isn’t available: ' + state.error);

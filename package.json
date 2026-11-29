@@ -1,9 +1,10 @@
 {
   "name": "bifrost-browser",
   "productName": "Bifrost",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "A fast, keyboard-first browser built around a launcher: vertical or horizontal tabs, spaces, split view, ad blocking, Vim keys and Chrome extensions.",
   "main": "src/main/index.js",
+  "desktopName": "bifrost.desktop",
   "license": "GPL-3.0-or-later",
   "author": "Tamil",
   "private": true,

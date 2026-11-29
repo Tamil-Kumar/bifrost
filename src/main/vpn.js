@@ -94,10 +94,12 @@ class Vpn extends EventEmitter {
   helper() {
     if (process.env.BIFROST_TEST === '1' && process.env.BIFROST_VPN_HELPER) return process.env.BIFROST_VPN_HELPER;
     const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-    const file = process.platform === 'win32'
-      ? path.join(app.getAppPath(), 'assets', 'bin', `bifrost-vpn-${arch}.exe`)
-      : path.join(app.getAppPath(), 'tools', 'vpn', 'bin', 'bifrost-vpn');
-    return fs.existsSync(file) ? file : null;
+    const bin = path.join(app.getAppPath(), 'assets', 'bin');
+    // (Windows', Linux's from the release, or one built from tools/vpn when running from source)
+    const files = process.platform === 'win32'
+      ? [path.join(bin, `bifrost-vpn-${arch}.exe`)]
+      : [path.join(bin, `bifrost-vpn-linux-${arch}`), path.join(app.getAppPath(), 'tools', 'vpn', 'bin', 'bifrost-vpn')];
+    return files.find((f) => fs.existsSync(f)) || null;
   }
   available() { return !!this.helper(); }
 

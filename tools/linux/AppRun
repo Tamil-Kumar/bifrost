@@ -1,0 +1,11 @@
+#!/bin/sh
+# Starts Bifrost from its AppImage (tools/release-linux.mjs puts this at the AppImage's root).
+# Chromium's sandbox needs unprivileged user namespaces (a setuid chrome-sandbox can't be in an AppImage):
+# where the system turns them off (Ubuntu 24.04's AppArmor, an older kernel setting), Bifrost runs without
+# it, as other Electron AppImages do.
+HERE="$(dirname "$(readlink -f "$0")")"
+NOSANDBOX=""
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = "1" ] || [ "$(cat /proc/sys/kernel/unprivileged_userns_clone 2>/dev/null)" = "0" ]; then
+  NOSANDBOX="--no-sandbox"
+fi
+exec "$HERE/bifrost" $NOSANDBOX "$@"

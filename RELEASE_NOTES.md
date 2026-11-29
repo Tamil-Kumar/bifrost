@@ -1,9 +1,11 @@
-## Bifrost 0.44.0
+## Bifrost 0.45.0
 
-- **Claude's extension works.** Clicking Claude in Chrome's toolbar button used to do nothing: its background script stopped as it started, because Bifrost had no `chrome.tabGroups`. Now the button opens Claude's side panel next to the tab, and the tab goes in Claude's orange "Claude" group in your tab list.
-- **Extensions can group tabs.** `chrome.tabGroups`, `tabs.group` and `tabs.ungroup` work with Bifrost's own tab groups. Chrome's colors map onto Bifrost's: orange is peach, purple lavender, cyan teal.
-- **Extensions can drive a tab** (`chrome.debugger`), which is how Claude clicks, types and reads pages. It only works on pages the extension has access to, never on Bifrost's own pages. The window tells you when an extension takes control of a tab, with a **Stop it** button.
-- **Extensions' network rules apply** (`declarativeNetRequest`). Electron accepted them but never applied them. Claude's extension uses them to identify itself to Anthropic's API.
-- An extension's side panel that it opens for one tab, as Claude's does, now shows for that tab.
+- **Bifrost for Linux.** Each release now has Linux builds for x64 and ARM64, each as an AppImage and as a `.tar.gz`. They run natively on Wayland (GNOME, KDE Plasma, Hyprland, Sway) and on X11.
+- **The AppImage** is one file: make it executable and run it. Arch and CachyOS don't need `fuse2` for it. On systems that turn off Chromium's sandbox support (Ubuntu 24.04), it starts without the sandbox.
+- **The `.tar.gz`** is a Bifrost folder: put it somewhere of yours (`~/Applications/Bifrost`, say) and run `./bifrost`.
+- **It sets itself up.** The first time it runs, Bifrost adds itself to your app menu with its icon. Settings → Default browser & about → **Make default** makes it your default browser.
+- **It updates itself,** like the Windows builds, as long as its file or folder is yours to write in. The folder usually takes only what changed (about 16 MB); the AppImage takes the whole new AppImage (about 120 MB).
+- **The VPN works on Linux too:** Cloudflare WARP or your WireGuard files.
+- Netflix and other services that need a Widevine-signed browser may play only in lower quality on Linux: castlabs signs only the Windows and Mac builds.
 
-**Install:** `Bifrost-Setup-0.44.0-x64.exe` for most PCs, `Bifrost-Setup-0.44.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.44.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). Bifrost 0.24.0 and later update themselves.
+**Install:** Windows: `Bifrost-Setup-0.45.0-x64.exe` for most PCs, `Bifrost-Setup-0.45.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.45.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). **Linux:** `Bifrost-0.45.0-x86_64.AppImage` (`chmod +x` it, then run it), or `Bifrost-0.45.0-linux-x64.tar.gz`; `aarch64`/`arm64` for ARM. Bifrost 0.24.0 and later update themselves.
