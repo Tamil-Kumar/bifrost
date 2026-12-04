@@ -144,7 +144,10 @@ writes itself), your style for the site over it, a page one of your styles is fo
 its info popover, your theme's colors, Latte for light websites, nothing read from your own network, off again;
 a page one of Catppuccin's styles is for told dark in dark mode even where Chromium's dark mode is chosen, one
 whose style doesn't take there (as YouTube's) in Catppuccin for every site's colors too, at once and from then on,
-and a style of a few lines for many sites (as Catppuccin's for Shinigami Eyes) leaving it on there;
+and a style of a few lines for many sites (as Catppuccin's for Shinigami Eyes) leaving it on there; Google's
+account menu (a frame from another of Google's sites, shown when it's opened) that Catppuccin's Google style
+doesn't take on in Catppuccin's colors a moment after it's shown, and from the start after that, the site's own
+pages left to the style;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -395,7 +398,11 @@ One of Catppuccin's styles that doesn't take on its page (YouTube's sets the var
 YouTube stayed in its own black) gets Catppuccin for every site too: the page looks at its backgrounds a second
 or two after it's parsed (`makeStyleWatch`), and when fewer than two in five of them are Catppuccin's, twice, it
 says so; its site is then turned too, the style still over it, at once and for a week (styles-missed.json, while
-its styles are as they were). What a big stylesheet's rules come to is kept in the main process
+its styles are as they were). A frame from another site looks too, once it's shown (a menu has no size until
+then): Google's account menu is one, in every Google page, and Catppuccin's Google style is for it, written for
+the menu Google had before, so it stayed white. Then that site's frames are turned too ("frame:" and the site in
+styles-missed.json), and its own pages are left to the style (Google's search pages, which it does well). What a
+big stylesheet's rules come to is kept in the main process
 (per site, up to 400 stylesheets or 40 MB), so the next page that uses it doesn't read it again: a site's own file
 by its address and size, and only when it came from the browser's cache (one downloaded fresh is read again and
 replaces it); a `<style>` or another site's stylesheet by a hash of all of its text.

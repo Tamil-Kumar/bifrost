@@ -1002,18 +1002,22 @@ function startEngine() {
   ipcRenderer.on('tab-recolor', (_e, cfg) => { set(cfg); dark.set(chromiumDark && !recolorCfg, darkChosen); });
   ipcRenderer.on('tab-dark-mode', (_e, on) => setDark(on));
   ipcRenderer.on('tab-dark-recheck', () => dark.again());
+  // Whether Catppuccin's style for this page takes (only where the main process says to look: makeStyleWatch).
+  const watchStyle = (check) => {
+    if (!check || !Array.isArray(check.colors)) return;
+    const sw = makeStyleWatch(window, check, () => { try { ipcRenderer.send('tab:style-missed'); } catch { /* gone */ } });
+    try { Object.defineProperty(globalThis, '__bifrostStyleCheck', { get: () => sw.stats, configurable: true }); } catch { /* there */ }
+  };
   if (isTop) {
     const st = topStart();
     if (st && st.recolor) set(st.recolor);
     setDark(st ? st.darkMode : false);
-    if (st && st.styleCheck && Array.isArray(st.styleCheck.colors)) {
-      const sw = makeStyleWatch(window, st.styleCheck, () => { try { ipcRenderer.send('tab:style-missed'); } catch { /* gone */ } });
-      try { Object.defineProperty(globalThis, '__bifrostStyleCheck', { get: () => sw.stats, configurable: true }); } catch { /* there */ }
-    }
+    if (st) watchStyle(st.styleCheck);
   } else {
     frameStart().then((r) => {
       if (r && r.recolor && !(engine && engine.on())) set(r.recolor);
       setDark(r ? r.darkMode : false);
+      if (r) watchStyle(r.styleCheck);
     });
   }
 }
@@ -1054,7 +1058,9 @@ function pageBackdrops(win) {
 // styleCheckFor: colors, Catppuccin's backgrounds): does the style take? Its backgrounds (pageBackdrops) are looked
 // at a second after it's parsed, a second after that and once it's loaded; fewer than two in five of them
 // Catppuccin's, twice running, and it says so ('tab:style-missed'): Catppuccin for every site then turns the rest of
-// the site (YouTube's style sets the variables YouTube used before, and YouTube stayed in its own black).
+// the site (YouTube's style sets the variables YouTube used before, and YouTube stayed in its own black). A frame
+// from another site looks too, once it's shown: Google's account menu, in every Google page, is one (Catppuccin's
+// Google style is for it, written for the menu Google had before, and it stayed white); then that site's frames.
 function makeStyleWatch(win, check, missed) {
   const stats = { looks: 0, share: null, said: false };
   const near = check.colors.map((h) => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; });
@@ -1071,10 +1077,18 @@ function makeStyleWatch(win, check, missed) {
     stats.share = Math.round((ours / opaque.length) * 100) / 100;
     if (ours / opaque.length < 0.4) { if (++misses >= 2) { stats.said = true; missed(); } } else misses = 0;
   };
-  // (a second, and two later, after it's parsed; again once it's loaded)
+  // (a second, and two later, after it's parsed; again once it's loaded; and a frame that's shown later, as a
+  // menu is (it has no size until then): twice, after it's shown or changes its size, a few times at most)
   const go = () => { setTimeout(look, 1000); setTimeout(look, 2200); };
   if (win.document.readyState === 'loading') win.document.addEventListener('DOMContentLoaded', go, { once: true }); else go();
   if (win.document.readyState !== 'complete') win.addEventListener('load', () => setTimeout(look, 600), { once: true });
+  let sized = 0, again = [];
+  win.addEventListener('resize', () => {
+    if (stats.said || sized >= 8) return;
+    sized++;
+    for (const t of again) clearTimeout(t);
+    again = [setTimeout(look, 500), setTimeout(look, 1300)];
+  });
   return { stats };
 }
 

@@ -343,22 +343,30 @@ class WebStyles extends EventEmitter {
   recolorFor(url, topUrl = url) {
     if (!isWeb(url)) return null;
     if (!this.recolorOn(hostOf(topUrl || url))) return null;
-    if (this.styledFor(url) && !this.missedFor(url)) return null;
+    if (this.styledFor(url) && !this.missedFor(url, topUrl || url)) return null;
     return this.recolorPalette(topUrl || url);
   }
 
   // ---- Catppuccin's styles that don't take (preload/recolor.js makeStyleWatch looks, with Catppuccin for every
   // site on: the page's backgrounds aren't Catppuccin's once it's drawn). Kept per site (styles-missed.json, for a
-  // week, and only while the site's styles are as they were: an update may fix them).
+  // week, and only while the site's styles are as they were: an update may fix them). A frame from another site
+  // looks too, and what it finds is kept for that site's frames only ('frame:' and its site): Google's account
+  // menu is one, in every Google page (Catppuccin's Google style is for it, written for the one Google had before,
+  // and it stayed white), and Google's search pages, which that style does well, are left to it.
   missedKey(url) {
     const list = this.themeStylesFor(url).filter((s) => C.isCatppuccin(s.code, s.vars));
     return list.length ? list.map((s) => s.id + '@' + (s.updatedAt || 0)).sort().join(' ') : '';
   }
-  missedFor(url) {
+  // (topUrl: the page it's in, for a frame)
+  missedFor(url, topUrl = url) {
     const host = siteKey(hostOf(url));
-    const e = host && this.missed().get(host);
+    if (!host) return false;
+    return this.missedAt(host, url) || (siteKey(hostOf(topUrl)) !== host && this.missedAt('frame:' + host, url));
+  }
+  missedAt(key, url) {
+    const e = this.missed().get(key);
     if (!e) return false;
-    if (Date.now() - e.at > MISSED_FOR || e.key !== this.missedKey(url)) { this.missed().delete(host); this.saveMissed(); return false; }
+    if (Date.now() - e.at > MISSED_FOR || e.key !== this.missedKey(url)) { this.missed().delete(key); this.saveMissed(); return false; }
     return true;
   }
   missed() {
@@ -377,27 +385,37 @@ class WebStyles extends EventEmitter {
       try { fs.writeFileSync(path.join(ctx.profile.dir, 'styles-missed.json'), JSON.stringify({ version: 1, sites: Object.fromEntries(this.missed()) })); } catch (e) { console.warn('[styles] missed', e.message); }
     }, 500);
   }
-  // The page said its style doesn't take: its site's pages get Catppuccin for every site too, this one at once.
+  // The page said its style doesn't take: its site's pages get Catppuccin for every site too, this one at once
+  // (a frame from another site: that site's frames).
   styleMissed(event) {
     const wc = event && event.sender;
     if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
-    try { if (!event.senderFrame || event.senderFrame.parent) return; } catch { return; }
-    const url = wc.getURL();
+    let f = null;
+    try { f = event.senderFrame; } catch { return; }
+    if (!f) return;
+    const top = wc.getURL();
+    let url = top;
+    try { if (f.parent) url = this.framePage(f); } catch { return; }
+    if (!this.styleCheckFor(url, f.parent ? top : null)) return;
     const host = siteKey(hostOf(url));
-    if (!host || !this.recolorOn(hostOf(url)) || !this.ctpStyledFor(url) || this.missedFor(url)) return;
-    this.missed().set(host, { at: Date.now(), key: this.missedKey(url) });
+    const key = f.parent ? 'frame:' + host : host;
+    this.missed().set(key, { at: Date.now(), key: this.missedKey(url) });
     this.saveMissed();
-    console.log('[styles] Catppuccin’s style for', host, 'doesn’t take there: Catppuccin for every site turns the rest');
+    console.log(`[styles] Catppuccin’s style for ${host} doesn’t take ${f.parent ? 'in its frames' : 'there'}: Catppuccin for every site turns the rest`);
     this.pushAll();
   }
   // What the page looks at (makeStyleWatch), when it's to look: Catppuccin's backgrounds, in any of its flavors (a
-  // style may be in any you chose) and in your theme's colors (Your theme on websites).
-  styleCheckFor(url) {
-    if (!this.recolorOn(hostOf(url)) || !this.ctpStyledFor(url) || this.missedFor(url)) return null;
+  // style may be in any you chose) and in your theme's colors (Your theme on websites). topUrl: the page a frame
+  // is in (a frame from the page's own site doesn't look: its page does).
+  styleCheckFor(url, topUrl = null) {
+    const page = topUrl || url;
+    if (!isWeb(url) || !siteKey(hostOf(url))) return null;
+    if (topUrl && siteKey(hostOf(topUrl)) === siteKey(hostOf(url))) return null;
+    if (!this.recolorOn(hostOf(page)) || !this.ctpStyledFor(url) || this.missedFor(url, page)) return null;
     const BG = ['base', 'mantle', 'crust', 'surface0', 'surface1', 'surface2'];
     const colors = new Set();
     for (const f of C.FLAVORS) for (const k of BG) colors.add(C.PALETTES[f][k]);
-    if (this.config().matchTheme) { const pal = this.recolorPalette(url).palette; for (const k of BG) if (pal[k]) colors.add(pal[k]); }
+    if (this.config().matchTheme) { const pal = this.recolorPalette(page).palette; for (const k of BG) if (pal[k]) colors.add(pal[k]); }
     return { colors: [...colors] };
   }
 

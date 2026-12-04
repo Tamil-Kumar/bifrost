@@ -137,7 +137,8 @@ function init() {
     if (process.env.BIFROST_TEST === '1') global.__tabStarts = (global.__tabStarts || 0) + 1;
     event.returnValue = out;
   });
-  // …and a frame inside a page, which doesn't wait (its ad blocker rules it asks for itself).
+  // …and a frame inside a page, which doesn't wait (its ad blocker rules it asks for itself). A frame from another
+  // site looks at whether Catppuccin's style for it takes too (Google's account menu, in every Google page).
   ipcMain.handle('tab:start-frame', (event, url) => {
     const out = { shown: true, css: '', perm: null, recolor: null };
     try { out.perm = require('./permissions').notifyState(event); } catch { out.perm = null; }
@@ -145,6 +146,7 @@ function init() {
     try { out.css = cssFor(event, String(url || '')); } catch { out.css = ''; }
     try { out.recolor = recolorFor(event, String(url || '')); } catch { out.recolor = null; }
     try { out.darkMode = require('./web-theme').darkModeOn(event.sender); } catch { out.darkMode = false; }
+    try { out.styleCheck = frameStyleCheck(event, String(url || '')); } catch { out.styleCheck = null; }
     return out;
   });
   // Catppuccin for every site (preload/recolor.js): another site's stylesheet, which the page can't read itself,
@@ -295,10 +297,20 @@ function cssFor(event, url) {
 // …and whether it's in Catppuccin's colors, and which (Catppuccin for every site: main/web-styles.js).
 function recolorFor(event, url) {
   if (event.sender.getType() !== 'webview' || !ctx.webStyles) return null;
+  const { page, top } = framePages(event, url);
+  return ctx.webStyles.recolorFor(page, top);
+}
+function frameStyleCheck(event, url) {
+  if (event.sender.getType() !== 'webview' || !ctx.webStyles) return null;
+  const { page, top } = framePages(event, url);
+  return ctx.webStyles.styleCheckFor(page, top);
+}
+// The page a frame is part of (itself, or the page that writes it: web-styles.js framePage), and the page it's in.
+function framePages(event, url) {
   const f = event.senderFrame;
   let top = '';
   try { top = (f && f.top && f.top.url) || event.sender.getURL(); } catch { top = event.sender.getURL(); }
-  return ctx.webStyles.recolorFor(ctx.webStyles.framePage(f, url), top || url);
+  return { page: ctx.webStyles.framePage(f, url), top: top || url };
 }
 
 // A site's style changed: every frame gets what's for it now (no reload).

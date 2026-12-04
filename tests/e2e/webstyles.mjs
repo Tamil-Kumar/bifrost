@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -130,6 +130,33 @@ const YTLIKE_CTP = `/* ==UserStyle==
     #lib.palette();
     --old-base: @base;
     --old-text: @text;
+  }
+}`;
+// Google's account menu, as it is now: a frame from another of Google's sites in every Google page, shown when you
+// open it (it has no size until then), a card in light colors. Catppuccin's Google style is for its site, written for
+// the menu Google had before (OGS_CTP: a class the menu doesn't have now).
+const OGS_MENU = `<!doctype html><html><head><meta charset=utf-8><title>Account menu</title>
+<style>html,body{margin:0;background:transparent;color:#1f1f1f;font:16px sans-serif} .card{background:#f0f4f9;border-radius:28px;margin:8px;padding:16px;height:510px} .row{background:#ffffff;border-radius:4px;margin:4px 0;padding:12px;height:52px}</style></head>
+<body><div class=card>${'<div class=row>Tamil Kumar</div>'.repeat(6)}</div></body></html>`;
+const OGS_PAGE = `<!doctype html><html><head><meta charset=utf-8><title>With the account menu</title>
+<style>body{margin:0;background:#ffffff;color:#1f1f1f;font:16px sans-serif} #menu{display:none;position:absolute;right:16px;top:64px;width:420px;height:560px;border:0}</style></head>
+<body><p>A page of one of Google's sites</p><iframe id=menu src="http://ogs.google.test/widget/account"></iframe>
+<script>setTimeout(() => { document.getElementById('menu').style.display = 'block'; }, 400);</script></body></html>`;
+const OGS_CTP = `/* ==UserStyle==
+@name ogs.google.test Catppuccin
+@namespace bifrost.test/ogs
+@version 2026.08.16
+@preprocessor less
+@var select lightFlavor "Light Flavor" ["latte:Latte*", "frappe:Frappé", "macchiato:Macchiato", "mocha:Mocha"]
+@var select darkFlavor "Dark Flavor" ["latte:Latte", "frappe:Frappé", "macchiato:Macchiato", "mocha:Mocha*"]
+@var select accentColor "Accent" ["mauve:Mauve*", "red:Red"]
+==/UserStyle== */
+@import "https://userstyles.catppuccin.com/lib/std/v1.less";
+@-moz-document regexp("^https?://(ogs\\\\.)?google\\\\.test.*") {
+  body { #catppuccin(@darkFlavor); }
+  #catppuccin(@flavor) {
+    #lib.palette();
+    .nz9sqb { background: @base !important; color: @text !important; }
   }
 }`;
 // A style of a few lines for many sites (as Catppuccin's for the Shinigami Eyes extension, which names nearly
@@ -308,6 +335,8 @@ const server = http.createServer((req, res) => {
   if (host === 'gstatic.test' && req.url.startsWith('/icon.svg')) return send('image/svg+xml', ICON_SVG, { 'access-control-allow-origin': '*' });
   if (PICS[req.url.split('?')[0]]) return send('image/png', PICS[req.url.split('?')[0]], { 'access-control-allow-origin': '*' });
   if (host === 'gsite.test') return send('text/html', GSITE);
+  if (host === 'classroom.google.test' && req.url.startsWith('/acct')) return send('text/html', OGS_PAGE);
+  if (host === 'ogs.google.test') return send('text/html', OGS_MENU);
   if (host === 'classroom.google.test') return send('text/html', CROOM);
   if (host === 'plain.test') return send('text/html', '<!doctype html><title>Plain</title><h1 id=h style="font-size:56px;margin:20px">A plain page</h1><p style="font-size:28px;margin:20px">No styles of its own at all.</p>');
   if (host === 'slow.test') { setTimeout(() => send('text/html', '<!doctype html><title>Slow</title><p>At last.</p>'), 3000); return; }
@@ -1159,6 +1188,42 @@ try {
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);
     for (const id of [c.id, y.id, y2.id, p.id]) await t.main(({ webContents }, id) => webContents.fromId(id).close(), id);
+  });
+
+  await R.step('Google’s account menu (a frame from another of Google’s sites, shown when it’s opened) that Catppuccin’s Google style is for and doesn’t take on (written for the menu Google had before: it stayed white): in Catppuccin’s colors a moment after it’s shown, from the start after that; that site’s own pages left to the style', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    const id = await t.main(async (_, code) => (await global.__bifrost.webStyles.put(code)).id, OGS_CTP);
+    const P = CAT.PALETTES.mocha;
+    // (Catppuccin's: its backgrounds go from crust to surface2, in Mocha a dark blue-gray; a card in shades between)
+    const ctp = (css) => { const m = String(css).match(/\d+/g); if (!m) return false; const c = m.map(Number); const lo = parseInt(P.crust.slice(1), 16), hi = parseInt(P.surface2.slice(1), 16); return c[0] >= ((lo >> 16) & 255) - 4 && c[2] <= (hi & 255) + 4 && c[2] - c[0] >= 8; };
+    const card = (id) => t.main(({ webContents }, id) => { const f = webContents.fromId(id).mainFrame.frames[0]; return f ? f.executeJavaScript("getComputedStyle(document.querySelector('.card')).backgroundColor") : null; }, id);
+    const shown = (id) => inTab(id, "getComputedStyle(document.getElementById('menu')).display === 'block'");
+    const g = await openTo('http://classroom.google.test/acct', 'http://classroom.google.test/acct');
+    await front(g.id);
+    await until(() => shown(g.id), 4000, 'the menu shown');
+    const shownAt = Date.now();
+    const was = await card(g.id);
+    assert(was === 'rgb(240, 244, 249)', 'the menu as the style leaves it, at first: ' + was);
+    await until(async () => ctp(await card(g.id)), 8000, 'the menu in Catppuccin’s colors').catch(async (e) => { throw new Error(e.message + ' ' + (await card(g.id))); });
+    console.log(`      (in Catppuccin’s colors ${Date.now() - shownAt} ms after it was shown: ${await card(g.id)})`);
+    const dir = await t.main(() => global.__bifrost.profile.dir);
+    const fs = await import('node:fs');
+    await until(() => { try { return /"frame:ogs\.google\.test"/.test(fs.readFileSync(dir + '/styles-missed.json', 'utf8')); } catch { return false; } }, 3000, 'remembered for its frames');
+    // Its site's own pages: the style's, as they were.
+    const own = await t.main(() => JSON.stringify({ recolor: !!global.__bifrost.webStyles.recolorFor('http://ogs.google.test/widget/account'), missed: global.__bifrost.webStyles.missedFor('http://ogs.google.test/widget/account') }));
+    assert(own === '{"recolor":false,"missed":false}', 'ogs.google.test’s own pages: ' + own);
+    // The next page: the menu in Catppuccin's colors as soon as it's shown.
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    const g2 = await openTo('http://classroom.google.test/acct?again', 'http://classroom.google.test/acct?again');
+    await front(g2.id);
+    await until(() => shown(g2.id), 4000, 'the menu shown again');
+    const now = await card(g2.id);
+    assert(ctp(now), 'the menu from the start: ' + now);
+    await t.main((_, id) => global.__bifrost.webStyles.remove(id), id);
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g2.id);
   });
 
   await R.step('nothing on the pages broke', async () => {
