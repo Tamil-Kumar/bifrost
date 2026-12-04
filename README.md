@@ -147,7 +147,9 @@ whose style doesn't take there (as YouTube's) in Catppuccin for every site's col
 and a style of a few lines for many sites (as Catppuccin's for Shinigami Eyes) leaving it on there; Google's
 account menu (a frame from another of Google's sites, shown when it's opened) that Catppuccin's Google style
 doesn't take on in Catppuccin's colors a moment after it's shown, and from the start after that, the site's own
-pages left to the style;
+pages left to the style; a page that changes as it's used (rows opened with white letters over a picture and an
+icon in SVG) not one frame in its own colors, and a new canvas drawn a frame later (Sheets' grid for another
+sheet) turned in the frame it's drawn in;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -418,9 +420,15 @@ drawn in one gray. An icon drawn as a mask over its background-color takes text'
 or more (a logo) keeps them; white on a one-color icon (Drive's files) is base. Text right over a picture (a
 course banner: a picture that covers half the element or more, not an icon in its corner) keeps the page's own
 color, and anything still too close to what's behind it gets base's or text's; an SVG that blended into the page
-(Classroom's rounded corner, drawn in its white) blends in still. A page drawn on a canvas (Google
+(Classroom's rounded corner, drawn in its white) blends in still. Both are read with Bifrost's stylesheets out of
+the way for a moment (no frame is drawn in between), from a copy of the page's list of them: the list is the
+page's own, the same one each time it's read, so what was read of it was what it was set to next, Bifrost's
+stylesheets didn't come back, and the page showed its own colors until they were put in again, up to ten seconds
+later, each time rows opened (openCaselist) or Sheets' toolbar changed. A page drawn on a canvas (Google
 Docs: white paper, or black ink on nothing; Sheets' grid, its pale fills too, looked at again till it's all
-drawn) has its lightness turned around by an SVG filter, white to base and black to text, and so has a preview
+drawn; a canvas the page puts in, as Sheets does for each sheet you switch to, looked at just before each of the
+next frames is drawn, so it's turned in the frame it's drawn in, not shown white for a quarter of a second first)
+has its lightness turned around by an SVG filter, white to base and black to text, and so has a preview
 of a document on Google's apps (Docs' and Drive's, Classroom's attachments: from another site, so the main process
 looks at it on the screen and says only whether it's paper); dark mode for websites does the same (to Chromium's
 dark gray), turns icons drawn as masks over a dark color light (Docs' and Sheets' toolbars, once they're shown),

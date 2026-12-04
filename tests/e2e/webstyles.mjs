@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -132,6 +132,26 @@ const YTLIKE_CTP = `/* ==UserStyle==
     --old-text: @text;
   }
 }`;
+// A page that changes as you use it (as openCaselist's rows open): rows put in with white letters over a picture
+// and an icon drawn in SVG, which Catppuccin for every site reads the page's own colors for (with its stylesheets
+// out of the way for a moment); and a new canvas for each sheet you switch to, drawn the frame after (as Sheets'
+// grid), which records whether it was turned by the next frame.
+const ROWS = `<!doctype html><html><head><meta charset=utf-8><title>Rows that open</title>
+<style>body{margin:0;background:#ffffff;color:#222222;font:16px sans-serif} .row{padding:12px;border-bottom:1px solid #dddddd} .pic{width:400px;height:100px;background:url(/banner.png) center/cover;position:relative} .pic b{position:absolute;left:12px;bottom:8px;color:#ffffff} .row svg{width:24px;height:24px} canvas{display:block;width:600px;height:300px}</style></head>
+<body><div id=rows><div class=row>Round 1</div></div><div id=sheet></div>
+<script>
+window.addRow = (i) => { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = '<div class=pic><b id=pt' + i + '>Round ' + i + '</b></div><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="#5f6368"/></svg> notes ' + i; document.getElementById('rows').appendChild(d); };
+window.newSheet = () => new Promise((done) => {
+  const host = document.getElementById('sheet'); host.textContent = '';
+  const cv = document.createElement('canvas'); cv.width = 600; cv.height = 300; host.appendChild(cv);
+  requestAnimationFrame(() => {
+    const g = cv.getContext('2d', { alpha: false });
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, 600, 300); g.fillStyle = '#f4cccc'; g.fillRect(200, 0, 150, 300);
+    g.strokeStyle = '#e2e2e2'; for (let y = 0; y < 300; y += 21) { g.beginPath(); g.moveTo(0, y); g.lineTo(600, y); g.stroke(); }
+    requestAnimationFrame(() => done(cv.hasAttribute('data-bifrost-ink')));
+  });
+});
+</script></body></html>`;
 // Google's account menu, as it is now: a frame from another of Google's sites in every Google page, shown when you
 // open it (it has no size until then), a card in light colors. Catppuccin's Google style is for its site, written for
 // the menu Google had before (OGS_CTP: a class the menu doesn't have now).
@@ -334,6 +354,7 @@ const server = http.createServer((req, res) => {
   // (as Google's gstatic does: a mask's picture is read with CORS)
   if (host === 'gstatic.test' && req.url.startsWith('/icon.svg')) return send('image/svg+xml', ICON_SVG, { 'access-control-allow-origin': '*' });
   if (PICS[req.url.split('?')[0]]) return send('image/png', PICS[req.url.split('?')[0]], { 'access-control-allow-origin': '*' });
+  if (host === 'rows.test') return send('text/html', ROWS);
   if (host === 'gsite.test') return send('text/html', GSITE);
   if (host === 'classroom.google.test' && req.url.startsWith('/acct')) return send('text/html', OGS_PAGE);
   if (host === 'ogs.google.test') return send('text/html', OGS_MENU);
@@ -1188,6 +1209,40 @@ try {
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);
     for (const id of [c.id, y.id, y2.id, p.id]) await t.main(({ webContents }, id) => webContents.fromId(id).close(), id);
+  });
+
+  await R.step('Catppuccin for every site stays on while a page changes: rows opened with white letters over a picture and an icon in SVG, not one frame in the page’s own colors (Bifrost’s stylesheets were taken out to read the page’s colors and not put back, for up to ten seconds); a new canvas drawn a frame later (Sheets’ grid for another sheet) turned in the frame it’s drawn in (it was white a quarter of a second)', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    const P = CAT.PALETTES.mocha;
+    const base = `rgb(${parseInt(P.base.slice(1, 3), 16)}, ${parseInt(P.base.slice(3, 5), 16)}, ${parseInt(P.base.slice(5, 7), 16)})`;
+    const r = await openTo('http://rows.test/', 'http://rows.test/');
+    await front(r.id);
+    await until(async () => (await inTab(r.id, 'getComputedStyle(document.body).backgroundColor')) === base, 6000, 'the page in Catppuccin’s colors');
+    // Every frame for three seconds while rows open (one now, one every half second): the page's background.
+    const seen = await inTab(r.id, `new Promise((done) => {
+      const out = new Map(); const t0 = performance.now(); let i = 1;
+      const tick = () => {
+        const c = getComputedStyle(document.body).backgroundColor; out.set(c, (out.get(c) || 0) + 1);
+        if (performance.now() - t0 < 3000) requestAnimationFrame(tick); else done(JSON.stringify([...out]));
+      };
+      requestAnimationFrame(tick);
+      const add = () => { addRow(++i); if (i < 6) setTimeout(add, 500); };
+      add();
+    })`);
+    const frames = JSON.parse(seen);
+    assert(frames.length === 1 && frames[0][0] === base, 'the page’s background, frame by frame: ' + seen);
+    // (the letters over the picture were read as the page has them: still white)
+    await until(async () => (await inTab(r.id, "getComputedStyle(document.getElementById('pt6')).color")) === 'rgb(255, 255, 255)', 4000, 'the letters over the picture white');
+    const sheets = await t.main(async ({ webContents }, id) => webContents.fromId(id).executeJavaScriptInIsolatedWorld(999, [{ code: 'document.adoptedStyleSheets.length' }]), r.id);
+    assert(sheets >= 1, 'Bifrost’s stylesheets in the page: ' + sheets);
+    // A new canvas for each sheet you switch to: turned by the frame after it's drawn, each time.
+    const turned = [];
+    for (let k = 0; k < 4; k++) turned.push(await inTab(r.id, 'newSheet()'));
+    assert(turned.every(Boolean), 'each new grid turned the frame it was drawn in: ' + JSON.stringify(turned));
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), r.id);
   });
 
   await R.step('Google’s account menu (a frame from another of Google’s sites, shown when it’s opened) that Catppuccin’s Google style is for and doesn’t take on (written for the menu Google had before: it stayed white): in Catppuccin’s colors a moment after it’s shown, from the start after that; that site’s own pages left to the style', async () => {

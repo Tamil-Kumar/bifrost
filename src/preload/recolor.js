@@ -1265,7 +1265,7 @@ function makeInk(core, win, own, look) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1332,6 +1332,24 @@ function makeInk(core, win, own, look) {
     // (nothing on it yet: looked at again, a few times, as a page draws its canvases a little later; Sheets' grid
     // once the spreadsheet is in, which can be a while)
     if (k === null && times < 7) setTimeout(() => canvasOne(cv), [400, 1500, 4000, 10000, 20000, 40000][times - 1]);
+  }
+  // A canvas the page has just put in (Sheets' grid, for each sheet you switch to): looked at as soon as it's in,
+  // and just before each of the next frames is drawn, half a second at most, so it's turned in the frame it's
+  // drawn in (the page draws it then), not shown in its own white first: soon's look, for the rest of what came
+  // in, is a quarter of a second later, and Sheets' grid flashed white each time.
+  const fresh = new WeakSet();
+  function canvasNew(cv) {
+    if (!mode || fresh.has(cv) || cv.hasAttribute(ATTR)) return;
+    fresh.add(cv);
+    let n = 0;
+    const check = () => {
+      if (!mode || !cv.isConnected || cv.hasAttribute(ATTR)) return;
+      const r = cv.getBoundingClientRect();
+      const k = r.width >= 200 && r.height >= 100 ? kind(cv) : null;
+      if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; stats.fresh++; return; }
+      if (k === null && ++n < 30) win.requestAnimationFrame(check);
+    };
+    check();
   }
   // Watched till it's laid out (an icon in a toolbar that isn't shown yet: Docs') or all in view (a picture
   // looked at on the screen).
@@ -1548,7 +1566,14 @@ function makeInk(core, win, own, look) {
       scan(document, !!mode.chromium);
       if (!mo) {
         mo = new win.MutationObserver((records) => {
-          for (const r of records) for (const node of r.addedNodes) if (node.nodeType === 1) soon(node);
+          for (const r of records) {
+            for (const node of r.addedNodes) {
+              if (node.nodeType !== 1) continue;
+              soon(node);
+              if (node.localName === 'canvas') canvasNew(node);
+              else if (node.firstElementChild) { const cvs = node.getElementsByTagName('canvas'); for (let i = 0; i < cvs.length && i < 20; i++) canvasNew(cvs[i]); }
+            }
+          }
         });
         try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch { /* fine */ }
       }
@@ -2361,8 +2386,11 @@ function makeEngine(core, win, env) {
       }
     }
     if (!want.length) return;
+    // (a copy: adoptedStyleSheets is the document's own list, the same one each time it's read, so what was read
+    // of it was what it's set to next — Bifrost's stylesheets never came back, and the page was in its own colors
+    // till they were put in again, up to ten seconds later)
     let cur;
-    try { cur = document.adoptedStyleSheets; } catch { return; }
+    try { cur = [...document.adoptedStyleSheets]; } catch { return; }
     const colors = [];
     try {
       document.adoptedStyleSheets = cur.filter((x) => !S.ours.has(x));
@@ -2474,7 +2502,8 @@ function makeEngine(core, win, env) {
       let cur = null;
       const was = [];
       try {
-        cur = document.adoptedStyleSheets;
+        // (a copy, as in pictureText)
+        cur = [...document.adoptedStyleSheets];
         document.adoptedStyleSheets = cur.filter((x) => !S.ours.has(x));
         for (const [svg] of svgs) {
           const shape = svg.querySelector('path,circle,rect,polygon,ellipse');
