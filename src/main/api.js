@@ -29,10 +29,10 @@ function broadcastToPages(channel, payload, hostFilter) {
 }
 
 // Catppuccin for every site on a page (the site info popover): { on (for its site), styled (one of your styles is
-// for it, so it's that style's), any (on anywhere at all) }.
+// for it, so it's that style's: not when it's Catppuccin's and doesn't take there), any (on anywhere at all) }.
 function recolorInfo(url, host) {
   const ws = ctx.webStyles;
-  return { on: ws.recolorOn(host), styled: ws.styledFor(url), any: ws.recolorAny() };
+  return { on: ws.recolorOn(host), styled: ws.styledFor(url) && !ws.missedFor(url), any: ws.recolorAny() };
 }
 
 function broadcastAll(channel, payload) {

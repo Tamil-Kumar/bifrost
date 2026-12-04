@@ -14,14 +14,23 @@
 //
 // A site that says it has a dark theme (color-scheme: dark, in a meta tag or on the page) but hasn't, or has
 // only part of one (Google Classroom: its bar and menus dark, its pages white), Chromium leaves alone too, so
-// it stays white. So a page that says so is looked at once it's drawn (its backgrounds, at 30 points across
-// it), and one that's a quarter light or more is told it's light instead, which Chromium then darkens like any
-// other. Its site is remembered (web-dark-learned.json in the profile, for 30 days: it may get a dark theme; a
-// private window's, until Bifrost closes), so its pages are dark from the start next time. You can choose
-// Bifrost's dark mode for a site yourself too (darkSites: 'bifrost').
+// it stays white. So the page looks at itself as soon as it's drawn, and again as it fills in (preload/recolor.js
+// makeDarkWatch: its backgrounds at 30 points across it), and one that's a quarter light or more, twice running,
+// says so ('tab:dark-light'): it's told light instead, at once, which Chromium then darkens like any other page.
+// (This was done from here, 1.5, 4 and 9 seconds after the page was ready, and every move to another of a
+// site's own pages started that over: Classroom, which moves as it loads, stayed white until it was reloaded.)
+// Its site is remembered (web-dark-learned.json in the profile, for 30 days: it may get a dark theme; a private
+// window's, until Bifrost closes), so its pages are dark from the start next time; Classroom is known already.
+// You can choose Bifrost's dark mode for a site yourself too (darkSites: 'bifrost'). That darkens a page that says
+// it's "only light" (Apple's) as well, which is otherwise left as it asks, as in Chrome: Apple's headings are over
+// light photos, which Chromium's dark mode leaves light, and its headings were white on them.
+//
+// What a tab is told is said again on each of its pages (as the page starts, and through a redirect: told for
+// where it ends up), not only when it changes: what Bifrost last told it is no proof the page has it.
 //
 // A page Bifrost gives Catppuccin's colors (Catppuccin for every site: main/web-styles.js recolorFor) is told
-// dark or light by them, and Chromium's dark mode stays off on it: it's in those colors already.
+// dark or light by them, and Chromium's dark mode stays off on it: it's in those colors already. A page one of
+// Catppuccin's styles is for (web-styles.js ctpStyledFor) is told dark in dark mode, for the style's dark flavor.
 //
 // Frames from other sites (in processes of their own) are attached to and told the same while dark mode is
 // on (Google's account card stayed white in a dark Gmail). And each frame hears whether it's on ('tab-dark-mode',
@@ -37,8 +46,9 @@ const TD = require('./tab-debugger');
 
 const LEARNED_FILE = 'web-dark-learned.json';
 const LEARN_FOR = 30 * 24 * 3600 * 1000;
-const CHECK_AT = [1500, 4000, 9000];   // after the page is ready (pages that draw themselves later, later)
-const CHECK_WORLD = 1014;
+// Sites known to say they have a dark theme that isn't one (Classroom's pages stay white): told light from the
+// first visit.
+const KNOWN = new Set(['classroom.google.com']);
 
 function wanted() {
   const a = ctx.settings.get('appearance') || {};
@@ -78,7 +88,7 @@ function saveLearned() {
 }
 
 const persistent = (wc) => { try { return !wc || wc.session.isPersistent(); } catch { return true; } };
-const isLearned = (host, wc) => !!host && (learned.has(host) || (!persistent(wc) && learnedHere.has(host)));
+const isLearned = (host, wc) => !!host && (KNOWN.has(host) || learned.has(host) || (!persistent(wc) && learnedHere.has(host)));
 
 function learn(host, wc) {
   if (!persistent(wc)) { learnedHere.add(host); return; }
@@ -93,69 +103,31 @@ function forget(host) {
   host = String(host || '').toLowerCase();
   if (!learned.delete(host) && !learnedHere.delete(host)) return learnedList();
   saveLearned();
-  for (const wc of tabs()) if (hostOf(wc.getURL()) === host) { emulate(wc); checkSoon(wc); }
+  // (its open pages told dark again: they look at themselves again)
+  for (const wc of tabs()) if (hostOf(wc.getURL()) === host) { emulate(wc, undefined, { force: true }); recheck(wc); }
   events.emit('learned', learnedList());
   return learnedList();
 }
 
-// In the page (a world of Bifrost's own): whether it says it has a dark theme, and if so, how many of 30 points
-// across it are on a light background (the first one under the point that's mostly opaque; a picture's don't
-// count; none at all: the browser's own, dark when the page is told dark).
-const CHECK = `(() => {
-  const de = document.documentElement;
-  if (!de || !document.body) return null;
-  const says = [...document.querySelectorAll('meta[name="color-scheme" i]')].map((m) => m.content || '').join(' ') + ' ' + (getComputedStyle(de).colorScheme || '');
-  if (!/(^|\\s)dark(\\s|$)/i.test(says)) return { says: false };
-  const W = innerWidth, H = innerHeight;
-  if (W < 200 || H < 150) return { says: true, light: 0, n: 0 };
-  const cv = new OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true });
-  const rgba = (css) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = css; cv.fillRect(0, 0, 1, 1); return cv.getImageData(0, 0, 1, 1).data; };
-  const deepest = (x, y) => { let el = document.elementFromPoint(x, y); for (let k = 0; el && el.shadowRoot && k < 20; k++) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; } return el; };
-  const up = (e) => e.parentElement || (e.parentNode instanceof ShadowRoot ? e.parentNode.host : null);
-  let light = 0, n = 0;
-  for (let i = 1; i <= 6; i++) for (let j = 1; j <= 5; j++) {
-    const x = Math.round(W * i / 7), y = Math.round(H * j / 6);
-    const el = deepest(x, y);
-    if (!el || /^(img|video|canvas|iframe|embed|object|picture)$/i.test(el.localName)) continue;
-    let c = null;
-    for (let e = el, k = 0; e && k < 80; e = up(e), k++) {
-      const st = getComputedStyle(e);
-      if (st.backgroundImage && st.backgroundImage !== 'none' && !/gradient\\(/.test(st.backgroundImage)) { c = 'picture'; break; }
-      const p = rgba(st.backgroundColor);
-      if (p[3] >= 150) { c = p; break; }
-    }
-    if (c === 'picture') continue;
-    n++;
-    if (c && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 170) light++;
-  }
-  return { says: true, light, n };
-})()`;
-
-const checks = new WeakMap();   // webContents -> the page being looked at (a newer page stops the looks at the last)
-
-function checkSoon(wc, times = CHECK_AT) {
-  if (!wc || wc.isDestroyed()) return;
-  const gen = (checks.get(wc) || 0) + 1;
-  checks.set(wc, gen);
-  for (const ms of times) setTimeout(() => check(wc, gen), ms);
-}
-
-async function check(wc, gen, tries = 0) {
-  if (wc.isDestroyed() || checks.get(wc) !== gen) return;
-  const st = state.get(wc);
-  if (!st || !st.dark || st.scheme !== 'dark') return;   // dark mode isn't on here, or the page is darkened already
+// A page that says it has a dark theme and is mostly light (preload/recolor.js makeDarkWatch): told light, and
+// its site remembered. Only from a tab's own page, about the page it's showing, while Chromium's dark mode is on
+// there and the page is told dark; told again even if Bifrost thinks it's told light already (it said it's dark).
+function ownThemeLight(event, href) {
+  const wc = event && event.sender;
+  if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
+  try { if (!event.senderFrame || event.senderFrame.parent) return; } catch { return; }
   const url = wc.getURL();
   const host = hostOf(url);
-  if (!host || isLearned(host, wc)) return;
-  let r = null;
-  try { r = await wc.executeJavaScriptInIsolatedWorld(CHECK_WORLD, [{ code: CHECK }]); } catch { return; }
-  if (wc.isDestroyed() || checks.get(wc) !== gen || wc.getURL() !== url || !r || !r.says) return;
-  // (not laid out yet, or too small to tell: once more, a little later)
-  if (r.n < 10) { if (tries < 3) setTimeout(() => check(wc, gen, tries + 1), 5000); return; }
-  // (a quarter: a page whose cards or main part are white is no dark page, though its background may be)
-  if (r.light < Math.max(3, r.n * 0.25)) return;
-  learn(host, wc);
-  emulate(wc, url);
+  if (!host || hostOf(href) !== host) return;
+  const want = perTab(url, wc);
+  if (!want.dark) return;
+  if (!isLearned(host, wc)) learn(host, wc);
+  emulate(wc, url, { force: true });
+}
+
+// A page that moved to another of its own pages (a site that draws itself: Classroom, Gmail) looks at itself again.
+function recheck(wc) {
+  try { wc.mainFrame.send('tab-dark-recheck'); } catch { /* gone */ }
 }
 
 // What a tab showing url is told: { scheme: 'dark' | 'light' | null (the system's), dark: Chromium's dark mode }.
@@ -171,8 +143,14 @@ function perTab(url, wc) {
   const turned = ctx.webStyles ? ctx.webStyles.recolorFor(url) : null;
   if (turned) return { scheme: turned.dark ? 'dark' : 'light', dark: false };
   const how = ctx.webStyles ? ctx.webStyles.darkHow(url) : null;
+  // A page one of Catppuccin's styles is for: told dark in dark mode, so the style is in its dark flavor, even on a
+  // site told light for its own dark theme (the style was in its light flavor there, Latte, darkened by Chromium:
+  // Desmos was). Chromium's dark mode stays on over it, as over any page: it leaves Catppuccin's dark colors as they
+  // are, and darkens a style that's light anyway (Wikipedia's follows the site's own light or dark choice).
+  if (ctx.webStyles && ctx.webStyles.ctpStyledFor(url)) return { scheme: how ? 'dark' : wanted(), dark: !!how };
   const dark = !!how;
-  if (how === 'bifrost' || (dark && isLearned(hostOf(url), wc))) return { scheme: 'light', dark: true };
+  // (chosen: you chose Bifrost's dark mode for the site, which darkens it even where it says it's "only light")
+  if (how === 'bifrost' || (dark && isLearned(hostOf(url), wc))) return { scheme: 'light', dark: true, chosen: how === 'bifrost' };
   return { scheme: dark ? 'dark' : wanted(), dark };
 }
 
@@ -236,14 +214,16 @@ async function tellKids(wc, want, was) {
 }
 
 // Each frame of the tab hears whether Chromium's dark mode is on (preload/recolor.js: pages drawn on a canvas,
-// icons drawn as masks, made to show).
-function tellFrames(wc, dark) {
+// icons drawn as masks, made to show), and 'chosen' where you chose it for the site (a page that says it's "only
+// light" is darkened then, and only then, as Chrome never does).
+const pageDark = (st) => (st && st.dark ? (st.chosen ? 'chosen' : true) : false);
+function tellFrames(wc, want) {
   let frames = [];
   try { frames = wc.mainFrame.framesInSubtree; } catch { return; }
-  for (const f of frames) { try { f.send('tab-dark-mode', !!dark); } catch { /* gone */ } }
+  for (const f of frames) { try { f.send('tab-dark-mode', pageDark(want)); } catch { /* gone */ } }
 }
 // …and a page asks as it starts (guests.js 'tab:start').
-function darkModeOn(wc) { const st = wc && state.get(wc); return !!(st && st.dark); }
+function darkModeOn(wc) { return pageDark(wc && state.get(wc)); }
 
 // What's behind a page in its window (views.js): what shows before the page has drawn anything, and wherever it
 // draws nothing of its own. The browser's white, but for a page Chromium's dark mode is on for (its dark gray,
@@ -255,6 +235,7 @@ function backdropFor(wc, url, want) {
   if (!isOwnPage(url) && /^(https?|file):/i.test(String(url || ''))) {
     const turned = ctx.webStyles ? ctx.webStyles.recolorFor(url) : null;
     if (turned && turned.palette) color = turned.palette.base;
+    else if (ctx.webStyles && want.dark && ctx.webStyles.ctpStyledFor(url)) color = ctx.webStyles.recolorPalette(url).palette.base;
     else if (want.dark) color = '#121212';
   }
   if (backdrops.get(wc) === color) return;
@@ -265,20 +246,23 @@ function backdropFor(wc, url, want) {
   } catch { /* no window */ }
 }
 
-async function emulate(wc, url) {
+// force: say it all again though Bifrost last told it the same (a new page; a page that says it isn't).
+async function emulate(wc, url, { force = false } = {}) {
   if (!wc || wc.isDestroyed()) return;
   const u = url == null ? wc.getURL() : url;
   const want = perTab(u, wc);
   backdropFor(wc, u, want);
-  const was = state.get(wc) || NONE;
-  if (was.scheme === want.scheme && was.dark === want.dark) return;
+  const known = state.get(wc);
+  const was = known && !force ? known : NONE;
+  if (known && !force && was.scheme === want.scheme && was.dark === want.dark && !!was.chosen === !!want.chosen) return;
   state.set(wc, want);
-  if (want.dark !== was.dark) tellFrames(wc, want.dark);
+  if (!known || want.dark !== known.dark || !!want.chosen !== !!known.chosen) tellFrames(wc, want);
   const dbg = wc.debugger;
   try {
     if (want.scheme || want.dark) {
       TD.use(wc, 'theme');
-      await tell(dbg, want, was);
+      // (from scratch when forced: what it has may not be what Bifrost last said; NONE says both)
+      await tell(dbg, want, force ? { scheme: undefined, dark: undefined } : was);
       // (frames from other sites: while Chromium's dark mode is on; a scheme alone they get from Chromium's own
       // setting, as the page did before Bifrost told it)
       if (want.dark) {
@@ -286,8 +270,8 @@ async function emulate(wc, url) {
         if (!attaching.has(wc)) { attaching.add(wc); await dbg.sendCommand('Target.setAutoAttach', AUTO); }
         await tellKids(wc, want, was);
       } else await letKidsGo(wc, was);
-    } else if (dbg.isAttached() && (was.scheme || was.dark)) {
-      await tell(dbg, NONE, was);
+    } else if (dbg.isAttached() && ((known && (known.scheme || known.dark)) || force)) {
+      await tell(dbg, NONE, force ? { scheme: undefined, dark: undefined } : was);
       await letKidsGo(wc, was);
       TD.release(wc, 'theme');
     }
@@ -307,33 +291,35 @@ function apply() {
   for (const wc of tabs()) emulate(wc);
 }
 
-// Every tab: told from its first page on, and again whenever it moves to another site (dark mode can be on
-// for one and off for the next) or between Bifrost's pages and the web.
+// Every tab: told from its first page on, and again on each of its pages (dark mode can be on for one site and
+// off for the next, and a page may not have what its tab was told: said again as it's committed), and through a
+// redirect, for where it ends up (Classroom's account switch goes through Google's accounts site).
 // src: the address it's about to load, when it's a new tab (its own address is nothing yet): told for that.
 function attach(guest, src) {
   emulate(guest, src && !guest.getURL() ? src : undefined);
   guest.on('did-start-navigation', (details) => {
     if (!details || !details.isMainFrame || details.isSameDocument) return;
-    checks.set(guest, (checks.get(guest) || 0) + 1);
     emulate(guest, details.url);
   });
-  // A page that says it has a dark theme: looked at once it's drawn (and again as a page that draws itself
-  // moves to another of its pages).
-  guest.on('dom-ready', () => checkSoon(guest));
-  guest.on('did-navigate-in-page', (_e, _url, isMainFrame) => { if (isMainFrame) checkSoon(guest, CHECK_AT.slice(0, 2)); });
-  // (and once it's there: a navigation that became a download, or went elsewhere, leaves the tab on another page)
-  guest.on('did-navigate', (_e, url) => emulate(guest, url));
+  guest.on('did-redirect-navigation', (details) => {
+    if (!details || !details.isMainFrame || details.isSameDocument) return;
+    emulate(guest, details.url);
+  });
+  guest.on('did-navigate', (_e, url) => emulate(guest, url, { force: true }));
+  // A page that draws itself moves to another of its pages: it looks at itself again.
+  guest.on('did-navigate-in-page', (_e, _url, isMainFrame) => { if (isMainFrame) recheck(guest); });
   // Opening DevTools on the tab ends Bifrost's session with it (the page goes back to the system's scheme,
   // and out of dark mode, while they're open); closing them, it's told again.
   try { guest.debugger.on('detach', () => { state.delete(guest); attaching.delete(guest); const set = kids.get(guest); if (set) set.clear(); }); } catch { /* fine */ }
-  guest.on('devtools-closed', () => setTimeout(() => { if (!guest.isDestroyed()) emulate(guest); }, 100));
+  guest.on('devtools-closed', () => setTimeout(() => { if (!guest.isDestroyed()) emulate(guest, undefined, { force: true }); }, 100));
   guest.once('destroyed', () => state.delete(guest));
 }
 
 function init() {
   if (ctx.profile && ctx.profile.dir) loadLearned(ctx.profile.dir);
+  require('electron').ipcMain.on('tab:dark-light', (event, href) => ownThemeLight(event, String(href || '')));
   apply();
   ctx.settings.on('changed', ({ path: p }) => { if (!p || p.startsWith('appearance')) apply(); });
 }
 
-module.exports = { init, apply, attach, wanted, learnedList, forget, events, CHECK, darkModeOn };
+module.exports = { init, apply, attach, wanted, learnedList, forget, events, darkModeOn, perTab };

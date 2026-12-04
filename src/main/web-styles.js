@@ -22,8 +22,9 @@
 // instead while it's on; built again when the theme changes (a theme that follows the system's, when that does).
 //
 // Catppuccin for every site (webStyles.recolor, and recolorSites: { 'example.com': true | false }): a page that
-// none of your styles is for gets Catppuccin's colors anyway, turned in the page (preload/recolor.js, a preload
-// of every frame of the browsing sessions: sessions.js). What a frame is given (recolorFor): Catppuccin's 26
+// none of your styles is for (themeStylesFor: a part of a few lines for many sites doesn't count), or one that
+// Catppuccin's style for it doesn't take on (styleMissed), gets Catppuccin's colors anyway, turned in the page
+// (preload/recolor.js, a preload of every frame of the browsing sessions: sessions.js). What a frame is given (recolorFor): Catppuccin's 26
 // colors, in your theme's while websites match it, else Mocha where pages are told they're dark and Latte where
 // they're light; or null. Pages it turns are told dark or light by those colors, and Chromium's own dark mode
 // stays off on them (main/web-theme.js). Stylesheets from other sites, which a page can't read, are read here for
@@ -56,6 +57,9 @@ const UPDATE_EVERY = 24 * 3600e3;   // …and then once a day
 const PIC_MAX = 2 * 1024 * 1024;    // the biggest picture read to be an icon
 const ICON_COUNT = 2000;            // icons kept in text's colors (and pictures known not to be ones), at most
 const ICON_ALL = 30 * 1024 * 1024;  // …and their size together
+const THEME_MIN = 2000;             // a style's part for many sites this long or more makes a page of theirs the style's…
+const BROAD = 8;                    // …and so many sites is many
+const MISSED_FOR = 7 * 24 * 3600e3; // a site where Catppuccin's style doesn't take: Catppuccin for every site there this long
 // (the color work of Catppuccin for every site, which the pages run: loaded the first time a picture is looked at)
 let coreCache = null;
 const recolorCore = () => coreCache || (coreCache = require(RECOLOR_PRELOAD));
@@ -309,18 +313,92 @@ class WebStyles extends EventEmitter {
     ctx.settings.set('webStyles.recolorSites', sites);
   }
 
-  // Whether one of your styles (on) is for a page: then it's that style's, and Bifrost doesn't turn it.
-  styledFor(url) {
-    return this.styles.some((s) => s.enabled && !U.excluded(s.exclusions, url) && s.sections.some((x) => !U.isGlobal(x) && U.sectionMatches(x, url)));
+  // Your styles (on) that make a page theirs: those with a part for it, unless that part is a few lines (THEME_MIN)
+  // for many sites at once (BROAD of them): that isn't a look for this page. Catppuccin's style for the Shinigami
+  // Eyes extension (its labels) names nearly every big site, Classroom, Docs and Calendar among them, and those
+  // pages were left to it, as they were.
+  themeStylesFor(url) {
+    if (!isWeb(url)) return [];
+    return this.styles.filter((s) => {
+      if (!s.enabled || U.excluded(s.exclusions, url)) return false;
+      return (this.themedSections(s) || s.sections).some((x) => {
+        if (U.isGlobal(x) || !U.sectionMatches(x, url)) return false;
+        const many = (x.domains || []).length + (x.urlPrefixes || []).length + (x.urls || []).length + (x.regexps || []).length >= BROAD;
+        return !many || x.code.length >= THEME_MIN;
+      });
+    });
   }
 
+  // Whether one of your styles is for a page: then it's that style's, and Bifrost doesn't turn it.
+  styledFor(url) { return this.themeStylesFor(url).length > 0; }
+
+  // Whether a page is in Catppuccin's colors by one of Catppuccin's styles (main/web-theme.js: told dark or light
+  // for its flavor, and Chromium's dark mode kept off it, which turned its colors again on top).
+  ctpStyledFor(url) { return this.themeStylesFor(url).some((s) => C.isCatppuccin(s.code, s.vars)); }
+
   // What a frame's page is given: { key, dark, palette } (Catppuccin's 26 colors), or null. topUrl: its tab's page
-  // (a site you turned it off for keeps its frames as they are too).
+  // (a site you turned it off for keeps its frames as they are too). A page one of your styles is for is that
+  // style's, unless the style is Catppuccin's and doesn't take there (styleMissed: YouTube's, written for the
+  // variables YouTube had before): then Catppuccin for every site turns what it doesn't, the style still over it.
   recolorFor(url, topUrl = url) {
     if (!isWeb(url)) return null;
     if (!this.recolorOn(hostOf(topUrl || url))) return null;
-    if (this.styledFor(url)) return null;
+    if (this.styledFor(url) && !this.missedFor(url)) return null;
     return this.recolorPalette(topUrl || url);
+  }
+
+  // ---- Catppuccin's styles that don't take (preload/recolor.js makeStyleWatch looks, with Catppuccin for every
+  // site on: the page's backgrounds aren't Catppuccin's once it's drawn). Kept per site (styles-missed.json, for a
+  // week, and only while the site's styles are as they were: an update may fix them).
+  missedKey(url) {
+    const list = this.themeStylesFor(url).filter((s) => C.isCatppuccin(s.code, s.vars));
+    return list.length ? list.map((s) => s.id + '@' + (s.updatedAt || 0)).sort().join(' ') : '';
+  }
+  missedFor(url) {
+    const host = siteKey(hostOf(url));
+    const e = host && this.missed().get(host);
+    if (!e) return false;
+    if (Date.now() - e.at > MISSED_FOR || e.key !== this.missedKey(url)) { this.missed().delete(host); this.saveMissed(); return false; }
+    return true;
+  }
+  missed() {
+    if (!this.missedMap) {
+      this.missedMap = new Map();
+      try {
+        const data = JSON.parse(fs.readFileSync(path.join(ctx.profile.dir, 'styles-missed.json'), 'utf8'));
+        for (const [h, e] of Object.entries((data && data.sites) || {})) if (e && typeof e.at === 'number' && typeof e.key === 'string') this.missedMap.set(h, e);
+      } catch { /* none yet */ }
+    }
+    return this.missedMap;
+  }
+  saveMissed() {
+    clearTimeout(this.missedTimer);
+    this.missedTimer = setTimeout(() => {
+      try { fs.writeFileSync(path.join(ctx.profile.dir, 'styles-missed.json'), JSON.stringify({ version: 1, sites: Object.fromEntries(this.missed()) })); } catch (e) { console.warn('[styles] missed', e.message); }
+    }, 500);
+  }
+  // The page said its style doesn't take: its site's pages get Catppuccin for every site too, this one at once.
+  styleMissed(event) {
+    const wc = event && event.sender;
+    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview') return;
+    try { if (!event.senderFrame || event.senderFrame.parent) return; } catch { return; }
+    const url = wc.getURL();
+    const host = siteKey(hostOf(url));
+    if (!host || !this.recolorOn(hostOf(url)) || !this.ctpStyledFor(url) || this.missedFor(url)) return;
+    this.missed().set(host, { at: Date.now(), key: this.missedKey(url) });
+    this.saveMissed();
+    console.log('[styles] Catppuccin’s style for', host, 'doesn’t take there: Catppuccin for every site turns the rest');
+    this.pushAll();
+  }
+  // What the page looks at (makeStyleWatch), when it's to look: Catppuccin's backgrounds, in any of its flavors (a
+  // style may be in any you chose) and in your theme's colors (Your theme on websites).
+  styleCheckFor(url) {
+    if (!this.recolorOn(hostOf(url)) || !this.ctpStyledFor(url) || this.missedFor(url)) return null;
+    const BG = ['base', 'mantle', 'crust', 'surface0', 'surface1', 'surface2'];
+    const colors = new Set();
+    for (const f of C.FLAVORS) for (const k of BG) colors.add(C.PALETTES[f][k]);
+    if (this.config().matchTheme) { const pal = this.recolorPalette(url).palette; for (const k of BG) if (pal[k]) colors.add(pal[k]); }
+    return { colors: [...colors] };
   }
 
   // In your theme while websites match it; else Catppuccin's Mocha where pages are told they're dark (dark mode

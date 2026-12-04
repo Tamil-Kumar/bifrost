@@ -347,6 +347,28 @@ try {
     await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getTitle() === 'Agent panel')), 8000, 'its side panel’s page');
     await sleep(1500);
     await t.shot('extensions-agent-panel');
+    // (in its side panel, a frame of its site, as Claude's panel has claude.ai: it can message it too, and
+    // isn't in a tab, as in Chrome (Electron said it was: the panel's). Claude's worker tells claude.ai there
+    // which account it's signed in to only then; otherwise claude.ai says "Can't reach Claude in Chrome")
+    const inPanel = await t.main(async ({ webContents }, [tabId, url, id]) => {
+      const w = webContents.getAllWebContents().find((x) => !x.isDestroyed() && x.getURL().includes(`/panel.html?tabId=${tabId}`));
+      await w.executeJavaScript(`new Promise((r) => { const f = document.createElement('iframe'); f.src = ${JSON.stringify(url)}; f.onload = () => r(true); document.body.append(f); })`);
+      const fr = w.mainFrame.framesInSubtree.find((f) => f.url.includes('/b.html?inpanel'));
+      const out = JSON.parse(await fr.executeJavaScript(`(async () => {
+        const id = ${JSON.stringify(id)};
+        const time = (p) => Promise.race([p, new Promise((r) => setTimeout(() => r('timeout'), 5000))]);
+        const out = { anc: location.ancestorOrigins && location.ancestorOrigins[0], has: typeof chrome === 'object' && !!chrome && !!chrome.runtime && typeof chrome.runtime.sendMessage === 'function' };
+        try { out.r = await time(chrome.runtime.sendMessage(id, { ping: 'panel' })); } catch (e) { out.err = e.message; }
+        try { out.port = await time(new Promise((r) => { const p = chrome.runtime.connect(id); p.onMessage.addListener((m) => { r(m); p.disconnect(); }); })); } catch (e) { out.portErr = e.message; }
+        return JSON.stringify(out);
+      })()`));
+      out.panel = await w.executeJavaScript('window.ask({ who: 1 })');
+      return out;
+    }, [tabId, site.url + '/b.html?inpanel', agentId]);
+    assert(inPanel.anc === `chrome-extension://${agentId}` && inPanel.has, 'the frame in its panel: ' + JSON.stringify(inPanel));
+    assert(inPanel.r && inPanel.r.pong && inPanel.r.origin === new URL(site.url).origin && inPanel.r.url.includes('/b.html?inpanel') && inPanel.r.inTab === false, 'its message from the panel: ' + JSON.stringify(inPanel.r));
+    assert(inPanel.port && inPanel.port.origin === new URL(site.url).origin && inPanel.port.inTab === false, 'its port from the panel: ' + JSON.stringify(inPanel.port || inPanel.portErr));
+    assert(inPanel.panel && inPanel.panel.inTab === false && inPanel.panel.url.includes('/panel.html?tabId='), 'the panel’s own message: ' + JSON.stringify(inPanel.panel));
     // (the window says so, and Stop it ends it: onDetach, canceled_by_user)
     const toast = await until(() => t.ui(() => { const e = [...document.querySelectorAll('.toast')].find((x) => /is controlling this tab/.test(x.textContent)); return e ? e.textContent : null; }), 4000, 'the window’s notice');
     assert(/Bifrost agent check/.test(toast) && /Stop it/.test(toast), toast);
@@ -361,6 +383,9 @@ try {
     await open(`chrome-extension://${agentId}/panel.html`);
     await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getTitle() === 'Agent panel')), 8000, 'its page in a tab');
     const ask = (m) => t.main(async ({ webContents }, m) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getTitle() === 'Agent panel').executeJavaScript(`window.ask(${JSON.stringify(m)})`), m);
+    const fromTab = await ask({ who: 1 });
+    const pageTab = await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getTitle() === 'Agent panel').id);
+    assert(fromTab && fromTab.tab === pageTab && Number.isInteger(fromTab.win) && fromTab.win > 0, 'its page in a tab, asking: ' + JSON.stringify(fromTab));
     const refused = await ask({ attach: own });
     assert(refused && /Cannot access a bifrost/.test(refused.error || ''), 'attached to Bifrost’s own page: ' + JSON.stringify(refused));
     // (ungrouped: the group's gone, and the worker hears it. The tabs opened from its tab joined it, as in Chrome)
@@ -384,7 +409,7 @@ try {
       return JSON.stringify(out);
     })()`).then(JSON.parse);
     const tabNow = await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getURL().includes('/b.html?ext')).id);
-    assert(ext.has && ext.now && ext.now.pong.ping === 1 && ext.now.origin === new URL(site.url).origin && ext.now.url.includes('/b.html?ext') && ext.now.tab === tabNow, 'sendMessage: ' + JSON.stringify(ext));
+    assert(ext.has && ext.now && ext.now.pong.ping === 1 && ext.now.origin === new URL(site.url).origin && ext.now.url.includes('/b.html?ext') && ext.now.tab === tabNow && Number.isInteger(ext.now.win) && ext.now.win > 0, 'sendMessage (from a tab: the whole tab): ' + JSON.stringify(ext));
     assert(ext.later && ext.later.later === true && ext.silent === 'none', 'later / no answer: ' + JSON.stringify(ext));
     assert(/Receiving end does not exist/.test(ext.other) && /Receiving end does not exist/.test(ext.cb.err || ''), 'another extension: ' + JSON.stringify(ext));
     await open('https://www.youtube.com/results?search_query=x');

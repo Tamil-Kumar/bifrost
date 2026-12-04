@@ -29,16 +29,23 @@ chrome.action.onClicked.addListener(async (tab) => {
 });
 
 // Its site's messages (externally_connectable), as claude.ai sends Claude's its sign-in: answered at once, or later.
+// (and who sent it, as Chrome says: claude.ai in Claude's side panel is in no tab; Claude's worker tells it its
+// account only then)
 chrome.runtime.onMessageExternal.addListener((m, sender, reply) => {
-  const out = { pong: m, origin: sender.origin, url: sender.url, tab: sender.tab && sender.tab.id };
+  const out = { pong: m, origin: sender.origin, url: sender.url, tab: sender.tab && sender.tab.id, win: sender.tab && sender.tab.windowId, inTab: 'tab' in sender && sender.tab !== undefined };
   if (m && m.later) { setTimeout(() => reply({ ...out, later: true }), 300); return true; }
   if (m && m.silent) return undefined;
   reply(out);
   return undefined;
 });
 
-// (asked by the test: attach to a tab of Bifrost's own, and ungroup)
+chrome.runtime.onConnectExternal.addListener((port) => {
+  port.postMessage({ origin: port.sender.origin, tab: port.sender.tab && port.sender.tab.id, inTab: port.sender.tab !== undefined });
+});
+
+// (asked by the test: attach to a tab of Bifrost's own, and ungroup; and who's asking)
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (m && m.who) { reply({ tab: sender.tab && sender.tab.id, win: sender.tab && sender.tab.windowId, inTab: sender.tab !== undefined, url: sender.url }); return undefined; }
   (async () => {
     if (m && m.attach != null) { try { await chrome.debugger.attach({ tabId: m.attach }, '1.3'); reply({ ok: true }); } catch (e) { reply({ error: err(e) }); } }
     // (every tab in that group: tabs opened from one of its tabs join it)

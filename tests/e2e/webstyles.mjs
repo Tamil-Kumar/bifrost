@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -99,6 +99,47 @@ const CTP = `/* ==UserStyle==
     a { color: fade(@accent, 80%); }
   }
 }`;
+// Says it has a dark theme and is white, as Classroom: it moves between its own addresses as it loads (as
+// Classroom does), and has a picture in its white drawn in light grays (an SVG, as Classroom's).
+const SAYSDARK = `<!doctype html><html><head><meta charset=utf-8><title>Says dark</title><meta name="color-scheme" content="light dark">
+<script>window.__token = Math.random(); let i = 0; const tm = setInterval(() => { history.replaceState(null, '', '/u/0/h?step=' + (++i)); if (i >= 12) clearInterval(tm); }, 150);</script>
+<style>html,body{margin:0;height:100%} body{background:#f8fafd;color:#1f1f1f;font:18px sans-serif} .card{background:#fff;margin:24px;height:640px}</style></head>
+<body><div class=card><p>Says it has a dark theme</p></div></body></html>`;
+// Has a dark theme of its own, and a white panel in it with a picture drawn in light grays (an SVG).
+const OWNART = `<!doctype html><html><head><meta charset=utf-8><title>Own dark, white panel</title><meta name="color-scheme" content="dark">
+<style>html,body{margin:0;height:100%} body{background:#202030;color:#eee;font:18px sans-serif} .panel{background:#fff;margin:24px;padding:20px;width:400px}</style></head>
+<body><div class=panel><svg id=art width="240" height="140"><rect width="240" height="140" fill="#f1f3f4"/><circle cx="120" cy="70" r="50" fill="#e8eaed"/></svg></div><div style="height:600px"></div></body></html>`;
+// As YouTube is now: its colors in variables of new names, which a Catppuccin style written for the old ones
+// doesn't set (YTLIKE_CTP below).
+const YTLIKE = `<!doctype html><html><head><meta charset=utf-8><title>YouTube-like</title>
+<style>:root{--new-base:#0f0f0f;--new-raised:#272727;--new-text:#f1f1f1} html{background:var(--new-base)} html,body{margin:0;height:100%} body{color:var(--new-text);font:18px sans-serif} .grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:16px} .card{background:var(--new-raised);height:180px}</style></head>
+<body><div class=grid>${'<div class=card></div>'.repeat(12)}</div></body></html>`;
+const YTLIKE_CTP = `/* ==UserStyle==
+@name ytlike.test Catppuccin
+@namespace bifrost.test/ytlike
+@version 2026.11.01
+@preprocessor less
+@var select lightFlavor "Light Flavor" ["latte:Latte*", "frappe:Frappé", "macchiato:Macchiato", "mocha:Mocha"]
+@var select darkFlavor "Dark Flavor" ["latte:Latte", "frappe:Frappé", "macchiato:Macchiato", "mocha:Mocha*"]
+@var select accentColor "Accent" ["mauve:Mauve*", "red:Red"]
+==/UserStyle== */
+@import "https://userstyles.catppuccin.com/lib/lib.less";
+@-moz-document domain("ytlike.test") {
+  :root { #catppuccin(@darkFlavor); }
+  #catppuccin(@flavor) {
+    #lib.palette();
+    --old-base: @base;
+    --old-text: @text;
+  }
+}`;
+// A style of a few lines for many sites (as Catppuccin's for the Shinigami Eyes extension, which names nearly
+// every big site): not one that makes a page its own.
+const BROAD = `/* ==UserStyle==
+@name Broad test
+@namespace bifrost.test/broad
+@version 1.0.0
+==/UserStyle== */
+@-moz-document domain("a1.test"), domain("a2.test"), domain("a3.test"), domain("a4.test"), domain("a5.test"), domain("a6.test"), domain("a7.test"), domain("paint.test") { .shinigami-label { color: red } }`;
 // A page that writes down, from a script at the top of its head, what its root looked like before anything
 // of its own was drawn (a style there from the first paint already shows in it).
 const page = (title, extra = '', body = '') => `<!doctype html><html><head><meta charset=utf-8><title>${title}</title>
@@ -251,6 +292,11 @@ const server = http.createServer((req, res) => {
   // Says it has a dark theme, and has only part of one (as Google Classroom: its bar dark, its page white).
   if (host === 'halfdark.test') return send('text/html', page('Half a dark theme', '<meta name="color-scheme" content="light dark"><style>header{height:64px;background:light-dark(#ffffff,#1f1f1f);color:light-dark(#202124,#e8eaed)}</style>', '<header>Bar</header>'));
   if (host === 'csp.test') return send('text/html', page('Strict CSP'), { 'content-security-policy': "style-src 'none'; script-src 'unsafe-inline'" });
+  if (host === 'saysdark.test') return send('text/html', SAYSDARK);
+  if (host === 'go.test' && req.url.startsWith('/r?')) { res.writeHead(302, { location: new URL(req.url, 'http://go.test').searchParams.get('to') }); return res.end(); }
+  if (host === 'onlylight.test') return send('text/html', page('Only light', '<meta name="color-scheme" content="only light">'));
+  if (host === 'ownart.test') return send('text/html', OWNART);
+  if (host === 'ytlike.test') return send('text/html', YTLIKE);
   if (req.url.startsWith('/frames-styled')) return send('text/html', page('With a styled frame', '', '<iframe id=f src="http://styled.test/?framed=1" style="width:300px;height:150px;border:0"></iframe>'));
   if (req.url.startsWith('/framed')) return send('text/html', page('With a frame', '', '<iframe id=f src="http://other.test/" style="width:300px;height:150px;border:0"></iframe>'));
   if (host === 'ctp.test' && req.url.startsWith('/extra.css')) return send('text/css', 'p { color: rgb(1, 2, 3) !important; }');
@@ -817,6 +863,8 @@ try {
     assert((await inTab(paint, 'getComputedStyle(document.body).backgroundColor')) === 'rgb(255, 255, 255)', 'before: its own white');
     // (Settings: not open since Bifrost started again, or when this step runs on its own)
     const hasSettings = await t.main(({ webContents }) => webContents.getAllWebContents().some((w) => w.getType() === 'webview' && w.getURL().startsWith('bifrost://settings')));
+    // (and its tab's id now: Bifrost may have brought Settings back as it started again, in a tab of its own)
+    if (hasSettings) settingsId = await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().startsWith('bifrost://settings')).id);
     if (!hasSettings) {
       await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), 'bifrost://settings/#web-theme');
       settingsId = await until(() => t.main(({ webContents }) => { const w = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().startsWith('bifrost://settings')); return w && !w.isLoading() ? w.id : null; }), 8000, 'Settings');
@@ -1025,6 +1073,92 @@ try {
     await clickIn(settingsId, '[data-path="webStyles.recolor"] .switch');
     await until(async () => (await get('webStyles.recolor')) === false, 3000, 'off');
     await until(async () => { const l = await look(); return l.body === 'rgb(255, 255, 255)' && l.component === 'rgb(231, 245, 255) / rgb(24, 100, 171)' && l.editor === 'rgb(255, 255, 255) / rgb(0, 0, 0)' && l.arrow === '343a40'; }, 5000, 'its own colors again');
+  });
+
+  // A tab that lands on prefix (through redirects, a page that changes its own address): its id once loaded, and
+  // when (ms from asking).
+  const openTo = async (url, prefix) => {
+    const t0 = Date.now();
+    await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), url);
+    const id = await until(() => t.main(({ webContents }, prefix) => { const w = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().startsWith(prefix) && !w.isLoading()); return w ? w.id : null; }, prefix), 10000, 'the page ' + prefix);
+    return { id, at: Date.now() - t0, t0 };
+  };
+  const learnedNow = async () => { const dir = await t.main(() => global.__bifrost.profile.dir); const fs = await import('node:fs'); try { return fs.readFileSync(dir + '/web-dark-learned.json', 'utf8'); } catch { return ''; } };
+
+  await R.step('dark mode on a page that says it has a dark theme and is white (as Classroom’s): dark within a moment of being drawn, without a reload, reached through a redirect from another site and changing its own address as it loads (it stayed white until it was reloaded); a picture drawn in light grays on a white part of a page Chromium leaves alone kept as it is (Classroom’s turned black); a page that says it’s “only light” (as Apple’s) left as it asks, as in Chrome, and darkened where you choose Bifrost’s dark mode for its site (as it was again when that’s off)', async () => {
+    await set('webStyles.dark', true);
+    const a = await openTo('http://go.test/r?to=' + encodeURIComponent('http://saysdark.test/'), 'http://saysdark.test/');
+    await front(a.id);
+    const token = await inTab(a.id, 'window.__token');
+    const darkAt = await until(async () => (dark(await pixel(a.id)) ? Date.now() - a.t0 : null), 6000, 'the page darkened');
+    assert(darkAt - a.at < 1500, `dark ${darkAt - a.at} ms after it loaded`);
+    assert((await inTab(a.id, 'window.__token')) === token, 'reloaded');
+    await until(async () => /saysdark\.test/.test(await learnedNow()), 3000, 'remembered').catch(async (e) => { throw new Error(e.message + ': ' + (await learnedNow())); });
+    console.log(`      (loaded at ${a.at} ms, dark at ${darkAt} ms)`);
+    // Its own dark theme with a white panel, which Chromium leaves alone: the panel's light picture as it is.
+    const o = await openTo('http://ownart.test/', 'http://ownart.test/');
+    await front(o.id);
+    await sleep(1500);
+    const marks = await inkMarks(o.id);
+    const [ax, ay] = await centerOf(o.id, '#art');
+    const art = await pixelAt(o.id, ax - 100, ay - 50);
+    assert(!marks.art && lightness(art) > 0.9, 'the picture: ' + JSON.stringify({ marks, art }));
+    // "Only light": as it asks, unless you choose Bifrost's dark mode for its site.
+    const l = await openTo('http://onlylight.test/', 'http://onlylight.test/');
+    await front(l.id);
+    const meta = () => inTab(l.id, "[...document.querySelectorAll('meta[name=color-scheme]')].map((m) => m.content + '|' + (m.getAttribute('data-bifrost-cs') || '')).join(',')");
+    await sleep(1500);
+    const asked = { px: await pixel(l.id), meta: await meta() };
+    assert(white(asked.px) && asked.meta === 'only light|', 'the “only light” page as it asks: ' + JSON.stringify(asked));
+    await set('webStyles.darkSites', { 'onlylight.test': 'bifrost' });
+    await until(async () => dark(await pixel(l.id)), 6000, 'the “only light” page darkened, Bifrost’s dark mode chosen for it');
+    assert((await meta()) === 'light|only light', 'its meta: ' + (await meta()));
+    await t.shot('webstyles-dark-says-dark');
+    await set('webStyles.darkSites', { 'onlylight.test': false });
+    await until(async () => (await meta()) === 'only light|' && white(await pixel(l.id)), 5000, 'as it was with dark mode off');
+    await set('webStyles.darkSites', { 'onlylight.test': 'bifrost' });
+    await until(async () => dark(await pixel(l.id)), 5000, 'dark again');
+    await set('webStyles.darkSites', {});
+    await until(async () => (await meta()) === 'only light|' && white(await pixel(l.id)), 5000, 'as it asks again, the choice taken back');
+    for (const id of [a.id, o.id, l.id]) await t.main(({ webContents }, id) => webContents.fromId(id).close(), id);
+  });
+
+  await R.step('Catppuccin’s styles: a page one of them is for is told dark in dark mode, for the style’s dark flavor, even on a site told light for Chromium’s dark mode (the style was Latte there); one that doesn’t take on its page (as YouTube’s, written for the variables YouTube had before) gets Catppuccin for every site too, at once and from then on; a style of a few lines for many sites (as Catppuccin’s for Shinigami Eyes) leaves Catppuccin for every site on there', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', false);
+    const told = (id) => t.main(({ webContents }, id) => { const w = webContents.fromId(id); const wt = global.__require('./web-theme'); return JSON.stringify({ ...wt.perTab(w.getURL(), w), on: wt.darkModeOn(w) }); }, id);
+    // ctp.test's Catppuccin style (from the steps before): told dark, for its dark flavor, even with Chromium's dark
+    // mode chosen for the site (as for a site whose own dark theme isn't one: told light, the style was Latte).
+    await set('webStyles.darkSites', { 'ctp.test': 'bifrost' });
+    const c = await openTo('http://ctp.test/?again', 'http://ctp.test/');
+    assert((await told(c.id)) === '{"scheme":"dark","dark":true,"on":true}', 'ctp.test: ' + (await told(c.id)));
+    assert((await inTab(c.id, "matchMedia('(prefers-color-scheme: dark)').matches")) === true, 'ctp.test told dark');
+    await set('webStyles.darkSites', {});
+    // A style that doesn't take, with Catppuccin for every site on.
+    await set('webStyles.recolor', true);
+    const ytId = await t.main(async (_, code) => (await global.__bifrost.webStyles.put(code)).id, YTLIKE_CTP);
+    const y = await openTo('http://ytlike.test/', 'http://ytlike.test/');
+    await front(y.id);
+    const P = CAT.PALETTES.mocha;
+    const ctpBg = (c) => ['base', 'mantle', 'crust', 'surface0', 'surface1', 'surface2'].some((k) => { const n = parseInt(P[k].slice(1), 16); return Math.abs(c[0] - ((n >> 16) & 255)) <= 6 && Math.abs(c[1] - ((n >> 8) & 255)) <= 6 && Math.abs(c[2] - (n & 255)) <= 6; });
+    const first = await pixel(y.id);
+    assert(first[0] === 15 && first[1] === 15 && first[2] === 15, 'its own black first: ' + first);
+    await until(async () => ctpBg(await pixel(y.id)), 9000, 'Catppuccin for every site there').catch(async (e) => { throw new Error(e.message + ' ' + (await pixel(y.id))); });
+    const dir = await t.main(() => global.__bifrost.profile.dir);
+    const fs = await import('node:fs');
+    await until(() => { try { return /ytlike\.test/.test(fs.readFileSync(dir + '/styles-missed.json', 'utf8')); } catch { return false; } }, 3000, 'remembered');
+    const y2 = await openTo('http://ytlike.test/again', 'http://ytlike.test/again');
+    await front(y2.id);
+    assert(ctpBg(await pixel(y2.id)), 'its next page from the start: ' + (await pixel(y2.id)));
+    await t.main((_, id) => global.__bifrost.webStyles.remove(id), ytId);
+    // A few lines for many sites: paint.test still in Catppuccin's colors.
+    const broadId = await t.main(async (_, code) => (await global.__bifrost.webStyles.put(code)).id, BROAD);
+    const p = await openTo('http://paint.test/?broad', 'http://paint.test/');
+    await until(async () => (await inTab(p.id, 'getComputedStyle(document.body).backgroundColor')) === rgb(CAT.PALETTES.mocha.base), 5000, 'paint.test in Catppuccin’s colors').catch(async (e) => { throw new Error(e.message + ' ' + (await inTab(p.id, 'getComputedStyle(document.body).backgroundColor'))); });
+    await t.main((_, id) => global.__bifrost.webStyles.remove(id), broadId);
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+    for (const id of [c.id, y.id, y2.id, p.id]) await t.main(({ webContents }, id) => webContents.fromId(id).close(), id);
   });
 
   await R.step('nothing on the pages broke', async () => {

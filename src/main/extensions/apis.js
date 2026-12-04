@@ -3,6 +3,7 @@
 // in preload.js; each module here registers its handlers on the library's IPC router, so permission
 // checks, service-worker wake-ups and event delivery work the same way as for the library's own APIs.
 const path = require('node:path');
+const { ipcMain, webContents: WC } = require('electron');
 
 const PRELOAD = path.join(__dirname, 'preload.js');
 
@@ -25,16 +26,37 @@ function install(extensions) {
   require('./api-debugger').install(env);
   require('./api-dnr').install(env);
 
-  // Each extension service worker says which process it runs in (for the task manager).
+  // Who sent a runtime message (preload.js, as it arrives): the whole tab, or none for what isn't a tab (a
+  // side panel and the pages in it, a popup). Electron calls them all tabs.
+  const senderTab = (id) => {
+    try {
+      const wc = WC.fromId(Number(id));
+      if (!wc || wc.isDestroyed()) return { known: false };
+      return { known: true, tab: (extensions.tabDetailsFor && extensions.tabDetailsFor(wc)) || null };
+    } catch { return { known: false }; }
+  };
+  ipcMain.on('bifrost-crx-sender-tab', (e, id) => {
+    let page = '';
+    try { page = (e.senderFrame && e.senderFrame.url) || ''; } catch { /* gone */ }
+    e.returnValue = page.startsWith('chrome-extension://') ? senderTab(id) : { known: false };
+  });
+
+  // Each extension service worker says which process it runs in (for the task manager), and asks who sent it
+  // a message (above).
   extensions.swPids = new Map();
   extensions.ses.serviceWorkers.on('running-status-changed', ({ versionId, runningStatus }) => {
     if (runningStatus === 'stopped') { extensions.swPids.delete(versionId); return; }
     if (runningStatus !== 'starting' && runningStatus !== 'running') return;
     let sw = null;
     try { sw = extensions.ses.serviceWorkers.getWorkerFromVersionID(versionId); } catch { /* gone */ }
-    if (!sw || !sw.ipc || sw.__bifrostPid) return;
-    sw.__bifrostPid = true;
+    if (!sw || !sw.ipc || sw.__bifrostIpc) return;
+    sw.__bifrostIpc = true;
     sw.ipc.on('bifrost-sw-pid', (e, pid) => { if (Number.isInteger(pid)) extensions.swPids.set(versionId, pid); });
+    sw.ipc.on('bifrost-crx-sender-tab', (e, id) => {
+      let ours = false;
+      try { ours = String(sw.scope || '').startsWith('chrome-extension://'); } catch { /* gone */ }
+      e.returnValue = ours ? senderTab(id) : { known: false };
+    });
   });
 
   // runtime.onInstalled / onStartup: what the extension's background missed (lifecycle.js, preload.js).

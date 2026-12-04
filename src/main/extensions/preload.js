@@ -25,6 +25,8 @@ if (isWorker || isExtensionPage) {
     isWorker,
     workerEventsBroken,
     invoke: (extensionId, name, ...args) => ipcRenderer.invoke('crx-msg', extensionId, name, ...args),
+    // (asked as a message arrives, before the extension's listener has it: see "who sent it" below)
+    senderTab: (id) => ipcRenderer.sendSync('bifrost-crx-sender-tab', id),
     // One IPC subscription per event name per context; the main world fans out to its listeners.
     on: (extensionId, name, callback) => {
       if (hooked.has(name)) return;
@@ -476,6 +478,56 @@ function installApis(B) {
         // (a native property that can't be replaced: wrap its methods instead)
         try { const add = native.addListener.bind(native); native.addListener = (fn) => { add(fn); if (typeof fn === 'function' && !mine.includes(fn)) mine.push(fn); ask(); }; } catch (e) { console.error('[bifrost] runtime.' + name, e); }
       }
+    }
+  }
+
+  // ------------------------------------------------- runtime messages: who sent them
+  // Electron says a message came from a tab whenever its sender is any webContents of Bifrost's: an
+  // extension's side panel too, and the pages in it (Claude's has claude.ai in it), with only the tab's id,
+  // url and active. Chrome gives no tab for a side panel or a popup, and the whole tab for a tab. Claude's
+  // worker tells claude.ai in its panel which account it's signed in to only when there's no tab; in Bifrost
+  // there always was, and claude.ai said "Can't reach Claude in Chrome". The main process says which it is.
+  if (chrome.runtime && B.senderTab) {
+    const notTab = new Set();
+    const done = new WeakSet();
+    const fix = (sender) => {
+      if (!sender || typeof sender !== 'object' || done.has(sender)) return;
+      done.add(sender);
+      const id = sender.tab && sender.tab.id;
+      if (typeof id !== 'number') return;
+      let r = null;
+      if (notTab.has(id)) r = { known: true, tab: null };
+      else { try { r = B.senderTab(id); } catch { /* leave it as it came */ } }
+      if (!r || !r.known) return;
+      if (r.tab) { sender.tab = r.tab; return; }
+      notTab.add(id);
+      try { delete sender.tab; } catch { /* below */ }
+      if (sender.tab) sender.tab = undefined;
+    };
+    const senderOf = {
+      onMessage: (a) => a[1], onMessageExternal: (a) => a[1], onUserScriptMessage: (a) => a[1],
+      onConnect: (a) => a[0] && a[0].sender, onConnectExternal: (a) => a[0] && a[0].sender, onUserScriptConnect: (a) => a[0] && a[0].sender,
+    };
+    for (const [name, at] of Object.entries(senderOf)) {
+      let native = null;
+      try { native = chrome.runtime[name]; } catch { /* not here */ }
+      if (!native || typeof native.addListener !== 'function') continue;
+      const wrapped = new Map();
+      const wrap = (fn) => {
+        let w = wrapped.get(fn);
+        if (!w) {
+          w = function (...a) { try { fix(at(a)); } catch { /* as it came */ } return fn.apply(this, a); };
+          wrapped.set(fn, w);
+        }
+        return w;
+      };
+      const ev = {
+        addListener(fn, ...rest) { return native.addListener(typeof fn === 'function' ? wrap(fn) : fn, ...rest); },
+        removeListener(fn) { const w = wrapped.get(fn); native.removeListener(w || fn); wrapped.delete(fn); },
+        hasListener(fn) { const w = wrapped.get(fn); return !!w && native.hasListener(w); },
+        hasListeners() { return native.hasListeners(); },
+      };
+      try { Object.defineProperty(chrome.runtime, name, { value: ev, enumerable: true, configurable: true, writable: true }); } catch (e) { console.error('[bifrost] runtime.' + name, e); }
     }
   }
 

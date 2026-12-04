@@ -85,7 +85,8 @@ the sidebar's bottom row evenly spaced, collapsed and open), find, zoom,
 context menu, tab dragging in every tab layout and pinning, the tab group line, private windows), `extensions` (MV3 service worker APIs,
 onInstalled, storage and alarm events in the worker, context menus, popups and a popup in the side panel, Dark Reader, Stylus with a
 usercss theme on a local YouTube stand-in, site styles; an extension shaped like Claude's, tests/fixtures/ext-agent: its side panel
-for one tab, tab groups, chrome.debugger and the window's notice, its site messaging it; network rules, tests/fixtures/ext-dnr), `daily` (the address bar, unsaved changes, downloads and
+for one tab, tab groups, chrome.debugger and the window's notice, its site messaging it from a tab and from its side panel
+(which isn't a tab to it); network rules, tests/fixtures/ext-dnr), `daily` (the address bar, unsaved changes, downloads and
 the side panel's (a bar and the percentage as one goes, Cancel, Restart, Remove), files opened with Bifrost (a later start handing over a PDF in a folder with spaces, as Windows does) and files dropped on a tab, the tab list, a page or the address bar, pages' dialogs, tabs back after a restart, and the window working while Bifrost is still starting: its own
 pages at once, web pages once it has started), `gestures` (two-finger swipes: the arrow, on
 either side, and turning back taking it out at once; going only once the fingers lift, said by the touchpad watcher, played here by
@@ -117,8 +118,12 @@ the email before the accounts are read, making an account Google's own default: 
 its sign-in, the others signed in to again), `webstyles`
 (dark mode for websites against local stand-in sites, read off the screen: turned on in Settings and in open
 tabs at once, a site's own dark theme, per site with Alt+Shift+A and the info popover, Alt+Shift+D, a site
-whose own dark theme is partly white darkened by Bifrost (remembered, listed in Settings, forgotten there), a
-site you choose Bifrost's dark mode for, brightness and sepia on the top page only; a page built as Google
+whose own dark theme is partly white darkened by Bifrost (remembered, listed in Settings, forgotten there), one
+reached through a redirect from another site and changing its own address as it loads (as Classroom: dark within
+a moment, no reload), a picture in light grays on a white panel of a page with its own dark theme kept as it is, a
+page that says it's "only light" (as Apple's) left as it asks, darkened once Bifrost's dark mode is chosen for its
+site and as it was again when that's off, a site you choose Bifrost's
+dark mode for, brightness and sepia on the top page only; a page built as Google
 builds theirs in dark mode (a frame from another site, a page drawn on a canvas, a spreadsheet drawn on one a
 piece at a time, icons drawn as masks, with a space in them too) and in Catppuccin for every site (icons in
 pictures, masks, a logo and a photo kept, white on a one-color icon, a banner's letters, a card with an icon in
@@ -137,6 +142,9 @@ work makes it (variables, Bootstrap's, shadcn's and Tailwind's numbers in them, 
 another site's stylesheet through a redirect, a rule a script adds, a web component, a frame and a frame the page
 writes itself), your style for the site over it, a page one of your styles is for left alone, off for a site in
 its info popover, your theme's colors, Latte for light websites, nothing read from your own network, off again;
+a page one of Catppuccin's styles is for told dark in dark mode even where Chromium's dark mode is chosen, one
+whose style doesn't take there (as YouTube's) in Catppuccin for every site's colors too, at once and from then on,
+and a style of a few lines for many sites (as Catppuccin's for Shinigami Eyes) leaving it on there;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -235,6 +243,10 @@ Bifrost before 0.44: its worker read chrome.tabGroups as it started and stopped 
   its requests to Anthropic's API this way.
 - A side panel that only some tabs have (sidePanel.setOptions with a tabId, as Claude's sets one for each tab
   it opens on) shows for those tabs.
+- Who sent an extension a message (`sender.tab`, preload.js and apis.js): a tab, and the whole tab, as in Chrome;
+  not a side panel or a page in one. Electron called the panel a tab (it's a webview, as tabs are), and Claude's
+  worker tells claude.ai in its panel which account it's signed in to only when it isn't in a tab, so the panel
+  said "Can't reach Claude in Chrome".
 - Extension pages without context isolation (an offscreen document) get these APIs too.
 
 Pages on the sites an extension names in externally_connectable already get chrome.runtime.sendMessage to it
@@ -343,6 +355,23 @@ a database disagrees, which endpoints' pages don't get through: their connection
 which only answer one key; it writes down the key each run used).
 `BIFROST_VPN_DEBUG=1` makes the helper say everything WireGuard does.
 
+### Dark mode for websites
+
+Settings → Website styles → Dark mode for every website: Chromium's own dark mode for web pages, turned on tab
+by tab through the DevTools protocol (`src/main/web-theme.js`), with the page told it's dark too, so a site with a
+dark theme of its own uses that, and Chromium leaves it alone. What a tab is told is said again on each of its
+pages and through a redirect (for where it ends up). A site that says it has a dark theme (`color-scheme: dark`)
+but hasn't, or has only part of one (Google Classroom's pages stay white), is caught by the page itself
+(`makeDarkWatch` in `src/preload/recolor.js`): it looks at its backgrounds as soon as it's drawn, and again as it
+fills in, and when a quarter of them or more are light twice running it says so, and it's told light instead, which
+Chromium darkens; its site is remembered for 30 days (Classroom is known already). This was done from the main
+process 1.5, 4 and 9 seconds after a page was ready, and each move to another of a site's addresses started it
+over, so Classroom stayed white until it was reloaded. A page that says it's "only light" (Apple's) is left as
+it asks, as in Chrome: Apple's headings are over light photos, which Chromium's dark mode leaves light, and they
+were white on them. Where you choose Bifrost's dark mode for its site, its meta tag says plain "light" while
+that's on, and Chromium darkens it. A page one of Catppuccin's styles is for is told dark in dark mode, for the
+style's dark flavor.
+
 ### Catppuccin for every site
 
 Settings → Website styles → Catppuccin for every site. Catppuccin's own styles (their import.json) cover the sites
@@ -359,8 +388,14 @@ them, and the colors that use them use the twins. Also turned: `style=""`, `bgco
 fill and stroke, stylesheets from other sites (read by the main process: CSS only, no cookies, nothing from your
 own network for a page on the web), rules scripts add (their insertRule is watched from the page's world), open
 shadow roots, frames and the frames a page writes into itself. The palette is Mocha (Latte where websites are
-light), or your theme's while websites match it; a page one of your styles is for is left to that style, and
-sites can be turned off in their info popover. What a big stylesheet's rules come to is kept in the main process
+light), or your theme's while websites match it; a page one of your styles is for is left to that style (not
+one whose part for it is a few lines for many sites at once: Catppuccin's style for the Shinigami Eyes extension
+names nearly every big site, and those were left as they were), and sites can be turned off in their info popover.
+One of Catppuccin's styles that doesn't take on its page (YouTube's sets the variables YouTube used before, and
+YouTube stayed in its own black) gets Catppuccin for every site too: the page looks at its backgrounds a second
+or two after it's parsed (`makeStyleWatch`), and when fewer than two in five of them are Catppuccin's, twice, it
+says so; its site is then turned too, the style still over it, at once and for a week (styles-missed.json, while
+its styles are as they were). What a big stylesheet's rules come to is kept in the main process
 (per site, up to 400 stylesheets or 40 MB), so the next page that uses it doesn't read it again: a site's own file
 by its address and size, and only when it came from the browser's cache (one downloaded fresh is read again and
 replaces it); a `<style>` or another site's stylesheet by a hash of all of its text.

@@ -969,11 +969,20 @@ function startEngine() {
     pageWorld: (func) => contextBridge.executeInMainWorld({ func }),
   }));
   // Pages drawn on a canvas and icons drawn as masks, made to show on a dark page (makeInk): in Catppuccin's
-  // colors while the page is in them, in Chromium's dark mode's while that's on.
+  // colors while the page is in them, in Chromium's dark mode's while that's on — and darkening this page: not
+  // while it says it has a dark theme and is told dark, which Chromium leaves alone (it turned Classroom's white
+  // pictures black on its white page).
   let ink = null;
-  let recolorCfg = null, chromiumDark = false;
+  let recolorCfg = null, chromiumDark = false, darkChosen = false;
+  const dark = makeDarkWatch(window, own, { light: () => { try { ipcRenderer.send('tab:dark-light', location.href); } catch { /* gone */ } }, changed: () => inkNow(), top: isTop });
+  // (only when that changes: makeInk starts over each time it's told, and a page told twice as it started looked
+  // at its pictures twice as often, using up its looks)
+  let inkKey = '';
   const inkNow = () => {
-    const m = recolorCfg && recolorCfg.palette ? { palette: recolorCfg.palette } : chromiumDark ? { chromium: true } : null;
+    const m = recolorCfg && recolorCfg.palette ? { palette: recolorCfg.palette } : chromiumDark && !dark.leftAlone() ? { chromium: true } : null;
+    const key = !m ? '' : m.chromium ? 'chromium' : 'palette ' + (recolorCfg.key || JSON.stringify(recolorCfg.palette));
+    if (key === inkKey) return;
+    inkKey = key;
     if (!ink && !m) return;
     if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null);
     ink.set(m);
@@ -983,23 +992,237 @@ function startEngine() {
     if (engine || recolorCfg) get().setConfig(cfg);
     inkNow();
   };
-  const setDark = (on) => { chromiumDark = !!on; inkNow(); };
+  // (on: true, false, or 'chosen': Bifrost's dark mode chosen for the site, main/web-theme.js)
+  const setDark = (on) => { chromiumDark = !!on; darkChosen = on === 'chosen'; dark.set(chromiumDark && !recolorCfg, darkChosen); inkNow(); };
   try { Object.defineProperty(globalThis, '__bifrostRecolor', { get: () => (engine ? engine.stats : null), configurable: true }); } catch { /* there */ }
   try { Object.defineProperty(globalThis, '__bifrostInk', { get: () => (ink ? ink.stats : null), configurable: true }); } catch { /* there */ }
+  try { Object.defineProperty(globalThis, '__bifrostDark', { get: () => dark.stats, configurable: true }); } catch { /* there */ }
   // (tab.js calls this after it puts your styles for the site in: they go last)
   globalThis.__bifrostArrange = () => { if (engine) engine.arrange(); };
-  ipcRenderer.on('tab-recolor', (_e, cfg) => set(cfg));
+  ipcRenderer.on('tab-recolor', (_e, cfg) => { set(cfg); dark.set(chromiumDark && !recolorCfg, darkChosen); });
   ipcRenderer.on('tab-dark-mode', (_e, on) => setDark(on));
+  ipcRenderer.on('tab-dark-recheck', () => dark.again());
   if (isTop) {
     const st = topStart();
-    if (st && st.darkMode) chromiumDark = true;
-    if (st && st.recolor) set(st.recolor); else inkNow();
+    if (st && st.recolor) set(st.recolor);
+    setDark(st ? st.darkMode : false);
+    if (st && st.styleCheck && Array.isArray(st.styleCheck.colors)) {
+      const sw = makeStyleWatch(window, st.styleCheck, () => { try { ipcRenderer.send('tab:style-missed'); } catch { /* gone */ } });
+      try { Object.defineProperty(globalThis, '__bifrostStyleCheck', { get: () => sw.stats, configurable: true }); } catch { /* there */ }
+    }
   } else {
     frameStart().then((r) => {
-      if (r && r.darkMode) chromiumDark = true;
-      if (r && r.recolor && !(engine && engine.on())) set(r.recolor); else inkNow();
+      if (r && r.recolor && !(engine && engine.on())) set(r.recolor);
+      setDark(r ? r.darkMode : false);
     });
   }
+}
+
+// What's behind 30 points across a page (6 across, 5 down): for each, the first background under it that's mostly
+// opaque, as [r, g, b, a]; 'picture' where that's a picture (an <img>, a video, a background image that isn't a
+// gradient); null where there's none at all (the browser's own). null for a page too small to tell, or not there.
+function pageBackdrops(win) {
+  const document = win.document;
+  const W = win.innerWidth, H = win.innerHeight;
+  if (W < 200 || H < 150 || !document.body) return null;
+  const deepest = (x, y) => {
+    let el = document.elementFromPoint(x, y);
+    for (let k = 0; el && el.shadowRoot && k < 20; k++) { const inner = el.shadowRoot.elementFromPoint(x, y); if (!inner || inner === el) break; el = inner; }
+    return el;
+  };
+  const up = (e) => e.parentElement || (e.parentNode instanceof win.ShadowRoot ? e.parentNode.host : null);
+  const cv = pageBackdrops.cv || (pageBackdrops.cv = new win.OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }));
+  const rgba = (css) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = css; cv.fillRect(0, 0, 1, 1); return cv.getImageData(0, 0, 1, 1).data; };
+  const out = [];
+  for (let i = 1; i <= 6; i++) for (let j = 1; j <= 5; j++) {
+    const el = deepest(Math.round(W * i / 7), Math.round(H * j / 6));
+    if (!el) continue;
+    if (/^(img|video|canvas|iframe|embed|object|picture)$/i.test(el.localName)) { out.push('picture'); continue; }
+    let c = null;
+    for (let e = el, k = 0; e && k < 80; e = up(e), k++) {
+      const st = win.getComputedStyle(e);
+      if (st.backgroundImage && st.backgroundImage !== 'none' && !/gradient\(/.test(st.backgroundImage)) { c = 'picture'; break; }
+      const p = rgba(st.backgroundColor);
+      if (p[3] >= 150) { c = [p[0], p[1], p[2], p[3]]; break; }
+    }
+    out.push(c);
+  }
+  return out;
+}
+
+// One of Catppuccin's styles is for this page, and Catppuccin for every site is on for its site (main/web-styles.js
+// styleCheckFor: colors, Catppuccin's backgrounds): does the style take? Its backgrounds (pageBackdrops) are looked
+// at a second after it's parsed, a second after that and once it's loaded; fewer than two in five of them
+// Catppuccin's, twice running, and it says so ('tab:style-missed'): Catppuccin for every site then turns the rest of
+// the site (YouTube's style sets the variables YouTube used before, and YouTube stayed in its own black).
+function makeStyleWatch(win, check, missed) {
+  const stats = { looks: 0, share: null, said: false };
+  const near = check.colors.map((h) => { const n = parseInt(String(h).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; });
+  let misses = 0;
+  const look = () => {
+    if (stats.said) return;
+    let pts = null;
+    try { pts = pageBackdrops(win); } catch { pts = null; }
+    if (!pts) return;
+    const opaque = pts.filter((c) => Array.isArray(c));
+    stats.looks++;
+    if (opaque.length < 10) return;
+    const ours = opaque.filter((c) => near.some((p) => Math.abs(p[0] - c[0]) <= 8 && Math.abs(p[1] - c[1]) <= 8 && Math.abs(p[2] - c[2]) <= 8)).length;
+    stats.share = Math.round((ours / opaque.length) * 100) / 100;
+    if (ours / opaque.length < 0.4) { if (++misses >= 2) { stats.said = true; missed(); } } else misses = 0;
+  };
+  // (a second, and two later, after it's parsed; again once it's loaded)
+  const go = () => { setTimeout(look, 1000); setTimeout(look, 2200); };
+  if (win.document.readyState === 'loading') win.document.addEventListener('DOMContentLoaded', go, { once: true }); else go();
+  if (win.document.readyState !== 'complete') win.addEventListener('load', () => setTimeout(look, 600), { once: true });
+  return { stats };
+}
+
+// Bifrost's dark mode for websites, in a page (Chromium's dark mode, main/web-theme.js), where Chromium on its own
+// would leave it light:
+//  · A page that says it has a dark theme of its own (color-scheme: dark, in a meta tag or on the page) is told
+//    dark, and Chromium leaves it alone: its own dark theme is used. Some say so with none, or only part of one
+//    (Google Classroom's pages stay white). The top page looks at itself as soon as it's drawn, and again as it
+//    fills in (its backgrounds at 30 points across it, each the first one under the point that's mostly opaque; a
+//    picture's don't count, none at all is the browser's own, dark when it's told dark): a quarter light or more,
+//    twice running, and it says so (light: 'tab:dark-light'), and the main process tells it light instead, which
+//    Chromium darkens; its site is remembered. Again after it moves to another of its own pages (again()).
+//  · A page that says it's "only light" (Apple's) is one Chromium's dark mode never darkens, as in Chrome: Apple's
+//    has its headings over light photos, which stay light, and they were white on them. Only where you chose
+//    Bifrost's dark mode for its site does its meta tag say plain "light" (and :root's color-scheme the same),
+//    as it was again when that's off.
+// leftAlone(): whether Chromium leaves this page alone though its dark mode is on (told dark, says it's dark).
+// set(on, chosen): dark mode on or off here; chosen: Bifrost's dark mode chosen for its site.
+function makeDarkWatch(win, own, { light, changed, top }) {
+  const document = win.document;
+  const AT = [0, 300, 700, 1200, 2000, 3200, 5000, 7500, 11000];   // after DOMContentLoaded
+  const AGAIN = [300, 800, 1600, 3000, 5000, 8000];                // after it moves to another of its pages
+  const stats = { looks: 0, light: 0, said: 0, onlyLight: 0 };
+  let on = false, chosen = false, timers = [], streak = 0, lastAt = 0, sent = false, mo = null, narrowed = false, sheet = null, wasLeft = null;
+  const META = { attributes: true, attributeFilter: ['content'] };
+  const told = () => { try { return win.matchMedia('(prefers-color-scheme: dark)').matches; } catch { return false; } };
+  const metas = () => [...document.querySelectorAll('meta[name="color-scheme" i]')];
+  const rootScheme = () => { try { return document.documentElement ? win.getComputedStyle(document.documentElement).colorScheme || '' : ''; } catch { return ''; } };
+  const says = () => /(^|\s)dark(\s|$)/i.test(metas().map((m) => m.content || '').join(' ') + ' ' + rootScheme());
+  const leftAlone = () => on && told() && says();
+  const tellChanged = () => { const now = leftAlone(); if (now !== wasLeft) { wasLeft = now; try { changed(); } catch { /* fine */ } } };
+
+  // ---- "only light"
+  const unOnly = (m) => {
+    if (!chosen || !/^color-scheme$/i.test(m.getAttribute('name') || '')) return;
+    const c = m.getAttribute('content') || '';
+    if (!/\bonly\b/i.test(c)) return;
+    if (!m.hasAttribute('data-bifrost-cs')) m.setAttribute('data-bifrost-cs', c);
+    m.setAttribute('content', c.replace(/\bonly\b/gi, ' ').replace(/\s+/g, ' ').trim() || 'light');
+    stats.onlyLight++;
+  };
+  const reOnly = () => {
+    for (const m of document.querySelectorAll('meta[data-bifrost-cs]')) { m.setAttribute('content', m.getAttribute('data-bifrost-cs')); m.removeAttribute('data-bifrost-cs'); }
+    if (sheet) { try { document.adoptedStyleSheets = document.adoptedStyleSheets.filter((x) => x !== sheet); } catch { /* gone */ } }
+  };
+  const rootOnly = () => {
+    if (!chosen) return;
+    const cs = rootScheme();
+    if (!/\bonly\b/i.test(cs) || !/light/i.test(cs)) return;
+    if (!sheet) { sheet = new win.CSSStyleSheet(); own.add(sheet); }
+    try { sheet.replaceSync(`:root{color-scheme:${cs.replace(/\bonly\b/gi, ' ').replace(/\s+/g, ' ').trim() || 'light'} !important}`); } catch { return; }
+    try { if (!document.adoptedStyleSheets.includes(sheet)) document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet]; } catch { /* no document yet */ }
+    stats.onlyLight++;
+  };
+  // (the parser adds the page's meta tags after this has started, and a script may write one later)
+  const watchMetas = () => {
+    if (mo) return;
+    mo = new win.MutationObserver((records) => {
+      if (!on) return;
+      let any = false;
+      for (const r of records) {
+        if (r.type === 'attributes') { if (r.target.localName === 'meta') { unOnly(r.target); any = true; } continue; }
+        for (const n of r.addedNodes) if (n.localName === 'meta' && /^color-scheme$/i.test(n.getAttribute('name') || '')) { unOnly(n); any = true; if (narrowed) mo.observe(n, META); }
+      }
+      if (any) tellChanged();
+    });
+    // (the document itself while it loads: its <html> may not be there yet; then only its head and its metas, as
+    // watching every change to a page that changes all the time costs it time)
+    mo.observe(document, { childList: true, subtree: true, ...META });
+    const narrow = () => setTimeout(() => {
+      mo.disconnect();
+      narrowed = true;
+      if (document.head) mo.observe(document.head, { childList: true });
+      for (const m of metas()) mo.observe(m, META);
+    }, 3000);
+    if (document.readyState === 'complete') narrow(); else win.addEventListener('load', narrow, { once: true });
+  };
+
+  // ---- a page that says it's dark: is it?
+  function sample() {
+    const pts = pageBackdrops(win);
+    if (!pts) return null;
+    let lights = 0, n = 0;
+    for (const c of pts) {
+      if (c === 'picture') continue;
+      n++;
+      if (c && 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 170) lights++;
+    }
+    return { light: lights, n };
+  }
+  function look() {
+    tellChanged();
+    if (!top || sent || !leftAlone()) { streak = 0; return; }
+    stats.looks++;
+    let r = null;
+    try { r = sample(); } catch { r = null; }
+    // (not laid out yet, or too small to tell)
+    if (!r || r.n < 10) return;
+    const now = Date.now();
+    if (r.light >= Math.max(3, r.n * 0.25)) {
+      stats.light++;
+      // (twice running, apart: a page whose dark theme is still on its way isn't one without)
+      if (streak && now - lastAt >= 250) { sent = true; stats.said++; light(); return; }
+      if (!streak) { streak = 1; lastAt = now; }
+    } else streak = 0;
+  }
+  // (looks to come; a page that moves to another of its addresses every moment as it loads, as Classroom does, gets
+  // more of them, at most once a second, and keeps what it has already seen: starting over each time, it was told
+  // light only once it stopped moving)
+  let armedAt = 0;
+  const arm = (times) => {
+    for (const t of timers) clearTimeout(t);
+    armedAt = Date.now();
+    timers = times.map((ms) => setTimeout(look, ms));
+  };
+  const start = () => {
+    if (!on) return;
+    for (const m of metas()) unOnly(m);
+    rootOnly();
+    tellChanged();
+    streak = 0;
+    arm(AT);
+  };
+  try {
+    const mq = win.matchMedia('(prefers-color-scheme: dark)');
+    mq.addEventListener('change', () => { tellChanged(); if (on && told()) { sent = false; streak = 0; arm(AGAIN); } });
+  } catch { /* no media */ }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true });
+  win.addEventListener('load', () => { if (on) { rootOnly(); look(); } }, { once: true });
+  return {
+    stats,
+    leftAlone,
+    set(v, ch) {
+      v = !!v;
+      ch = v && !!ch;
+      if (v === on && ch === chosen) return;
+      const wasOn = on;
+      on = v;
+      if (ch !== chosen) { chosen = ch; if (!chosen) reOnly(); }
+      if (on) {
+        watchMetas();
+        for (const m of metas()) unOnly(m);
+        if (!wasOn && document.readyState !== 'loading') start(); else rootOnly();
+      } else { for (const t of timers) clearTimeout(t); reOnly(); }
+      tellChanged();
+    },
+    again() { if (!on) return; sent = false; if (Date.now() - armedAt >= 1000) arm(AGAIN); },
+  };
 }
 
 // What a dark page doesn't show by itself: a page drawn on a canvas (Google Docs draws its pages so: black

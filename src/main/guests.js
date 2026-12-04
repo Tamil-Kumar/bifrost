@@ -121,7 +121,8 @@ function init() {
   });
   // What a page starts with, in one answer (preload/tab.js and adblock.js: the page waits for it before any of
   // its scripts run, so it's asked once): the user agent it should report, whether its tab is showing, your
-  // styles for it, whether it may show notifications, the ad blocker's rules for it.
+  // styles for it, whether it may show notifications, the ad blocker's rules for it, and whether it's to look
+  // at whether Catppuccin's style for it takes (styleCheck).
   ipcMain.on('tab:start', (event, url) => {
     const href = String(url || '');
     const out = { ua: null, shown: true, css: '', perm: null, adblock: null, recolor: null, look: pageLookWanted() };
@@ -131,6 +132,7 @@ function init() {
     try { out.css = cssFor(event, href); } catch { out.css = ''; }
     try { out.recolor = recolorFor(event, href); } catch { out.recolor = null; }
     try { out.darkMode = require('./web-theme').darkModeOn(event.sender); } catch { out.darkMode = false; }
+    try { out.styleCheck = ctx.webStyles ? ctx.webStyles.styleCheckFor(href) : null; } catch { out.styleCheck = null; }
     try { if (ctx.adblock && /^https?:/i.test(href)) out.adblock = ctx.adblock.startFor(event, href); } catch (e) { console.warn('[adblock] cosmetics', e.message); }
     if (process.env.BIFROST_TEST === '1') global.__tabStarts = (global.__tabStarts || 0) + 1;
     event.returnValue = out;
@@ -164,6 +166,8 @@ function init() {
   // …and a picture it shows that may be an icon: given back in text's colors if it is one (web-styles.js).
   ipcMain.handle('recolor:icon', (event, url) => (ctx.webStyles ? ctx.webStyles.iconFetch(event, String(url || '')) : null));
   ipcMain.handle('recolor:look', (event, arg) => (ctx.webStyles ? ctx.webStyles.lookAt(event, arg) : null));
+  // …and a page Catppuccin's style for it doesn't take on (preload/recolor.js makeStyleWatch).
+  ipcMain.on('tab:style-missed', (event) => { try { if (ctx.webStyles) ctx.webStyles.styleMissed(event); } catch (e) { console.warn('[styles] missed', e.message); } });
 
   let looking = pageLookWanted();
   ctx.settings.on('changed', ({ path }) => {
