@@ -39,4 +39,4 @@ jobs:
           RUNS: 'dark,every,latte,ctp'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-sites.mjs /home/runner/ctp/import.json 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          timeout 900 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-wiki.mjs /home/runner/ctp/import.json 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
