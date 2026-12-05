@@ -1790,26 +1790,32 @@ function makeInk(core, win, own, look, mainWorld) {
     try { sheet.replaceSync(css()); } catch { /* fine */ }
     // (other colors: what was marked is looked at again)
     if (was) unmark();
+    // Canvases from the start, as the page is parsed: Sheets draws its grid while its page is still coming in,
+    // long before DOMContentLoaded, and it was shown white till then (the look at the rest of the page, for
+    // icons, pictures and what's added later, waits for it: done while the page is parsed, it would slow it).
+    let ready = document.readyState !== 'loading';
+    if (!mo) {
+      mo = new win.MutationObserver((records) => {
+        for (const r of records) {
+          if (r.type === 'attributes') { if (r.target.localName === 'canvas') canvasNew(r.target, true); continue; }
+          for (const node of r.addedNodes) {
+            if (node.nodeType !== 1) continue;
+            if (ready) soon(node);
+            if (node.localName === 'canvas') canvasNew(node);
+            else if (node.firstElementChild) { const cvs = node.getElementsByTagName('canvas'); for (let i = 0; i < cvs.length && i < 20; i++) canvasNew(cvs[i]); }
+          }
+        }
+      });
+      try { mo.observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bifrost-drawn'] }); } catch { /* fine */ }
+    }
+    if (document.readyState === 'loading') arrange();
     const go = () => {
       if (!mode) return;
+      ready = true;
       arrange();
       // (in Catppuccin's colors, icons drawn as masks are looked at once the page's stylesheets are turned: a
       // mask's rule says its color is an icon's, and most need nothing more)
       scan(document, !!mode.chromium);
-      if (!mo) {
-        mo = new win.MutationObserver((records) => {
-          for (const r of records) {
-            if (r.type === 'attributes') { if (r.target.localName === 'canvas') canvasNew(r.target, true); continue; }
-            for (const node of r.addedNodes) {
-              if (node.nodeType !== 1) continue;
-              soon(node);
-              if (node.localName === 'canvas') canvasNew(node);
-              else if (node.firstElementChild) { const cvs = node.getElementsByTagName('canvas'); for (let i = 0; i < cvs.length && i < 20; i++) canvasNew(cvs[i]); }
-            }
-          }
-        });
-        try { mo.observe(document.documentElement || document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bifrost-drawn'] }); } catch { /* fine */ }
-      }
       // (a page laid out late, its icons' styles in late — Docs' toolbar — looked at again a few times; and in
       // Catppuccin's colors, the masks looked at again as they are without Bifrost's mark: the page's
       // stylesheets may have been turned since)
@@ -2649,9 +2655,11 @@ function makeEngine(core, win, env) {
   // ---------------------------------------------------------------- text over a picture beside it
   // Text drawn over a picture that isn't its own background (Apple's headlines: the photo an <img> in another
   // part of the tile, laid under the text): the page's own color too, as pictureText gives it. Turned as text on
-  // the page's background, Apple's went light on its light photos. Text whose middle has a big picture (an
-  // <img>, a <video>) under it, before anything with a background of its own. Only what's in view can be told
-  // (what's under a point is what's drawn there): the rest once it's scrolled to.
+  // the page's background, Apple's went light on its light photos. Text whose first line has a big picture (an
+  // <img>, a <video>) under its middle, before anything with a background of its own, the text itself on top
+  // there. (Its line, not its element's box: a paragraph's box goes on under a picture floated beside it, and
+  // Wikipedia's first paragraphs, beside its photo, were given their own dark gray on Mocha's base.) Only what's
+  // in view can be told (what's under a point is what's drawn there): the rest once it's scrolled to.
   function overPictures() {
     S.overTimer = 0;
     S.overPending = false;
@@ -2675,8 +2683,9 @@ function makeEngine(core, win, env) {
       const el = t.parentElement;
       if (!el || S.overDone.has(el) || !t.nodeValue.trim()) continue;
       n++;
-      const r = el.getBoundingClientRect();
-      if (!r.width || !r.height) continue;
+      let r = null;
+      try { const range = document.createRange(); range.selectNodeContents(t); r = range.getClientRects()[0] || null; } catch { r = null; }
+      if (!r || !r.width || !r.height) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
       const hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
       if (!hit) { S.overDone.add(el); continue; }
@@ -2688,7 +2697,10 @@ function makeEngine(core, win, env) {
       if (own && own[3] >= 0.5) continue;
       tests++;
       let over = false;
-      for (const e of document.elementsFromPoint(cx, cy)) {
+      const stack = document.elementsFromPoint(cx, cy);
+      // (the text on top there: not one under the picture, nor one beside it whose point is the picture's)
+      if (!stack.length || !(stack[0] === el || el.contains(stack[0]) || stack[0].contains(el))) continue;
+      for (const e of stack) {
         if (e === hit[0]) { over = true; break; }
         if (e === el || el.contains(e)) continue;
         const st = getComputedStyle(e);
