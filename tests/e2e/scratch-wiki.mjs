@@ -19,7 +19,7 @@ await t.main(({ BrowserWindow }) => {
 });
 const PROBE = `JSON.stringify([document.readyState, (document.documentElement.className.match(/skin-theme-clientpref-\\w+|client-(no)?js|vector-feature-night-mode-\\w+/g) || []).join(' '), getComputedStyle(document.documentElement).colorScheme, [...document.querySelectorAll('meta[name=color-scheme i]')].map((m) => m.content).join('|'), document.body ? getComputedStyle(document.body).backgroundColor : '-', getComputedStyle(document.documentElement).backgroundColor, matchMedia('(prefers-color-scheme: dark)').matches, document.adoptedStyleSheets.length, document.querySelectorAll('style').length])`;
 // (each frame of the page, from the first, written down by a page script of its own)
-await t.main(({ session }, file) => { for (const ses of [session.defaultSession]) { try { ses.registerPreloadScript({ type: 'frame', id: 'bf-diag', filePath: file }); } catch (e) { console.log('preload', e.message); } } }, new URL('./scratch-wiki-preload.js', import.meta.url).pathname);
+await t.main(({ session }, file) => { const main = global.__require('./context').mainSession; for (const ses of [main, session.defaultSession].filter(Boolean)) { try { ses.registerPreloadScript({ type: 'frame', id: 'bf-diag', filePath: file }); } catch (e) { console.log('preload', e.message); } } }, new URL('./scratch-wiki-preload.js', import.meta.url).pathname);
 const visit = async (run, n) => {
   const before = new Set((await webviews()).map(([id]) => id));
   const t0 = Date.now();
