@@ -152,7 +152,9 @@ doesn't take on in Catppuccin's colors a moment after it's shown, and from the s
 pages left to the style; a page that changes as it's used (rows opened with white letters over a picture and an
 icon in SVG) not one frame in its own colors, and a new canvas drawn a frame later (Sheets' grid for another
 sheet) turned in the frame it's drawn in; what's copied from a page in Catppuccin's colors in the page's own colors,
-the page not one frame out of Catppuccin's;
+the page not one frame out of Catppuccin's; text drawn on a sheet's canvas in a light color over a light cell
+coming out light once it's turned around, in Catppuccin's colors and in dark mode (it came out dark on dark), black
+on white light and white on a dark fill dark, as before, and all as the page draws it with both off;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -441,7 +443,12 @@ looks at it on the screen and says only whether it's paper); dark mode for websi
 dark gray), turns icons drawn as masks over a dark color light (Docs' and Sheets' toolbars, once they're shown),
 darkens an SVG drawn in the page's white (Chromium's dark mode leaves those), and darkens frames from other sites
 too, which
-the tab's own session didn't reach (Google's account card). Your styles that say where they come from are
+the tab's own session didn't reach (Google's account card). Text a page draws on a canvas in a light color over a
+light part of it (Sheets' cells in a light lavender, on white or a pale fill) came out dark on dark once turned
+around; while canvases are turned, it's drawn in the color that comes out as its own once turned around
+(CANVAS_TEXT, in the page's own world, on Google's apps for documents from the start and elsewhere once a canvas
+is turned: the filter run backwards), and light text over a dark fill (the last rectangle filled under it) is left
+as it is. Your styles that say where they come from are
 updated once a day (Settings → Your styles → Keep your styles up to date).
 
 ## Releases

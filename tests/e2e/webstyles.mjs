@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test', 'sheet.google.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -152,6 +152,27 @@ window.newSheet = () => new Promise((done) => {
     requestAnimationFrame(() => done(cv.hasAttribute('data-bifrost-ink')));
   });
 });
+</script></body></html>`;
+// A sheet's cells drawn on a canvas as Sheets draws them: text in a light lavender on white and in Catppuccin's
+// text color on a pale pink fill (as text pasted from a page in Catppuccin's colors), black on white, white on a
+// dark blue fill. Big bold letters, to read their pixels.
+const SHEETTEXT = `<!doctype html><html><head><meta charset=utf-8><title>A sheet's cells</title><style>body{margin:0;background:#ffffff} canvas{display:block}</style></head>
+<body><canvas id=cv width=640 height=400 style="width:640px;height:400px"></canvas>
+<script>
+const g = document.getElementById('cv').getContext('2d');
+window.draw = () => {
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, 640, 400);
+  g.fillStyle = '#f4cccc'; g.fillRect(320, 0, 320, 120);
+  g.fillStyle = '#1c4587'; g.fillRect(320, 140, 320, 80);
+  g.font = 'bold 44px sans-serif'; g.textBaseline = 'middle';
+  g.fillStyle = '#b4befe'; g.fillText('MMMMM', 20, 60);
+  g.fillStyle = '#cdd6f4'; g.fillText('MMMMM', 340, 60);
+  g.fillStyle = '#000000'; g.fillText('MMMMM', 20, 180);
+  g.fillStyle = '#ffffff'; g.fillText('MMMMM', 340, 180);
+  return true;
+};
+draw();
 </script></body></html>`;
 // Google's account menu, as it is now: a frame from another of Google's sites in every Google page, shown when you
 // open it (it has no size until then), a card in light colors. Catppuccin's Google style is for its site, written for
@@ -356,6 +377,7 @@ const server = http.createServer((req, res) => {
   if (host === 'gstatic.test' && req.url.startsWith('/icon.svg')) return send('image/svg+xml', ICON_SVG, { 'access-control-allow-origin': '*' });
   if (PICS[req.url.split('?')[0]]) return send('image/png', PICS[req.url.split('?')[0]], { 'access-control-allow-origin': '*' });
   if (host === 'rows.test') return send('text/html', ROWS);
+  if (host === 'sheet.google.test') return send('text/html', SHEETTEXT);
   if (host === 'gsite.test') return send('text/html', GSITE);
   if (host === 'classroom.google.test' && req.url.startsWith('/acct')) return send('text/html', OGS_PAGE);
   if (host === 'ogs.google.test') return send('text/html', OGS_MENU);
@@ -1273,6 +1295,57 @@ try {
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);
     await t.main(({ webContents }, id) => webContents.fromId(id).close(), r.id);
+  });
+
+  await R.step('text drawn on a sheet’s canvas in a light color over a light cell (Sheets’ cells in a light lavender: dark on dark once the sheet was turned around) comes out light, in Catppuccin’s colors and in dark mode; black on white comes out light and white on a dark fill dark, as before; and with both off, all is drawn as the page says', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    const s = await openTo('http://sheet.google.test/', 'http://sheet.google.test/');
+    await front(s.id);
+    await until(async () => (await inTab(s.id, "document.getElementById('cv').getAttribute('data-bifrost-ink')")) === 'paper', 6000, 'the canvas turned around');
+    // What the page drew in each cell (its own pixels): the letters' color, the farthest from the cell's.
+    const drawn = () => inTab(s.id, `JSON.stringify([[20, 20], [340, 20], [20, 140], [340, 140]].map(([x, y]) => {
+      const d = document.getElementById('cv').getContext('2d').getImageData(x, y, 280, 80).data;
+      const bg = [d[0], d[1], d[2]]; let best = bg, far = -1;
+      for (let i = 0; i < d.length; i += 4) { const f = Math.abs(d[i] - bg[0]) + Math.abs(d[i + 1] - bg[1]) + Math.abs(d[i + 2] - bg[2]); if (f > far) { far = f; best = [d[i], d[i + 1], d[i + 2]]; } }
+      return best;
+    }))`);
+    // What shows: each cell's lightest and darkest, and its middle.
+    const shows = (wid) => t.main(async ({ webContents }, id) => {
+      const out = [];
+      for (const [x, y] of [[20, 20], [340, 20], [20, 140], [340, 140]]) {
+        const img = await webContents.fromId(id).capturePage({ x, y, width: 280, height: 80 });
+        const sz = img.getSize(); const b = img.toBitmap(); const L = [];
+        for (let i = 0; i < sz.width * sz.height * 4; i += 4) L.push((0.2126 * b[i + 2] + 0.7152 * b[i + 1] + 0.0722 * b[i]) / 255);
+        L.sort((a, c) => a - c);
+        out.push({ min: +L[0].toFixed(2), mid: +L[L.length >> 1].toFixed(2), max: +L[L.length - 1].toFixed(2) });
+      }
+      return out;
+    }, wid);
+    const lum = (c) => (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+    const check = async (what) => {
+      await inTab(s.id, 'draw()');
+      await sleep(400);
+      const d = JSON.parse(await drawn()), v = await shows(s.id);
+      const info = what + ': drawn ' + JSON.stringify(d) + ' shown ' + JSON.stringify(v);
+      assert(lum(d[0]) < 0.3 && lum(d[1]) < 0.3, 'light letters on light cells drawn dark, ' + info);
+      assert(lum(d[2]) < 0.05 && lum(d[3]) > 0.95, 'black and white letters as the page says, ' + info);
+      assert(v[0].mid < 0.3 && v[0].max > 0.6 && v[1].mid < 0.45 && v[1].max > 0.6, 'light letters showing light on dark cells, ' + info);
+      assert(v[2].mid < 0.3 && v[2].max > 0.6, 'black letters showing light, ' + info);
+      assert(v[3].mid > 0.5 && v[3].min < 0.35, 'white letters on the dark fill showing dark on light, ' + info);
+    };
+    await check('Catppuccin’s colors');
+    await t.shot('webstyles-sheet-text');
+    await set('webStyles.recolor', false);
+    await until(async () => (await inTab(s.id, "document.getElementById('cv').getAttribute('data-bifrost-ink')")) === 'paper', 6000, 'the canvas turned around in dark mode');
+    await check('dark mode');
+    await set('webStyles.dark', false);
+    await until(async () => !(await inTab(s.id, "document.getElementById('cv').hasAttribute('data-bifrost-ink')")), 6000, 'the canvas as drawn');
+    await inTab(s.id, 'draw()');
+    await sleep(300);
+    const plain = JSON.parse(await drawn());
+    assert(JSON.stringify(plain[0]) === '[180,190,254]' && JSON.stringify(plain[1]) === '[205,214,244]', 'with both off, as the page says: ' + JSON.stringify(plain));
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), s.id);
   });
 
   await R.step('Google’s account menu (a frame from another of Google’s sites, shown when it’s opened) that Catppuccin’s Google style is for and doesn’t take on (written for the menu Google had before: it stayed white): in Catppuccin’s colors a moment after it’s shown, from the start after that; that site’s own pages left to the style', async () => {
