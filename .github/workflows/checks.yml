@@ -1,0 +1,34 @@
+# Scratch (this branch only, not for main): a public Google Sheet in Bifrost on Linux, as drawn, in dark mode and in
+# Catppuccin for every site: what it draws its text in, and screenshots in the log.
+name: Checks
+
+on:
+  push:
+    branches: ['checks/**']
+  workflow_dispatch:
+
+jobs:
+  claude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Electron (castlabs) and Playwright
+        run: |
+          mkdir -p ~/cache && cd ~/cache
+          curl -sSfL -o e.zip 'https://github.com/castlabs/electron-releases/releases/download/v44.9.3%2Bwvcus/electron-v44.9.3+wvcus-linux-x64.zip'
+          mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
+          cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
+          sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
+      - name: In Bifrost
+        working-directory: tests/e2e
+        env:
+          ELECTRON: /home/runner/cache/electron-linux/electron
+          OUT: /home/runner/bf-test/shots
+          PROFILES: /home/runner/bf-test/profiles
+        run: |
+          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
+          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-sheets.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

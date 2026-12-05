@@ -984,7 +984,7 @@ function startEngine() {
     if (key === inkKey) return;
     inkKey = key;
     if (!ink && !m) return;
-    if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null);
+    if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null, (func, args) => contextBridge.executeInMainWorld({ func, args }));
     ink.set(m);
   };
   const set = (cfg) => {
@@ -1266,6 +1266,82 @@ function makeDarkWatch(win, own, { light, changed, top }) {
   };
 }
 
+// In the page's own world (makeInk's mainWorld), while Bifrost turns its canvases around: m, the colors the
+// canvas's filter takes white and black to ([base, text], 0-255), or null (off: drawn as the page says). Text in
+// a light color (Sheets' cells in a light lavender) over a light backdrop (the last opaque rectangle filled under
+// it on that canvas, or none: the canvas's white) is drawn in the color the filter takes to its own (the filter
+// run backwards), so it comes out as it is, light, on the dark; light text over a dark fill is left as it is (it
+// comes out dark on the light). Self-contained: it's sent to the page as its source.
+function CANVAS_TEXT(m) {
+  const P = window.CanvasRenderingContext2D && window.CanvasRenderingContext2D.prototype;
+  if (!P) return;
+  const KEY = '__bifrostText';
+  let st = P.fillText[KEY];
+  if (!st) {
+    if (!m) return;
+    st = { m: null };
+    const fills = new WeakMap();   // context -> rectangles lately filled on it: [left, top, right, bottom, lightness]
+    const Y = [0.2126, 0.7152, 0.0722];
+    const lum = (c) => (Y[0] * c[0] + Y[1] * c[1] + Y[2] * c[2]) / 255;
+    const parse = (v) => {
+      if (typeof v !== 'string') return null;
+      let x = /^#([0-9a-f]{6})$/i.exec(v);
+      if (x) { const n = parseInt(x[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255]; }
+      x = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)$/i.exec(v);
+      return x ? [+x[1], +x[2], +x[3], x[4] === undefined ? 255 : Math.round(+x[4] * 255)] : null;
+    };
+    const at = (ctx, x, y) => { const t = ctx.getTransform(); return [t.a * x + t.c * y + t.e, t.b * x + t.d * y + t.f]; };
+    const box = (ctx, x, y, w, h) => { const [x0, y0] = at(ctx, x, y), [x1, y1] = at(ctx, x + w, y + h); return [Math.min(x0, x1), Math.min(y0, y1), Math.max(x0, x1), Math.max(y0, y1)]; };
+    // the color the filter takes to c: out = in + (b - t - 1)·lum(in) + t, run backwards
+    const back = (c) => {
+      const [b, t] = st.m;
+      const o = [c[0] / 255, c[1] / 255, c[2] / 255], B = b.map((v) => v / 255), T = t.map((v) => v / 255);
+      const Lb = Y[0] * B[0] + Y[1] * B[1] + Y[2] * B[2], Lt = Y[0] * T[0] + Y[1] * T[1] + Y[2] * T[2];
+      const Lo = Y[0] * o[0] + Y[1] * o[1] + Y[2] * o[2];
+      const L = (Lo - Lt) / (Lb - Lt);
+      const v = o.map((oc, i) => Math.max(0, Math.min(255, Math.round((oc - T[i] + (1 + T[i] - B[i]) * L) * 255))));
+      return 'rgb(' + v.join(',') + ')';
+    };
+    const fillRect = P.fillRect, clearRect = P.clearRect, fillText = P.fillText;
+    P.fillRect = function (x, y, w, h) {
+      if (st.m) {
+        const c = parse(this.fillStyle);
+        if (c && c[3] >= 250) {
+          let list = fills.get(this);
+          if (!list) fills.set(this, (list = []));
+          list.push([...box(this, x, y, w, h), lum(c)]);
+          if (list.length > 1000) list.splice(0, 300);
+        }
+      }
+      return fillRect.call(this, x, y, w, h);
+    };
+    P.clearRect = function (x, y, w, h) {
+      if (st.m) {
+        const list = fills.get(this);
+        if (list && list.length) { const r = box(this, x, y, w, h); fills.set(this, list.filter((f) => !(f[0] >= r[0] && f[1] >= r[1] && f[2] <= r[2] && f[3] <= r[3]))); }
+      }
+      return clearRect.call(this, x, y, w, h);
+    };
+    P.fillText = function (text, x, y, maxWidth) {
+      const draw = () => (maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth));
+      if (!st.m) return draw();
+      const c = parse(this.fillStyle);
+      if (!c || c[3] < 128 || lum(c) < 0.6) return draw();
+      const [px, py] = at(this, x, y);
+      let under = 1;
+      const list = fills.get(this);
+      if (list) for (let i = list.length - 1; i >= 0; i--) { const f = list[i]; if (px >= f[0] - 1 && px <= f[2] + 1 && py >= f[1] - 1 && py <= f[3] + 1) { under = f[4]; break; } }
+      if (under < 0.6) return draw();
+      const was = this.fillStyle;
+      this.fillStyle = back(c);
+      try { return draw(); } finally { this.fillStyle = was; }
+    };
+    Object.defineProperty(P.fillText, KEY, { value: st });
+  }
+  st.m = m;
+}
+
+
 // What a dark page doesn't show by itself: a page drawn on a canvas (Google Docs draws its pages so: black
 // letters, on white or on nothing, which no stylesheet reaches and Chromium's dark mode leaves as they are) and
 // icons drawn as a mask over a dark background-color (Google's: Chromium's dark mode keeps a dark background dark,
@@ -1282,7 +1358,11 @@ function makeDarkWatch(win, own, { light, changed, top }) {
 // piece of the page drawn in its white, Classroom's rounded corner — is darkened (data-bifrost-ink="svg"):
 // Chromium's dark mode turns a dark icon in an SVG light (it looks at it as at a picture) but leaves a light one
 // as it is.
-function makeInk(core, win, own, look) {
+//   Text a page draws on a canvas in a light color over a light one (Sheets' cells in a light lavender on its
+// white or pale fills) came out dark on dark once the canvas was turned around. While canvases are turned here (on
+// Google's apps for documents from the start, elsewhere once one is), such text is drawn in the color that comes
+// out as its own once turned around (CANVAS_TEXT, in the page's own world: mainWorld): light on the dark.
+function makeInk(core, win, own, look, mainWorld) {
   const document = win.document;
   const getComputedStyle = (el) => win.getComputedStyle(el);
   const ATTR = 'data-bifrost-ink';
@@ -1313,6 +1393,18 @@ function makeInk(core, win, own, look) {
       `[${ATTR}="mask"]{background-color:${p.subtext1}!important}`;
   }
   const dark = () => !!mode && (mode.chromium || core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
+  // Light text on a light part of a canvas, drawn so it comes out light once turned around (CANVAS_TEXT): with the
+  // colors the canvas's filter (css()) takes white and black to, while it's on.
+  let textKey = '', textAny = false;
+  function canvasText() {
+    if (!mainWorld) return;
+    const m = mode && dark() && (google || textAny) ? (mode.chromium ? [[18, 18, 18], [227, 227, 227]] : [rgb(mode.palette.base), rgb(mode.palette.text)]) : null;
+    const key = m ? JSON.stringify(m) : '';
+    if (key === textKey) return;
+    textKey = key;
+    try { mainWorld(CANVAS_TEXT, [m]); } catch { /* fine */ }
+  }
+  const turnedOne = () => { if (!textAny) { textAny = true; canvasText(); } };
   // A canvas, looked at small: 'paper' (mostly opaque white or pale fills, little strong color), 'ink' (mostly
   // nothing, what's drawn dark gray), '' (anything else: a photo, a chart in colors, a game), or null: nothing
   // drawn yet (or only part of it), or it can't be read (a picture from another site drawn on it).
@@ -1355,7 +1447,7 @@ function makeInk(core, win, own, look) {
     const times = (looked.get(cv) || 0) + 1;
     looked.set(cv, times);
     // (white paper needs turning on a dark page only; black ink on nothing, too)
-    if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; return; }
+    if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; turnedOne(); return; }
     // (nothing on it yet: looked at again, a few times, as a page draws its canvases a little later; Sheets' grid
     // once the spreadsheet is in, which can be a while)
     if (k === null && times < 7) setTimeout(() => canvasOne(cv), [400, 1500, 4000, 10000, 20000, 40000][times - 1]);
@@ -1373,7 +1465,7 @@ function makeInk(core, win, own, look) {
       if (!mode || !cv.isConnected || cv.hasAttribute(ATTR)) return;
       const r = cv.getBoundingClientRect();
       const k = r.width >= 200 && r.height >= 100 ? kind(cv) : null;
-      if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; stats.fresh++; return; }
+      if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; stats.fresh++; turnedOne(); return; }
       if (k === null && ++n < 30) win.requestAnimationFrame(check);
     };
     check();
@@ -1575,6 +1667,7 @@ function makeInk(core, win, own, look) {
   function set(m) {
     const was = mode;
     mode = m;
+    canvasText();
     if (!m) {
       if (mo) { mo.disconnect(); mo = null; }
       if (io) { io.disconnect(); io = null; }
