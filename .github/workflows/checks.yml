@@ -35,6 +35,7 @@ jobs:
           ELECTRON: /home/runner/cache/electron-linux/electron
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
+          SITES: 'https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit https://www.apple.com/ https://www.google.com/search?q=catppuccin+theme https://en.wikipedia.org/wiki/Rainbow https://github.com/catppuccin/catppuccin https://developer.mozilla.org/en-US/docs/Web/CSS/color https://www.bbc.com/news https://news.ycombinator.com/ https://www.youtube.com/'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 1500 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-diag.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-sites.mjs /home/runner/ctp/import.json 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

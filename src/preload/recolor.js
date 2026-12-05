@@ -141,12 +141,36 @@ function makeCore() {
   }
   const hueDeg = (x) => (x.u === 'rad' ? x.n * 180 / Math.PI : x.u === 'grad' ? x.n * 0.9 : x.n * (x.u === 'turn' ? 360 : 1));
   // The parts inside a color function, and its alpha: [parts], alpha text (or null), how they were written.
+  // (at the top level only: a variable's fallback has commas and spaces of its own. Google's
+  // rgba(var(--gm3-sys-color-on-surface-rgb,31,31,31),.38), split at each comma, wasn't seen as a variable holding
+  // the numbers: it was left pointing at a twin that's never set, and its dark gray was left on Mocha's base)
+  function topSplit(s, comma) {
+    const out = [];
+    let depth = 0, start = 0;
+    for (let j = 0; j <= s.length; j++) {
+      const c = j < s.length ? s[j] : null;
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (c === null || (depth === 0 && (comma ? c === ',' : /\s/.test(c)))) { const p = s.slice(start, j).trim(); if (comma || p) out.push(p); start = j + 1; }
+    }
+    return out;
+  }
+  function topIndex(s, ch, last = false) {
+    let depth = 0, at = -1;
+    for (let j = 0; j < s.length; j++) {
+      const c = s[j];
+      if (c === '(') depth++;
+      else if (c === ')') depth--;
+      else if (depth === 0 && c === ch) { at = j; if (!last) return j; }
+    }
+    return at;
+  }
   function split(inner) {
     let body = inner.trim(), alpha = null, commas = false;
-    const slash = body.lastIndexOf('/');
+    const slash = topIndex(body, '/', true);
     if (slash >= 0) { alpha = body.slice(slash + 1).trim(); body = body.slice(0, slash).trim(); }
     let parts;
-    if (body.includes(',')) { commas = true; parts = body.split(',').map((x) => x.trim()); if (alpha == null && parts.length === 4) alpha = parts.pop(); } else parts = body.split(/\s+/).filter(Boolean);
+    if (topIndex(body, ',') >= 0) { commas = true; parts = topSplit(body, true); if (alpha == null && parts.length === 4) alpha = parts.pop(); } else parts = topSplit(body, false);
     return { parts, alpha, commas };
   }
   function alphaOf(t) {
@@ -1068,6 +1092,21 @@ function pageBackdrops(win, { gradients = false } = {}) {
   const cv = pageBackdrops.cv || (pageBackdrops.cv = new win.OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }));
   const rgba = (css) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = css; cv.fillRect(0, 0, 1, 1); return cv.getImageData(0, 0, 1, 1).data; };
   const out = [];
+  // (what's past the end of a short page is <html>'s: the body's background, when <html> has none of its own, is
+  // drawn all over the window, as CSS has it. Google's "unusual traffic" page's points were nothing, below its few
+  // lines, and too few to tell)
+  let canvas;
+  const canvasBg = () => {
+    if (canvas !== undefined) return canvas;
+    canvas = null;
+    try {
+      const st = win.getComputedStyle(document.body);
+      const p = rgba(st.backgroundColor);
+      if (st.backgroundImage !== 'none' && !/gradient\(/.test(st.backgroundImage)) canvas = 'picture';
+      else if (p[3] >= 150) canvas = [p[0], p[1], p[2], p[3]];
+    } catch { /* none */ }
+    return canvas;
+  };
   for (let i = 1; i <= 6; i++) for (let j = 1; j <= 5; j++) {
     const el = deepest(Math.round(W * i / 7), Math.round(H * j / 6));
     if (!el) continue;
@@ -1083,15 +1122,55 @@ function pageBackdrops(win, { gradients = false } = {}) {
       const p = rgba(st.backgroundColor);
       if (p[3] >= 150) { c = [p[0], p[1], p[2], p[3]]; break; }
     }
+    if (c === null && el === document.documentElement) c = canvasBg();
     out.push(c);
   }
   return out;
 }
 
+// The text in a page's view, each piece's color over what's behind it (the first mostly opaque background up from
+// it; text over a picture isn't counted): { n, low: how many read at less than 2:1 }. null for a page not there.
+function unreadText(win) {
+  const document = win.document;
+  if (!document.body) return null;
+  const W = win.innerWidth, H = win.innerHeight;
+  const cv = pageBackdrops.cv || (pageBackdrops.cv = new win.OffscreenCanvas(1, 1).getContext('2d', { willReadFrequently: true }));
+  const rgba = (css) => { cv.clearRect(0, 0, 1, 1); cv.fillStyle = '#000'; cv.fillStyle = css; cv.fillRect(0, 0, 1, 1); return cv.getImageData(0, 0, 1, 1).data; };
+  const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+  const walk = document.createTreeWalker(document.body, 4);
+  let n = 0, low = 0, k = 0;
+  for (let t = walk.nextNode(); t && n < 60 && k < 3000; t = walk.nextNode(), k++) {
+    if (!t.nodeValue.trim()) continue;
+    const el = t.parentElement;
+    if (!el) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height || r.bottom < 0 || r.top > H || r.right < 0 || r.left > W) continue;
+    const st = win.getComputedStyle(el);
+    if (st.visibility !== 'visible' || parseFloat(st.opacity) < 0.5) continue;
+    const fg = rgba(st.color);
+    if (fg[3] < 128) continue;
+    let bg = null;
+    for (let e = el, j = 0; e && j < 40; e = e.parentElement, j++) {
+      const s = win.getComputedStyle(e);
+      if (s.backgroundImage !== 'none' && !/gradient\(/.test(s.backgroundImage)) break;
+      const p = rgba(s.backgroundColor);
+      if (p[3] >= 150) { bg = p; break; }
+    }
+    if (!bg) continue;
+    n++;
+    const a = fg[3] / 255;
+    const y1 = lum([0, 1, 2].map((i) => fg[i] * a + bg[i] * (1 - a))), y2 = lum(bg);
+    if ((Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05) < 2) low++;
+  }
+  return { n, low };
+}
+
 // One of Catppuccin's styles is for this page, and Catppuccin for every site is on for its site (main/web-styles.js
 // styleCheckFor: colors, Catppuccin's backgrounds): does the style take? Its backgrounds (pageBackdrops) are looked
 // at a second after it's parsed, a second after that and once it's loaded; fewer than two in five of them
-// Catppuccin's, twice running, and it says so ('tab:style-missed'): Catppuccin for every site then turns the rest of
+// Catppuccin's, or most of its text unreadable on them (a style that sets a page's backgrounds and not its text:
+// Catppuccin's Google style on Google's "unusual traffic" page, its black text on Mocha's base), twice running,
+// and it says so ('tab:style-missed'): Catppuccin for every site then turns the rest of
 // the site (YouTube's style sets the variables YouTube used before, and YouTube stayed in its own black). A frame
 // from another site looks too, once it's shown: Google's account menu, in every Google page, is one (Catppuccin's
 // Google style is for it, written for the menu Google had before, and it stayed white); then that site's frames.
@@ -1109,7 +1188,11 @@ function makeStyleWatch(win, check, missed) {
     if (opaque.length < 10) return;
     const ours = opaque.filter((c) => near.some((p) => Math.abs(p[0] - c[0]) <= 8 && Math.abs(p[1] - c[1]) <= 8 && Math.abs(p[2] - c[2]) <= 8)).length;
     stats.share = Math.round((ours / opaque.length) * 100) / 100;
-    if (ours / opaque.length < 0.4) { if (++misses >= 2) { stats.said = true; missed(); } } else misses = 0;
+    let tx = null;
+    try { tx = unreadText(win); } catch { tx = null; }
+    stats.text = tx;
+    const unread = !!tx && tx.n >= 5 && tx.low >= tx.n * 0.6;
+    if (ours / opaque.length < 0.4 || unread) { if (++misses >= 2) { stats.said = true; missed(); } } else misses = 0;
   };
   // (a second, and two later, after it's parsed; again once it's loaded; and a frame that's shown later, as a
   // menu is (it has no size until then): twice, after it's shown or changes its size, a few times at most)
@@ -1309,9 +1392,22 @@ function CANVAS_TEXT(m) {
       const v = o.map((oc, i) => Math.max(0, Math.min(255, Math.round((oc - T[i] + (1 + T[i] - B[i]) * L) * 255))));
       return 'rgb(' + v.join(',') + ')';
     };
+    // (a canvas not turned yet that's drawn on says so, at most twice a second: makeInk looks at it just before
+    // the next frames are drawn, so it's turned in the frame it's drawn in; Sheets' grid was shown white for half
+    // a second and more as it loaded, till a look a second and a half later)
+    const drawn = (ctx) => {
+      const cv = ctx.canvas;
+      if (!cv || !cv.setAttribute) return;
+      const now = performance.now();
+      if (cv.__bifrostDrawn && now - cv.__bifrostDrawn < 500) return;
+      cv.__bifrostDrawn = now;
+      if (cv.hasAttribute('data-bifrost-ink')) return;
+      try { cv.setAttribute('data-bifrost-drawn', String(Math.round(now))); } catch { /* fine */ }
+    };
     const fillRect = P.fillRect, clearRect = P.clearRect, fillText = P.fillText;
     P.fillRect = function (x, y, w, h) {
       if (st.m) {
+        drawn(this);
         const c = parse(this.fillStyle);
         if (c && c[3] >= 250) {
           let list = fills.get(this);
@@ -1332,6 +1428,7 @@ function CANVAS_TEXT(m) {
     P.fillText = function (text, x, y, maxWidth) {
       const draw = () => (maxWidth === undefined ? fillText.call(this, text, x, y) : fillText.call(this, text, x, y, maxWidth));
       if (!st.m) return draw();
+      drawn(this);
       const c = parse(this.fillStyle);
       if (!c || c[3] < 128 || lum(c) < 0.6) return draw();
       const [px, py] = at(this, x, y);
@@ -1379,7 +1476,7 @@ function makeInk(core, win, own, look, mainWorld) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1463,17 +1560,25 @@ function makeInk(core, win, own, look, mainWorld) {
   // and just before each of the next frames is drawn, half a second at most, so it's turned in the frame it's
   // drawn in (the page draws it then), not shown in its own white first: soon's look, for the rest of what came
   // in, is a quarter of a second later, and Sheets' grid flashed white each time.
+  // The same for one the page has drawn on (CANVAS_TEXT says so: data-bifrost-drawn), as one it put in earlier
+  // and draws on later (Sheets' grid as the spreadsheet comes in).
+  // (a canvas that's drawn on all the time and isn't paper, a game's, a chart's: a few times, no more)
   const fresh = new WeakSet();
-  function canvasNew(cv) {
-    if (!mode || fresh.has(cv) || cv.hasAttribute(ATTR)) return;
+  const checking = new WeakSet();
+  const draws = new WeakMap();
+  function canvasNew(cv, again = false) {
+    if (!mode || cv.hasAttribute(ATTR) || checking.has(cv)) return;
+    if (fresh.has(cv) && !again) return;
+    if (again) { const k = (draws.get(cv) || 0) + 1; draws.set(cv, k); if (k > 8) return; }
     fresh.add(cv);
+    checking.add(cv);
     let n = 0;
     const check = () => {
-      if (!mode || !cv.isConnected || cv.hasAttribute(ATTR)) return;
+      if (!mode || !cv.isConnected || cv.hasAttribute(ATTR)) { checking.delete(cv); return; }
       const r = cv.getBoundingClientRect();
       const k = r.width >= 200 && r.height >= 100 ? kind(cv) : null;
-      if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; stats.fresh++; turnedOne(); return; }
-      if (k === null && ++n < 30) win.requestAnimationFrame(check);
+      if (k && dark()) { cv.setAttribute(ATTR, k); stats.papers++; stats.fresh++; if (again) stats.drawn++; turnedOne(); checking.delete(cv); return; }
+      if (k === null && ++n < 30) win.requestAnimationFrame(check); else checking.delete(cv);
     };
     check();
   }
@@ -1694,6 +1799,7 @@ function makeInk(core, win, own, look, mainWorld) {
       if (!mo) {
         mo = new win.MutationObserver((records) => {
           for (const r of records) {
+            if (r.type === 'attributes') { if (r.target.localName === 'canvas') canvasNew(r.target, true); continue; }
             for (const node of r.addedNodes) {
               if (node.nodeType !== 1) continue;
               soon(node);
@@ -1702,7 +1808,7 @@ function makeInk(core, win, own, look, mainWorld) {
             }
           }
         });
-        try { mo.observe(document.documentElement || document, { childList: true, subtree: true }); } catch { /* fine */ }
+        try { mo.observe(document.documentElement || document, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-bifrost-drawn'] }); } catch { /* fine */ }
       }
       // (a page laid out late, its icons' styles in late — Docs' toolbar — looked at again a few times; and in
       // Catppuccin's colors, the masks looked at again as they are without Bifrost's mark: the page's
@@ -1751,6 +1857,7 @@ function makeEngine(core, win, env) {
     imgHref: new Map(),           // …and the picture it showed
     picSels: new Set(), picTimer: 0, picDone: new WeakSet(), picColors: new Map(),   // text over pictures (pictureText)
     fgTimer: 0, fgDone: new WeakSet(),   // what was looked at for reading on what's behind it (contrastPass)
+    overDone: new WeakSet(), overPending: false, overTimer: 0,   // text over a picture beside it (overPictures)
     art: new WeakMap(),           // an <svg> -> whether it's art (a logo: its colors kept)
     kids: [],                     // WeakRefs to the <iframe>s whose documents this engine runs one for
     kidHeard: new WeakSet(),      // …and those it listens to (their load: another document)
@@ -2512,6 +2619,10 @@ function makeEngine(core, win, env) {
         }
       }
     }
+    ownColors(want);
+  }
+  // Text given back the page's own color (data-bifrost-pic), read with Bifrost's stylesheets out of the way.
+  function ownColors(want) {
     if (!want.length) return;
     // (a copy: adoptedStyleSheets is the document's own list, the same one each time it's read, so what was read
     // of it was what it's set to next — Bifrost's stylesheets never came back, and the page was in its own colors
@@ -2530,9 +2641,65 @@ function makeEngine(core, win, env) {
       const v = c.join(',');
       if (!S.picColors.has(v)) { S.picColors.set(v, `:where([data-bifrost-pic="${v}"]){color:${core.format(c)}!important}`); added = true; }
       if (e.getAttribute('data-bifrost-pic') !== v) e.setAttribute('data-bifrost-pic', v);
+      if (e.hasAttribute('data-bifrost-fg')) e.removeAttribute('data-bifrost-fg');
     });
     if (added) writeBases();
   }
+
+  // ---------------------------------------------------------------- text over a picture beside it
+  // Text drawn over a picture that isn't its own background (Apple's headlines: the photo an <img> in another
+  // part of the tile, laid under the text): the page's own color too, as pictureText gives it. Turned as text on
+  // the page's background, Apple's went light on its light photos. Text whose middle has a big picture (an
+  // <img>, a <video>) under it, before anything with a background of its own. Only what's in view can be told
+  // (what's under a point is what's drawn there): the rest once it's scrolled to.
+  function overPictures() {
+    S.overTimer = 0;
+    S.overPending = false;
+    if (!S.on || !document.body) return;
+    const pics = [];
+    for (const p of document.querySelectorAll('img,video')) {
+      if (pics.length >= 80) break;
+      const r = p.getBoundingClientRect();
+      if (r.width < 200 || r.height < 100) continue;
+      // (one that shows: not a carousel's slide out of sight)
+      const st = getComputedStyle(p);
+      if (st.visibility !== 'visible' || parseFloat(st.opacity) < 0.5) continue;
+      pics.push([p, r]);
+    }
+    if (!pics.length) return;
+    const W = win.innerWidth, H = win.innerHeight;
+    const want = [];
+    const walk = document.createTreeWalker(document.body, 4);
+    let n = 0, tests = 0;
+    for (let t = walk.nextNode(); t && n < 3000 && tests < 200; t = walk.nextNode()) {
+      const el = t.parentElement;
+      if (!el || S.overDone.has(el) || !t.nodeValue.trim()) continue;
+      n++;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+      const hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
+      if (!hit) { S.overDone.add(el); continue; }
+      if (cx < 0 || cy < 0 || cx >= W || cy >= H) { S.overPending = true; continue; }
+      S.overDone.add(el);
+      if (el.hasAttribute('data-bifrost-pic') || el.closest('[data-bifrost-art]')) continue;
+      // (text on a background of its own, a button's: on that, not on the picture)
+      const own = core.parse(getComputedStyle(el).backgroundColor);
+      if (own && own[3] >= 0.5) continue;
+      tests++;
+      let over = false;
+      for (const e of document.elementsFromPoint(cx, cy)) {
+        if (e === hit[0]) { over = true; break; }
+        if (e === el || el.contains(e)) continue;
+        const st = getComputedStyle(e);
+        const c = core.parse(st.backgroundColor);
+        if ((c && c[3] >= 0.5) || (st.backgroundImage !== 'none' && !e.contains(hit[0]))) break;
+      }
+      if (over) want.push(el);
+    }
+    ownColors(want);
+  }
+  function overSoon(ms) { if (!S.overTimer && S.on) S.overTimer = setTimeout(overPictures, ms); }
 
   // ---------------------------------------------------------------- what still doesn't read
   // Text (and one-color SVG icons) that the turned colors left too close to what's behind them: white letters or
@@ -2546,6 +2713,7 @@ function makeEngine(core, win, env) {
     S.fgTimer = 0;
     if (!S.on || !document.body) return;
     const t0 = performance.now();
+    try { overPictures(); } catch { /* fine */ }
     const P = S.P;
     const memo = new Map();
     // What's behind an element: the first background of its own or an ancestor's (a gradient's first color);
@@ -2886,7 +3054,14 @@ function makeEngine(core, win, env) {
       const host = e.composedPath()[0];
       if (host && host.shadowRoot) addShadow(host.shadowRoot);
     }, true);
-    document.addEventListener('load', (e) => { const t = e.target; if (S.on && t && t.localName === 'link') { S.pendingLinks.delete(t); update(); } }, true);
+    document.addEventListener('load', (e) => {
+      const t = e.target;
+      if (!S.on || !t) return;
+      if (t.localName === 'link') { S.pendingLinks.delete(t); update(); return; }
+      // (a big picture in: what's over it is looked at again)
+      if (t.localName === 'img' && t.naturalWidth >= 200) { S.overDone = new WeakSet(); overSoon(150); }
+    }, true);
+    win.addEventListener('scroll', () => { if (S.on && S.overPending) overSoon(250); }, { capture: true, passive: true });
     const ready = () => {
       S.domReady = true;
       if (!S.on) return;
@@ -2959,8 +3134,9 @@ function makeEngine(core, win, env) {
       cfg: null, P: null, roots: [], scopes: new WeakMap(), sources: new WeakMap(), live: new Set(), codes: new Map(), defSources: new Map(),
       dirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
       icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(),
-      picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(),
+      picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(), overDone: new WeakSet(), overPending: false,
     });
+    if (S.overTimer) { clearTimeout(S.overTimer); S.overTimer = 0; }
     if (S.fgTimer) { clearTimeout(S.fgTimer); S.fgTimer = 0; }
     try { for (const e of document.querySelectorAll('[data-bifrost-fg],[data-bifrost-duo],[data-bifrost-art],[data-bifrost-blend]')) { e.removeAttribute('data-bifrost-fg'); e.removeAttribute('data-bifrost-duo'); e.removeAttribute('data-bifrost-art'); e.removeAttribute('data-bifrost-blend'); } } catch { /* fine */ }
     if (S.picTimer) { clearTimeout(S.picTimer); S.picTimer = 0; }

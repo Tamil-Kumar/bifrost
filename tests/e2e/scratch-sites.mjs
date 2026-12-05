@@ -26,12 +26,22 @@ const t = await launch({ profile: 'sites', settings: { onboarding: { done: true 
 const set = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
 const webviews = () => t.main(({ webContents }) => webContents.getAllWebContents().filter((w) => w.getType() === 'webview' && !w.isDestroyed()).map((w) => [w.id, w.getURL()]));
 
+// What the window shows where the tab is (the tab's own capture has what's see-through in it black: a page with
+// no background of its own came out black there, white on the screen).
+await t.main(({ BrowserWindow }) => {
+  global.__bfWin = async () => {
+    const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui'));
+    const r = await w.webContents.executeJavaScript("(() => { const v = [...document.querySelectorAll('#views webview')].find((e) => e.getBoundingClientRect().width > 50 && getComputedStyle(e).visibility !== 'hidden'); if (!v) return null; const b = v.getBoundingClientRect(); return { x: Math.round(b.x), y: Math.round(b.y), width: Math.round(b.width), height: Math.round(b.height) }; })()");
+    return r ? w.webContents.capturePage(r) : null;
+  };
+});
 // The tab's lightness on the screen: its mean, and the share of it that's light (a 24 by 14 grid).
 const lightness = (id) => t.main(async ({ webContents }, id) => {
   const w = webContents.fromId(id);
   if (!w || w.isDestroyed()) return null;
   let img;
-  try { img = await w.capturePage(); } catch { return null; }
+  try { img = await global.__bfWin(); } catch { return null; }
+  if (!img) return null;
   if (!img.getSize().width) return null;
   const s = img.resize({ width: 24, height: 14, quality: 'good' }), b = s.toBitmap();
   let sum = 0, light = 0, n = 0;
@@ -41,7 +51,7 @@ const lightness = (id) => t.main(async ({ webContents }, id) => {
 const shot = async (id, name) => {
   const jpg = await t.main(async ({ webContents }, id) => {
     const w = webContents.fromId(id);
-    for (let i = 0; i < 5; i++) { try { const img = await w.capturePage(); if (img.getSize().width) return img.resize({ width: 1000 }).toJPEG(62).toString('base64'); } catch { /* not drawn yet */ } await new Promise((r) => setTimeout(r, 500)); }
+    for (let i = 0; i < 5; i++) { try { const img = await global.__bfWin(); if (img && img.getSize().width) return img.resize({ width: 1000 }).toJPEG(62).toString('base64'); } catch { /* not drawn yet */ } await new Promise((r) => setTimeout(r, 500)); }
     return '';
   }, id);
   if (!jpg) { log('no screenshot of', name); return; }
@@ -74,7 +84,7 @@ const contrast = (id) => t.main(async ({ webContents }, [id, TEXTS]) => {
   const w = webContents.fromId(id);
   let page;
   try { page = JSON.parse(await w.executeJavaScript(TEXTS)); } catch (e) { return { error: e.message }; }
-  const img = await w.capturePage();
+  const img = await global.__bfWin();
   const sz = img.getSize(), b = img.toBitmap(), k = sz.width / page.W;
   const lum = (r, g, bl) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl); };
   const low = []; let n = 0;
