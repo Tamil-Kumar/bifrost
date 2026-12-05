@@ -1,5 +1,6 @@
-# Scratch (this branch only, not for main): a public Google Sheet in Bifrost on Linux, as drawn, in dark mode and in
-# Catppuccin for every site: what it draws its text in, and screenshots in the log.
+# Scratch (this branch only, not for main): real websites in Bifrost on Linux, as drawn, in dark mode, in
+# Catppuccin for every site (Mocha and Latte) and with Catppuccin's own styles: screenshots, low contrast text and
+# flicker, in the log.
 name: Checks
 
 on:
@@ -10,7 +11,7 @@ on:
 jobs:
   claude:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 55
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -23,6 +24,11 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
+      - name: Catppuccin's styles
+        run: |
+          mkdir -p ~/ctp && cd ~/ctp
+          curl -sSfL -o import.json 'https://github.com/catppuccin/userstyles/releases/download/all-userstyles-export/import.json'
+          ls -la import.json && python3 -c "import json; d=json.load(open('import.json')); print(type(d).__name__, len(d))"
       - name: In Bifrost
         working-directory: tests/e2e
         env:
@@ -31,4 +37,4 @@ jobs:
           PROFILES: /home/runner/bf-test/profiles
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-sheets.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-sites.mjs /home/runner/ctp/import.json 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

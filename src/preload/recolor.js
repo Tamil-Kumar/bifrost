@@ -1052,7 +1052,10 @@ function startEngine() {
 // What's behind 30 points across a page (6 across, 5 down): for each, the first background under it that's mostly
 // opaque, as [r, g, b, a]; 'picture' where that's a picture (an <img>, a video, a background image that isn't a
 // gradient); null where there's none at all (the browser's own). null for a page too small to tell, or not there.
-function pageBackdrops(win) {
+// gradients: a gradient of opaque colors counts as their mean (else it's looked through, to what's under it): a
+// page that says it's dark and is a light gradient where its dark theme doesn't reach is light (its dark theme's
+// light text on it couldn't be read).
+function pageBackdrops(win, { gradients = false } = {}) {
   const document = win.document;
   const W = win.innerWidth, H = win.innerHeight;
   if (W < 200 || H < 150 || !document.body) return null;
@@ -1073,6 +1076,10 @@ function pageBackdrops(win) {
     for (let e = el, k = 0; e && k < 80; e = up(e), k++) {
       const st = win.getComputedStyle(e);
       if (st.backgroundImage && st.backgroundImage !== 'none' && !/gradient\(/.test(st.backgroundImage)) { c = 'picture'; break; }
+      if (gradients && /gradient\(/.test(st.backgroundImage)) {
+        const stops = (st.backgroundImage.match(/rgba?\([^)]*\)/g) || []).map(rgba);
+        if (stops.length && stops.every((s) => s[3] >= 150)) { c = [0, 1, 2].map((k) => Math.round(stops.reduce((n, s) => n + s[k], 0) / stops.length)).concat(255); break; }
+      }
       const p = rgba(st.backgroundColor);
       if (p[3] >= 150) { c = [p[0], p[1], p[2], p[3]]; break; }
     }
@@ -1196,7 +1203,7 @@ function makeDarkWatch(win, own, { light, changed, top }) {
 
   // ---- a page that says it's dark: is it?
   function sample() {
-    const pts = pageBackdrops(win);
+    const pts = pageBackdrops(win, { gradients: true });
     if (!pts) return null;
     let lights = 0, n = 0;
     for (const c of pts) {

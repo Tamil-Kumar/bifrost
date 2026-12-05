@@ -66,7 +66,7 @@
       blendTone: 'soft',         // with "page" or "blur", next to a dark theme, a bright page: soft (the bars stay dark: your theme's shade, tinted with the page's color; blurred, the page's picture under dark glass) | light (they take the page's color, with your light theme's text and colors) | exact (the page's color, whatever it is, for any page)
       blendBlur: 40,             // how blurred, with "blur" (px)
       texture: true,             // a fine grain on the window around the page
-      webTheme: 'browser',       // websites light or dark: browser (like Bifrost's theme, the default, as in Firefox) | system | light | dark
+      webTheme: 'browser',       // websites where dark mode for websites is off: browser (light, the default; Chromium's own widgets like Bifrost's theme) | system | dark
       // show: path | host | full; position: center (middle of the toolbar) | window (middle of the window) | fill (between the buttons)
       address: { show: 'path', centered: false, position: 'center' },
       showTabCloseButtons: 'hover', // always | hover | never
