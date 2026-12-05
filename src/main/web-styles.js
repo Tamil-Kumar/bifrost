@@ -347,6 +347,12 @@ class WebStyles extends EventEmitter {
     return this.recolorPalette(topUrl || url);
   }
 
+  // Whether pages are told they're dark where dark mode for websites is off (main/web-theme.js offScheme).
+  offDark() {
+    const off = require('./web-theme').offScheme();
+    return off ? off === 'dark' : nativeTheme.shouldUseDarkColors;
+  }
+
   // ---- Catppuccin's styles that don't take (preload/recolor.js makeStyleWatch looks, with Catppuccin for every
   // site on: the page's backgrounds aren't Catppuccin's once it's drawn). Kept per site (styles-missed.json, for a
   // week, and only while the site's styles are as they were: an update may fix them). A frame from another site
@@ -415,20 +421,19 @@ class WebStyles extends EventEmitter {
     const BG = ['base', 'mantle', 'crust', 'surface0', 'surface1', 'surface2'];
     const colors = new Set();
     for (const f of C.FLAVORS) for (const k of BG) colors.add(C.PALETTES[f][k]);
-    if (this.config().matchTheme) { const pal = this.recolorPalette(page).palette; for (const k of BG) if (pal[k]) colors.add(pal[k]); }
+    if (this.config().matchTheme) { const pal = C.fullPalette(this.themeNow()); for (const k of BG) if (pal[k]) colors.add(pal[k]); }
     return { colors: [...colors] };
   }
 
-  // In your theme while websites match it; else Catppuccin's Mocha where pages are told they're dark (dark mode
-  // for websites, or a dark preference), Latte where they're light.
+  // Catppuccin's Mocha where the page is dark: dark mode for websites is on for its site (or, where it's off,
+  // websites are told dark: Appearance, Websites), Latte where it's light. In your theme instead while websites
+  // match it (Your theme on websites), where the theme is dark or light as the page is: with a dark theme, a page
+  // with dark mode off is Latte. (It was your theme always, and Mocha in a dark theme, dark mode or not: turning
+  // dark mode off with Catppuccin for every site on changed nothing.)
   recolorPalette(url) {
-    let build;
-    if (this.config().matchTheme) { const t = this.themeNow(); build = { flavor: t.flavor, palette: t.palette }; } else {
-      const wt = require('./web-theme');
-      const w = wt.wanted();
-      const dark = this.darkFor(url) || (w ? w === 'dark' : nativeTheme.shouldUseDarkColors);
-      build = { flavor: dark ? 'mocha' : 'latte', palette: null };
-    }
+    const dark = this.darkFor(url) || this.offDark();
+    let build = { flavor: dark ? 'mocha' : 'latte', palette: null };
+    if (this.config().matchTheme) { const t = this.themeNow(); if (t.dark === dark) build = { flavor: t.flavor, palette: t.palette }; }
     const id = JSON.stringify(build);
     let out = this.palettes.get(id);
     if (!out) {
@@ -755,14 +760,15 @@ class WebStyles extends EventEmitter {
   }
 
   // ---------------------------------------------------------------- your theme on websites
-  // The theme Catppuccin's styles are built in now: { flavor, palette, key }.
+  // The theme Catppuccin's styles are built in now: { flavor, palette, dark, key }. (key: what they're built
+  // with; '2 ': for the dark or the light side of them only, below.)
   themeNow() {
     const a = ctx.settings.get('appearance') || {};
     const t = Themes.resolve(a, { systemDark: nativeTheme.shouldUseDarkColors });
     const own = Themes.THEMES[t.key];
     t.customAccent = !!(own && a.useCustomAccent && String(t.accent).toLowerCase() !== String(own.accent).toLowerCase());
     const b = C.themeBuild(t);
-    return { ...b, key: crypto.createHash('sha1').update(JSON.stringify(b)).digest('hex').slice(0, 16) };
+    return { ...b, dark: b.flavor !== 'latte', key: crypto.createHash('sha1').update('2 ' + JSON.stringify(b)).digest('hex').slice(0, 16) };
   }
 
   // What a page gets of a style in your theme: its build for this theme, or (while that's being built, after the
@@ -776,10 +782,13 @@ class WebStyles extends EventEmitter {
     return !!(s.themed && s.themed.key === this.themeKey && s.themed.of === s.updatedAt);
   }
 
-  // A style built in a theme: s.themed's { key, of, sections } (or { …, error }).
+  // A style built in a theme: s.themed's { key, of, sections } (or { …, error }). In the theme where the page is
+  // dark or light as it is (a dark theme: the style's dark flavor), the other as you chose (or the style's own,
+  // Latte or Mocha): a page told light in a dark theme (dark mode for websites off) is light. (It was the theme on
+  // both, and turning dark mode off changed nothing on a site with one of Catppuccin's styles.)
   async buildThemed(s, th) {
     try {
-      const b = await this.build(s.code, { ...(s.values || {}), lightFlavor: th.flavor, darkFlavor: th.flavor }, { theme: th });
+      const b = await this.build(s.code, { ...(s.values || {}), [th.dark ? 'darkFlavor' : 'lightFlavor']: th.flavor }, { theme: th });
       return { key: th.key, of: s.updatedAt, sections: b.sections };
     } catch (e) {
       return { key: th.key, of: s.updatedAt, sections: null, error: String((e && e.message) || e) };

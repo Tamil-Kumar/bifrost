@@ -40,7 +40,7 @@ function old021(patch = {}) {
 }
 
 console.log('settings migrations');
-check('a new profile gets the defaults (websites like Bifrost’s theme, Vim keys off)', () => {
+check('a new profile gets the defaults (websites light where dark mode is off, Vim keys off)', () => {
   const s = load(null);
   assert(s.appearance.webTheme === 'browser', s.appearance.webTheme);
   assert(s.keyboard.vim.enabled === false);
@@ -48,9 +48,15 @@ check('a new profile gets the defaults (websites like Bifrost’s theme, Vim key
 check('0.21’s untouched “websites like the computer” becomes “like Bifrost’s theme”', () => {
   assert(load(old021()).appearance.webTheme === 'browser');
 });
-check('a light or dark choice for websites is kept', () => {
+check('a dark choice for websites is kept; “Light” is the default now (websites light where dark mode is off)', () => {
   assert(load(old021({ 'appearance.webTheme': 'dark' })).appearance.webTheme === 'dark');
-  assert(load(old021({ 'appearance.webTheme': 'light' })).appearance.webTheme === 'light');
+  assert(load(old021({ 'appearance.webTheme': 'light' })).appearance.webTheme === 'browser');
+  const o = clone(DEFAULTS);
+  o.settingsVersion = 6;
+  o.appearance.webTheme = 'light';
+  assert(load(o).appearance.webTheme === 'browser', '0.46’s Light');
+  o.appearance.webTheme = 'system';
+  assert(load(o).appearance.webTheme === 'system', '0.46’s Like your computer');
 });
 check('untouched Vim keys go off, and YouTube and other sites with their own keys are excluded', () => {
   const s = load(old021());

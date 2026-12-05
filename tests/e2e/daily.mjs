@@ -298,20 +298,21 @@ try {
     await waitFor(() => inTab('dialogs.html', 'window.__alerted === true'), 4000, 'alert closed');
   });
 
-  await R.step('websites can be dark like Bifrost’s theme, or forced light or dark', async () => {
+  await R.step('websites are light where dark mode for websites is off, in a dark theme too (they were dark like it, and turning dark mode off did nothing to a site’s own dark theme); dark with it on, or always if you say so', async () => {
     await typeInAddress(site.url + '/scheme.html');
     let got = '';
     await waitFor(async () => /scheme\.html$/.test(got = await activeUrl()), 8000, 'scheme page').catch(async (e) => { throw new Error(e.message + ' (got ' + got + '; focus ' + (await t.ui(() => document.activeElement && (document.activeElement.id || document.activeElement.tagName))) + '; address ' + (await t.ui(() => document.getElementById('address-input').value)) + ')' + (process.env.TRACE2 ? '\n' + (await t.ui(() => (window.__dlog || []).join('\n'))) : '')); });
     const shown = () => inTab('scheme.html', 'document.getElementById("s").textContent');
     await setSetting('appearance.webTheme', 'dark');
-    await waitFor(async () => (await shown()) === 'dark', 4000, 'dark');
-    await setSetting('appearance.webTheme', 'light');
-    await waitFor(async () => (await shown()) === 'light', 4000, 'light');
+    await waitFor(async () => (await shown()) === 'dark', 4000, 'always dark');
     await setSetting('appearance.theme', 'mocha');
     await setSetting('appearance.webTheme', 'browser');
-    await waitFor(async () => (await shown()) === 'dark', 4000, 'like the dark theme');
+    await waitFor(async () => (await shown()) === 'light', 4000, 'light in a dark theme, dark mode off');
+    await setSetting('webStyles.dark', true);
+    await waitFor(async () => (await shown()) === 'dark', 4000, 'dark with dark mode on');
+    await setSetting('webStyles.dark', false);
+    await waitFor(async () => (await shown()) === 'light', 4000, 'light again with it off');
     await setSetting('appearance.theme', 'latte');
-    await waitFor(async () => (await shown()) === 'light', 4000, 'like the light theme');
     await setSetting('appearance.webTheme', 'system');
   });
 

@@ -1,12 +1,15 @@
 'use strict';
-// Whether websites see a light or a dark preference (prefers-color-scheme), and what color Chromium draws
-// their form controls and scrollbars in: appearance.webTheme.
-//   system   as the computer is set (the default)
-//   browser  like Bifrost's theme: a dark theme gets dark websites (with "Match the system", that's the system)
-//   light / dark
-// And Bifrost's dark mode for websites (settings webStyles, main/web-styles.js): Chromium's own dark mode for
-// web pages (the DevTools protocol's auto dark mode), with the page told it's dark too, so a site with a dark
-// theme of its own uses that (and Chromium leaves it alone).
+// Whether websites see a light or a dark preference (prefers-color-scheme): Bifrost's dark mode for websites
+// (settings webStyles, main/web-styles.js) decides. Where it's on, a page is told it's dark and Chromium's own dark
+// mode for web pages (the DevTools protocol's auto dark mode) darkens the rest, so a site with a dark theme of its
+// own uses that (and Chromium leaves it alone). Where it's off, a page is told what appearance.webTheme says
+// (offScheme):
+//   browser  light (the default): dark mode for websites is what makes them dark. (It was "like Bifrost's
+//            theme", and with a dark theme, turning dark mode off changed nothing on sites with a dark theme of
+//            their own, on Catppuccin's styles or on pages in Catppuccin's colors: they were told dark anyway.)
+//   system   as the computer is set
+//   dark     sites with a dark theme of their own use it, dark mode or not
+// What color Chromium draws its own widgets in (nativeTheme) still follows Bifrost's theme for browser (wanted).
 // Pages are told through Chromium's own media emulation (it takes effect at once, in open tabs too, and
 // stays with the tab as it moves from site to site); Bifrost's own pages follow Bifrost's theme instead.
 // Chromium's widgets follow nativeTheme.themeSource, which is only changed when Bifrost's theme isn't
@@ -33,7 +36,9 @@
 // Catppuccin's styles is for (web-styles.js ctpStyledFor) is told dark in dark mode, for the style's dark flavor.
 //
 // Frames from other sites (in processes of their own) are attached to and told the same while dark mode is
-// on (Google's account card stayed white in a dark Gmail). And each frame hears whether it's on ('tab-dark-mode',
+// on (Google's account card stayed white in a dark Gmail), and while the page is told other than Chromium's own
+// setting says (needKids: dark mode off in a dark Bifrost, the page told light; an embedded video or comments
+// frame was dark on it, as Bifrost's theme). And each frame hears whether it's on ('tab-dark-mode',
 // and 'tab:start'): what Chromium's dark mode doesn't reach, a page drawn on a canvas (Google Docs) and icons
 // drawn as masks over a dark color, preload/recolor.js turns itself (makeInk).
 const fs = require('node:fs');
@@ -56,6 +61,14 @@ function wanted() {
   if (mode === 'light' || mode === 'dark') return mode;
   if (mode === 'browser' && a.theme !== 'auto') return themes.resolve(a, { systemDark: false }).dark ? 'dark' : 'light';
   return null;   // the system's
+}
+
+// What a site is told where dark mode for websites is off for it (above).
+function offScheme() {
+  const mode = (ctx.settings.get('appearance') || {}).webTheme || 'browser';
+  if (mode === 'dark') return 'dark';
+  if (mode === 'system') return null;   // (the computer's: nativeTheme follows the system then)
+  return 'light';
 }
 
 const isOwnPage = (url) => /^(bifrost|chrome-extension|devtools|chrome):/i.test(String(url || ''));
@@ -147,15 +160,25 @@ function perTab(url, wc) {
   // site told light for its own dark theme (the style was in its light flavor there, Latte, darkened by Chromium:
   // Desmos was). Chromium's dark mode stays on over it, as over any page: it leaves Catppuccin's dark colors as they
   // are, and darkens a style that's light anyway (Wikipedia's follows the site's own light or dark choice).
-  if (ctx.webStyles && ctx.webStyles.ctpStyledFor(url)) return { scheme: how ? 'dark' : wanted(), dark: !!how };
+  if (ctx.webStyles && ctx.webStyles.ctpStyledFor(url)) return { scheme: how ? 'dark' : offScheme(), dark: !!how };
   const dark = !!how;
   // (chosen: you chose Bifrost's dark mode for the site, which darkens it even where it says it's "only light")
   if (how === 'bifrost' || (dark && isLearned(hostOf(url), wc))) return { scheme: 'light', dark: true, chosen: how === 'bifrost' };
-  return { scheme: dark ? 'dark' : wanted(), dark };
+  return { scheme: dark ? 'dark' : offScheme(), dark };
 }
 
-const state = new WeakMap();   // webContents -> what it's told ({ scheme, dark })
+const state = new WeakMap();   // webContents -> what it's told ({ scheme, dark, kids })
 const NONE = { scheme: null, dark: false };
+
+// Whether a tab's frames from other sites are told too: they hear nothing of what the page's session says, and
+// get Chromium's own setting (nativeTheme, Bifrost's theme), so while Chromium's dark mode is on, and while the page
+// is told other than that. (On Linux, Chromium's setting doesn't reach pages at all: whenever it's told.)
+function needKids(want) {
+  if (want.dark) return true;
+  if (!want.scheme) return false;
+  if (process.platform === 'linux') return true;
+  return want.scheme !== (nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+}
 
 // What one session is told (the page's, or a frame's from another site), as it changes from was to want.
 async function tell(dbg, want, was, sessionId) {
@@ -251,10 +274,11 @@ async function emulate(wc, url, { force = false } = {}) {
   if (!wc || wc.isDestroyed()) return;
   const u = url == null ? wc.getURL() : url;
   const want = perTab(u, wc);
+  want.kids = needKids(want);
   backdropFor(wc, u, want);
   const known = state.get(wc);
   const was = known && !force ? known : NONE;
-  if (known && !force && was.scheme === want.scheme && was.dark === want.dark && !!was.chosen === !!want.chosen) return;
+  if (known && !force && was.scheme === want.scheme && was.dark === want.dark && !!was.chosen === !!want.chosen && was.kids === want.kids) return;
   state.set(wc, want);
   if (!known || want.dark !== known.dark || !!want.chosen !== !!known.chosen) tellFrames(wc, want);
   const dbg = wc.debugger;
@@ -263,9 +287,9 @@ async function emulate(wc, url, { force = false } = {}) {
       TD.use(wc, 'theme');
       // (from scratch when forced: what it has may not be what Bifrost last said; NONE says both)
       await tell(dbg, want, force ? { scheme: undefined, dark: undefined } : was);
-      // (frames from other sites: while Chromium's dark mode is on; a scheme alone they get from Chromium's own
-      // setting, as the page did before Bifrost told it)
-      if (want.dark) {
+      // (frames from other sites: while Chromium's dark mode is on, or the page is told other than Chromium's own
+      // setting says; else they get that, as the page did before Bifrost told it)
+      if (want.kids) {
         watchKids(wc);
         if (!attaching.has(wc)) { attaching.add(wc); await dbg.sendCommand('Target.setAutoAttach', AUTO); }
         await tellKids(wc, want, was);
@@ -320,6 +344,8 @@ function init() {
   require('electron').ipcMain.on('tab:dark-light', (event, href) => ownThemeLight(event, String(href || '')));
   apply();
   ctx.settings.on('changed', ({ path: p }) => { if (!p || p.startsWith('appearance')) apply(); });
+  // (the system's light or dark changed: what frames get of it, with Bifrost's theme matching the system)
+  nativeTheme.on('updated', () => { for (const wc of tabs()) emulate(wc); });
 }
 
-module.exports = { init, apply, attach, wanted, learnedList, forget, events, darkModeOn, perTab };
+module.exports = { init, apply, attach, wanted, offScheme, learnedList, forget, events, darkModeOn, perTab };

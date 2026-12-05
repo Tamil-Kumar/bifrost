@@ -121,6 +121,7 @@ its sign-in, the others signed in to again), `webstyles`
 (dark mode for websites against local stand-in sites, read off the screen: turned on in Settings and in open
 tabs at once, a site's own dark theme, per site with Alt+Shift+A and the info popover, Alt+Shift+D, a site
 whose own dark theme is partly white darkened by Bifrost (remembered, listed in Settings, forgotten there), one
+whose dark theme doesn't reach a light gradient (its light text on it) darkened too, one
 reached through a redirect from another site and changing its own address as it loads (as Classroom: dark within
 a moment, no reload), a picture in light grays on a white panel of a page with its own dark theme kept as it is, a
 page that says it's "only light" (as Apple's) left as it asks, darkened once Bifrost's dark mode is chosen for its
@@ -154,7 +155,15 @@ icon in SVG) not one frame in its own colors, and a new canvas drawn a frame lat
 sheet) turned in the frame it's drawn in; what's copied from a page in Catppuccin's colors in the page's own colors,
 the page not one frame out of Catppuccin's; text drawn on a sheet's canvas in a light color over a light cell
 coming out light once it's turned around, in Catppuccin's colors and in dark mode (it came out dark on dark), black
-on white light and white on a dark fill dark, as before, and all as the page draws it with both off;
+on white light and white on a dark fill dark, as before, and all as the page draws it with both off; the switches
+read off the pages, both ways, in a dark theme: dark mode (Settings' switch clicked, Alt+Shift+D, Alt+Shift+A, the
+info popover's switch clicked) on a plain page, a site with a dark theme of its own and a frame of it in another
+site's page, and a page one of Catppuccin's styles is for (light with dark mode off: they stayed dark), Catppuccin
+for every site (Settings' switch, the command palette) Mocha with dark mode on and Latte with it off, for one site
+too, and in your theme's colors (Frost) only with dark mode on; text over a photo laid under it (as Apple's tiles)
+in the page's own colors in Catppuccin's; a grid drawn late on a canvas that was there blank turned by the second
+frame after it's drawn; a Catppuccin style that leaves a page's text black (as on Google's "unusual traffic" page)
+with Catppuccin for every site over it;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -382,6 +391,13 @@ were white on them. Where you choose Bifrost's dark mode for its site, its meta 
 that's on, and Chromium darkens it. A page one of Catppuccin's styles is for is told dark in dark mode, for the
 style's dark flavor.
 
+Where dark mode is off, websites are told they're light (Settings → Appearance → Websites where dark mode is off:
+or as the computer is set, or dark): a site's own dark theme, Catppuccin's styles' dark flavor and Catppuccin for
+every site's Mocha come with dark mode, and go with it. They were told Bifrost's theme's light or dark, so with a
+dark theme, turning dark mode off (Alt+Shift+D, Alt+Shift+A, the info popover, Settings) changed nothing on those.
+Frames from other sites (in processes of their own) are told what their page is whenever that isn't what
+Chromium's own setting says (it follows Bifrost's theme, for its menus): an embedded player was dark on a light page.
+
 ### Catppuccin for every site
 
 Settings → Website styles → Catppuccin for every site. Catppuccin's own styles (their import.json) cover the sites
@@ -394,17 +410,21 @@ Latte the other way around), how light it is (a light page's white to base, a da
 its hue (to the Catppuccin color of the nearest hue: blue, red, peach, yellow, green, teal, sky, sapphire,
 lavender, mauve, pink); text is held to 4.5:1 on base. CSS variables used for colors get twins
 (`--bfb-name` for a background, `--bft-name` for text, `--bfbr-name` for a background's rgb numbers…) set beside
-them, and the colors that use them use the twins. Also turned: `style=""`, `bgcolor` and `<font color>`, SVG
+them, and the colors that use them use the twins (a color function's arguments are split at its own commas only:
+Google's `rgba(var(--gm3-sys-color-on-surface-rgb,31,31,31),.38)`, split at every comma, wasn't seen as a variable
+holding the numbers, and Sheets' grayed menu items stayed dark gray on Mocha's base). Also turned: `style=""`, `bgcolor` and `<font color>`, SVG
 fill and stroke, stylesheets from other sites (read by the main process: CSS only, no cookies, nothing from your
 own network for a page on the web), rules scripts add (their insertRule is watched from the page's world), open
-shadow roots, frames and the frames a page writes into itself. The palette is Mocha (Latte where websites are
-light), or your theme's while websites match it; a page one of your styles is for is left to that style (not
+shadow roots, frames and the frames a page writes into itself. The palette is Mocha where dark mode is on for the site
+(Latte where it's off), or your theme's while websites match it, where the theme is dark or light as the page is; a page one of your styles is for is left to that style (not
 one whose part for it is a few lines for many sites at once: Catppuccin's style for the Shinigami Eyes extension
 names nearly every big site, and those were left as they were), and sites can be turned off in their info popover.
 One of Catppuccin's styles that doesn't take on its page (YouTube's sets the variables YouTube used before, and
 YouTube stayed in its own black) gets Catppuccin for every site too: the page looks at its backgrounds a second
-or two after it's parsed (`makeStyleWatch`), and when fewer than two in five of them are Catppuccin's, twice, it
-says so; its site is then turned too, the style still over it, at once and for a week (styles-missed.json, while
+or two after it's parsed (`makeStyleWatch`), and when fewer than two in five of them are Catppuccin's, or most of
+its text in view reads at less than 2:1 on them (a style that sets a page's backgrounds and not its text:
+Catppuccin's Google style on Google's "unusual traffic" page, black on Mocha's base), twice, it says so (past the
+end of a short page is the body's background, as CSS draws it: those points were nothing, too few to tell); its site is then turned too, the style still over it, at once and for a week (styles-missed.json, while
 its styles are as they were). A frame from another site looks too, once it's shown (a menu has no size until
 then): Google's account menu is one, in every Google page, and Catppuccin's Google style is for it, written for
 the menu Google had before, so it stayed white. Then that site's frames are turned too ("frame:" and the site in
@@ -424,7 +444,10 @@ reads such a picture (no cookies, as stylesheets) and gives it back in text's co
 drawn in one gray. An icon drawn as a mask over its background-color takes text's color; an SVG in three colors
 or more (a logo) keeps them; white on a one-color icon (Drive's files) is base. Text right over a picture (a
 course banner: a picture that covers half the element or more, not an icon in its corner) keeps the page's own
-color, and anything still too close to what's behind it gets base's or text's; an SVG that blended into the page
+color, and so does text with a big picture laid under it that isn't its background (Apple's tiles: the photo an
+`<img>` in another part of the tile, the headline over it, found by what's under the text's middle; turned as text
+on the page's background, Apple's went light on its light photos), and anything still too close to what's behind
+it gets base's or text's; an SVG that blended into the page
 (Classroom's rounded corner, drawn in its white) blends in still. Both are read with Bifrost's stylesheets out of
 the way for a moment (no frame is drawn in between), from a copy of the page's list of them: the list is the
 page's own, the same one each time it's read, so what was read of it was what it was set to next, Bifrost's
@@ -436,7 +459,10 @@ mode), so Bifrost's stylesheets (Catppuccin for every site's, and your styles fo
 while it's written, and back before the next frame is drawn. A page drawn on a canvas (Google
 Docs: white paper, or black ink on nothing; Sheets' grid, its pale fills too, looked at again till it's all
 drawn; a canvas the page puts in, as Sheets does for each sheet you switch to, looked at just before each of the
-next frames is drawn, so it's turned in the frame it's drawn in, not shown white for a quarter of a second first)
+next frames is drawn, so it's turned in the frame it's drawn in, not shown white for a quarter of a second first;
+and one that's there blank from the start and drawn on later, as Sheets' grid is once the spreadsheet is in: the
+page's own drawing says so, at most twice a second, and it's looked at just before the next frames are drawn too,
+where it was shown white for half a second and more, till a look a second and a half later)
 has its lightness turned around by an SVG filter, white to base and black to text, and so has a preview
 of a document on Google's apps (Docs' and Drive's, Classroom's attachments: from another site, so the main process
 looks at it on the screen and says only whether it's paper); dark mode for websites does the same (to Chromium's

@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const { DEFAULTS, deepMerge, setPath, getPath, clone } = require('../shared/defaults');
 
 // One-time changes to settings saved by older versions. settingsVersion records which have run.
-const SETTINGS_VERSION = 6;
+const SETTINGS_VERSION = 7;
 function migrate(raw) {
   const v = Number(raw.settingsVersion) || 1;
   if (v < 2) {
@@ -51,6 +51,13 @@ function migrate(raw) {
       const at = ap.toolbar.indexOf('adblock') >= 0 ? ap.toolbar.indexOf('adblock') : ap.toolbar.indexOf('menu');
       if (at >= 0) ap.toolbar.splice(at, 0, 'vpn'); else ap.toolbar.push('vpn');
     }
+  }
+  if (v < 7 && raw.appearance && raw.appearance.webTheme === 'light') {
+    // Up to 0.46, websites were told Bifrost's theme's light or dark where dark mode for websites was off (the
+    // default, "Like Bifrost's theme"): with a dark theme, turning dark mode off changed nothing on a site with a
+    // dark theme of its own. Now dark mode for websites decides, and where it's off they're light by default
+    // ('browser'), which is what "Light" was.
+    raw.appearance.webTheme = 'browser';
   }
   raw.settingsVersion = SETTINGS_VERSION;
   return raw;
