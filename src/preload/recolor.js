@@ -994,6 +994,33 @@ function startEngine() {
   };
   // (on: true, false, or 'chosen': Bifrost's dark mode chosen for the site, main/web-theme.js)
   const setDark = (on) => { chromiumDark = !!on; darkChosen = on === 'chosen'; dark.set(chromiumDark && !recolorCfg, darkChosen); inkNow(); };
+  // What's copied (Ctrl+C, Cut) is in the page's own colors: Chromium writes the colors the selection is shown in
+  // into what's copied, and Catppuccin's light text (Catppuccin for every site's, or one of your styles'), pasted
+  // into Google Sheets, became the cells' own color: white on Sheets' white, and dark on dark once dark mode turned
+  // Sheets' canvas around. Bifrost's stylesheets are out of the way while it's written (right after the event),
+  // and back before the next frame is drawn. (A page that writes what's copied itself, as Docs and Sheets do,
+  // writes its own colors anyway.)
+  let aside = null;
+  const mine = (x) => x === globalThis.__bifrostSiteSheet || !!(engine && engine.ours(x));
+  const back = () => {
+    if (!aside) return;
+    const was = aside;
+    aside = null;
+    try { document.adoptedStyleSheets = [...[...document.adoptedStyleSheets].filter((x) => !mine(x)), ...was.filter(mine)]; } catch { /* gone */ }
+    if (engine) engine.arrange();
+  };
+  const copying = () => {
+    if (aside) return;
+    let cur;
+    try { cur = [...document.adoptedStyleSheets]; } catch { return; }
+    if (!cur.some(mine)) return;
+    try { document.adoptedStyleSheets = cur.filter((x) => !mine(x)); } catch { return; }
+    aside = cur;
+    requestAnimationFrame(back);
+    setTimeout(back, 100);
+  };
+  window.addEventListener('copy', copying, true);
+  window.addEventListener('cut', copying, true);
   try { Object.defineProperty(globalThis, '__bifrostRecolor', { get: () => (engine ? engine.stats : null), configurable: true }); } catch { /* there */ }
   try { Object.defineProperty(globalThis, '__bifrostInk', { get: () => (ink ? ink.stats : null), configurable: true }); } catch { /* there */ }
   try { Object.defineProperty(globalThis, '__bifrostDark', { get: () => dark.stats, configurable: true }); } catch { /* there */ }
@@ -2864,5 +2891,6 @@ function makeEngine(core, win, env) {
   return {
     setConfig, stats: S.stats, on: () => S.on,
     arrange: () => { if (S.on) { const sc = S.scopes.get(document); if (sc) arrange(sc); } },
+    ours: (sh) => S.ours.has(sh),
   };
 }

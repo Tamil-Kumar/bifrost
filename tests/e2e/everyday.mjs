@@ -942,6 +942,18 @@ try {
     await esc();
   });
 
+  await R.step('a screenshot of the page is copied to the clipboard as a picture, and saved', async () => {
+    await open(site.url + '/b.html?shot'); await sleep(900);
+    await t.main(({ clipboard }) => clipboard.writeText('nothing yet'));
+    await t.ui(() => window.__wbTest.command('screenshot')); await sleep(1500);
+    const types = await t.main(async ({ clipboard }) => (await clipboard.read()).flatMap((it) => it.types));
+    assert(types.includes('image/png'), 'on the clipboard: ' + JSON.stringify(types));
+    const png = await t.main(async ({ clipboard }) => { for (const it of await clipboard.read()) if (it.types.includes('image/png')) return (await it.getType('image/png')).size; return 0; });
+    assert(png > 1000, 'the picture: ' + png + ' bytes');
+    const toast = await t.ui(() => [...document.querySelectorAll('.toast')].map((e) => e.textContent).join(' | '));
+    assert(/copied to the clipboard and saved/.test(toast), 'the toast: ' + toast);
+  });
+
   await R.step('a private window keeps nothing: no history', async () => {
     await t.ui(() => window.__wbTest.command('newPrivateWindow')); await sleep(2500);
     const priv = await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);

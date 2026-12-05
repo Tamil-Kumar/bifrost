@@ -139,6 +139,7 @@ const YTLIKE_CTP = `/* ==UserStyle==
 const ROWS = `<!doctype html><html><head><meta charset=utf-8><title>Rows that open</title>
 <style>body{margin:0;background:#ffffff;color:#222222;font:16px sans-serif} .row{padding:12px;border-bottom:1px solid #dddddd} .pic{width:400px;height:100px;background:url(/banner.png) center/cover;position:relative} .pic b{position:absolute;left:12px;bottom:8px;color:#ffffff} .row svg{width:24px;height:24px} canvas{display:block;width:600px;height:300px}</style></head>
 <body><div id=rows><div class=row>Round 1</div></div><div id=sheet></div>
+<p id=copyme style="color:#222222">fw --- ethics of care <a href="#cite" style="color:#1a0dab">Wellspring 24</a> <span style="background:#fff3cd">mammoths</span></p>
 <script>
 window.addRow = (i) => { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = '<div class=pic><b id=pt' + i + '>Round ' + i + '</b></div><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4z" fill="#5f6368"/></svg> notes ' + i; document.getElementById('rows').appendChild(d); };
 window.newSheet = () => new Promise((done) => {
@@ -504,7 +505,9 @@ try {
     try {
       await t.ui(async (u) => { const st = await import('./js/state.js'); st.emit('panel-add-web', { url: u, title: 'Plain' }); }, 'http://plain.test/?panel');
       await until(panelWc, 8000, 'the side panel’s website');
-      const d = await until(async () => { const l = await panelLook(); return l && dark(l.mid) && l.top > 180 ? l : null; }, 6000, 'dark in the side panel').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await panelLook())); });
+      // (what Bifrost decided for it, when it isn't)
+      const why = () => t.main(({ webContents }) => { const w = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.__wbPanel && /plain\.test/.test(w.getURL())); if (!w) return 'no panel'; const wt = global.__require('./web-theme'); return JSON.stringify({ url: w.getURL(), loading: w.isLoading(), told: wt.darkModeOn(w), want: wt.perTab(w.getURL(), w), dbg: w.debugger.isAttached(), type: w.getType() }); });
+      const d = await until(async () => { const l = await panelLook(); return l && dark(l.mid) && l.top > 180 ? l : null; }, 6000, 'dark in the side panel').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await panelLook()) + ' ' + (await why())); });
       assert(d.bg === '#121212', 'its backdrop: ' + d.bg);
       await set('webStyles.recolor', true);
       await until(async () => { const l = await panelLook(); return l && l.bg === '#1e1e2e' && l.mid.every((v, i) => Math.abs(v - [0x1e, 0x1e, 0x2e][i]) <= 3) && l.top > 150 ? l : null; }, 6000, 'Catppuccin in the side panel, its letters light').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await panelLook())); });
@@ -1240,6 +1243,33 @@ try {
     const turned = [];
     for (let k = 0; k < 4; k++) turned.push(await inTab(r.id, 'newSheet()'));
     assert(turned.every(Boolean), 'each new grid turned the frame it was drawn in: ' + JSON.stringify(turned));
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), r.id);
+  });
+
+  await R.step('what’s copied from a page in Catppuccin’s colors is in the page’s own colors (pasted into Google Sheets, Catppuccin’s light text was kept as the cells’ own color: white on Sheets’ white, and dark on dark in dark mode), and the page stays in Catppuccin’s colors as it’s copied', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    const P = CAT.PALETTES.mocha;
+    const hex = (h) => `rgb(${parseInt(h.slice(1, 3), 16)}, ${parseInt(h.slice(3, 5), 16)}, ${parseInt(h.slice(5, 7), 16)})`;
+    const r = await openTo('http://rows.test/?copy', 'http://rows.test/?copy');
+    await front(r.id);
+    await until(async () => (await inTab(r.id, "getComputedStyle(document.getElementById('copyme')).color")) !== 'rgb(34, 34, 34)', 6000, 'the paragraph in Catppuccin’s colors');
+    const shown = await inTab(r.id, "JSON.stringify([getComputedStyle(document.getElementById('copyme')).color, getComputedStyle(document.querySelector('#copyme a')).color])");
+    // Copied (as Ctrl+C does), every frame from then on watched (just before it's drawn: a frame callback asked
+    // for as it's copied runs after Bifrost's, which puts its stylesheets back).
+    await inTab(r.id, "getSelection().selectAllChildren(document.getElementById('copyme')); window.__frames = []; addEventListener('copy', () => { const t0 = performance.now(); const tick = () => { window.__frames.push(getComputedStyle(document.body).backgroundColor); if (performance.now() - t0 < 600) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }, { once: true }); true");
+    await t.main(async ({ webContents, clipboard }, id) => { await clipboard.writeText('nothing yet'); webContents.fromId(id).copy(); }, r.id);
+    await sleep(800);
+    // (this Electron's clipboard: items, as the web's)
+    const html = await t.main(async ({ clipboard }) => { for (const it of await clipboard.read()) if (it.types.includes('text/html')) return (await it.getType('text/html')).text(); return ''; });
+    const text = await t.main(({ clipboard }) => clipboard.readText());
+    assert(/fw --- ethics of care/.test(text), 'copied: ' + text);
+    for (const c of [P.text, P.lavender, P.blue, P.base, P.surface0]) assert(!html.includes(hex(c)), 'Catppuccin’s ' + hex(c) + ' in what was copied: ' + html.slice(0, 600) + ' (shown ' + shown + ')');
+    assert(html.includes('rgb(34, 34, 34)') && html.includes('rgb(26, 13, 171)'), 'the page’s own colors in what was copied: ' + html.slice(0, 600));
+    const frames = JSON.parse(await inTab(r.id, 'JSON.stringify(window.__frames)'));
+    assert(frames.length > 3 && frames.every((c) => c === hex(P.base)), 'the page as it was copied, frame by frame: ' + JSON.stringify(frames));
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);
     await t.main(({ webContents }, id) => webContents.fromId(id).close(), r.id);

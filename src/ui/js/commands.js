@@ -46,7 +46,7 @@ async function screenshot(t, full = false) {
   try {
     const r = await V.guest(t, 'screenshot', { full });
     toast({
-      text: 'Screenshot copied to the clipboard and saved', iconName: 'camera', timeout: 6000,
+      text: r && r.copied === false ? 'Screenshot saved (it couldn’t be copied)' : 'Screenshot copied to the clipboard and saved', iconName: 'camera', timeout: 6000,
       actions: r && r.file ? [{ label: 'Open', action: () => wb.invoke('screenshot:open', r.file, false) }, { label: 'Show', action: () => wb.invoke('screenshot:open', r.file, true) }] : [],
     });
   } catch (e) { toast({ text: 'Couldn’t take a screenshot: ' + e.message, iconName: 'warn' }); }

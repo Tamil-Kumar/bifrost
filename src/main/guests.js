@@ -937,7 +937,13 @@ async function screenshot(guest, { full = false } = {}) {
   if (full) img = await fullPageCapture(guest).catch(() => null);
   if (!img || img.isEmpty()) img = await guest.capturePage();
   if (!img || img.isEmpty()) throw new Error('there was nothing to capture');
-  clipboard.write({ image: img });
+  // (this Electron's clipboard takes items, as the web's does: the picture as a PNG. It refuses write({ image })
+  // as it was written before, and the screenshot was saved but never copied)
+  let copied = true;
+  try {
+    const { ClipboardItem } = require('electron');
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
+  } catch (e) { copied = false; console.warn('[screenshot] not copied:', e.message); }
   const dir = screenshotDir();
   fs.mkdirSync(dir, { recursive: true });
   let host = 'page';
@@ -947,7 +953,7 @@ async function screenshot(guest, { full = false } = {}) {
   const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
   const file = path.join(dir, `${host.replace(/[^\w.-]+/g, '_')} ${stamp}.png`);
   fs.writeFileSync(file, img.toPNG());
-  return { file };
+  return { file, copied };
 }
 
 // ------------------------------------------------------------------ reader view

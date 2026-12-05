@@ -82,7 +82,9 @@ mouse over Bifrost's own window), PDFs, pop-ups, Leave site?, permissions and th
 Ctrl+Tab's list of tabs and Ctrl+Tab after Ctrl+W, the side panel and its side bar (websites there: cookies, staying loaded, links, permission
 questions, notifications, dialogs; arranging it: its + off with its menu, its row in Settings → Toolbar & sidebar; its buttons and
 the sidebar's bottom row evenly spaced, collapsed and open), find, zoom,
-context menu, tab dragging in every tab layout and pinning, the tab group line, private windows), `extensions` (MV3 service worker APIs,
+context menu, tab dragging in every tab layout and pinning, the tab group line, a screenshot copied to the clipboard as a
+picture (this Electron's clipboard takes items, as the web's does, and refused it as it was written before) and saved,
+private windows), `extensions` (MV3 service worker APIs,
 onInstalled, storage and alarm events in the worker, context menus, popups and a popup in the side panel, Dark Reader, Stylus with a
 usercss theme on a local YouTube stand-in, site styles; an extension shaped like Claude's, tests/fixtures/ext-agent: its side panel
 for one tab, tab groups, chrome.debugger and the window's notice, its site messaging it from a tab and from its side panel
@@ -149,7 +151,8 @@ account menu (a frame from another of Google's sites, shown when it's opened) th
 doesn't take on in Catppuccin's colors a moment after it's shown, and from the start after that, the site's own
 pages left to the style; a page that changes as it's used (rows opened with white letters over a picture and an
 icon in SVG) not one frame in its own colors, and a new canvas drawn a frame later (Sheets' grid for another
-sheet) turned in the frame it's drawn in;
+sheet) turned in the frame it's drawn in; what's copied from a page in Catppuccin's colors in the page's own colors,
+the page not one frame out of Catppuccin's;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
@@ -424,7 +427,11 @@ color, and anything still too close to what's behind it gets base's or text's; a
 the way for a moment (no frame is drawn in between), from a copy of the page's list of them: the list is the
 page's own, the same one each time it's read, so what was read of it was what it was set to next, Bifrost's
 stylesheets didn't come back, and the page showed its own colors until they were put in again, up to ten seconds
-later, each time rows opened (openCaselist) or Sheets' toolbar changed. A page drawn on a canvas (Google
+later, each time rows opened (openCaselist) or Sheets' toolbar changed. What's copied (Ctrl+C, Cut) is in the
+page's own colors too: Chromium writes the colors the selection is shown in into what's copied, and Catppuccin's
+light text pasted into Google Sheets became the cells' own color (white on Sheets' white, dark on dark in dark
+mode), so Bifrost's stylesheets (Catppuccin for every site's, and your styles for the site) are out of the way
+while it's written, and back before the next frame is drawn. A page drawn on a canvas (Google
 Docs: white paper, or black ink on nothing; Sheets' grid, its pale fills too, looked at again till it's all
 drawn; a canvas the page puts in, as Sheets does for each sheet you switch to, looked at just before each of the
 next frames is drawn, so it's turned in the frame it's drawn in, not shown white for a quarter of a second first)
