@@ -24,8 +24,5 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
-      - name: Google's rules for buttons that are on
-        run: |
-          mkdir -p ~/sv && cd ~/sv
-          for c in https://docs.google.com/static/document/client/css/2313550191-KixCss_ltr.css https://docs.google.com/static/spreadsheets2/client/css/1739913448-waffle_k_ltr.css; do curl -sSfL "$c" >> all.css || echo "failed $c"; done
-          python3 $GITHUB_WORKSPACE/tests/e2e/scratch-cssrules.py all.css | sort | uniq | head -120
+      - name: Where Docs' picker comes from
+        run: sh $GITHUB_WORKSPACE/tests/e2e/scratch-picker.sh 2>&1 | cut -c1-400
