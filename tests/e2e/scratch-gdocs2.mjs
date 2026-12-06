@@ -72,6 +72,17 @@ const visit = async (url, run, rules) => {
   await shot(`${run} ${host} toolbar`, 240);
   const small = await js(id, SMALL);
   try { for (const x of JSON.parse(small)) log(run, host, 'small', JSON.stringify(x).slice(0, 600)); } catch { log(run, host, 'small?', String(small).slice(0, 1500)); }
+  // What Bifrost was asked to give back in text's colors and made of it (Catppuccin), and the ink's counts (dark mode).
+  const asked = await t.main(async () => {
+    const ws = global.__bifrost.webStyles;
+    const out = [];
+    for (const [k, v] of ws.icons || []) out.push((k.split('\u0001')[0].slice(0, 8)) + ' ' + (k.split('\u0001')[1] || k).slice(-90) + ' => ' + (v.wait ? 'waiting' : v.data ? 'made (' + v.data.length + ')' : 'NOT'));
+    return out.slice(-30);
+  });
+  for (const a of asked) log(run, host, 'picture', a);
+  log(run, host, 'ink', await js(id, 'JSON.stringify(globalThis.__bifrostInk || null)'));
+  log(run, host, 'marks', await js(id, "JSON.stringify([...document.querySelectorAll('[data-bifrost-ink]')].map((e) => e.getAttribute('data-bifrost-ink')).reduce((m, k) => (m[k] = (m[k] || 0) + 1, m), {}))"));
+  log(run, host, 'vars', await js(id, "JSON.stringify([...document.adoptedStyleSheets].flatMap((s) => [...s.cssRules]).filter((r) => /--bifrost-icon-/.test(r.cssText.slice(0, 40))).map((r) => r.cssText.slice(0, 60) + '… ' + r.cssText.length))"));
   if (rules) {
     // Google's stylesheets (fetched again here: some can't be read by the page): rules with a picture, by sprite,
     // and the ones for the toolbar's buttons.
@@ -108,7 +119,7 @@ const visit = async (url, run, rules) => {
 };
 try {
   await sleep(3000);
-  let first = true;
+  let first = false;
   for (const run of RUNS) {
     await set('webStyles.dark', MODE[run].dark);
     await set('webStyles.recolor', MODE[run].recolor);

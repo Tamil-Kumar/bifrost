@@ -24,15 +24,13 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
-      - name: Google's SVGs
+      - name: In Bifrost
         working-directory: tests/e2e
+        env:
+          ELECTRON: /home/runner/cache/electron-linux/electron
+          OUT: /home/runner/bf-test/shots
+          PROFILES: /home/runner/bf-test/profiles
+          RUNS: 'every,dark'
         run: |
-          mkdir -p ~/sv && cd ~/sv
-          for c in https://docs.google.com/static/document/client/css/2313550191-KixCss_ltr.css https://docs.google.com/static/spreadsheets2/client/css/1739913448-waffle_k_ltr.css; do curl -sSfL "$c" >> all.css || echo "failed $c"; done
-          grep -o 'url([^)]*\.svg[^)]*)' all.css | sed -E 's/^url\(["'"'"']?//; s/["'"'"']?\)$//' | sort -u > urls.txt
-          echo https://www.gstatic.com/docs/documents/images/building-blocks-sidebar-promo.svg >> urls.txt
-          echo https://www.gstatic.com/images/branding/googlelogo/svg/googlelogo_clr_74x24px.svg >> urls.txt
-          wc -l urls.txt
-          i=0; while read u; do case "$u" in //*) u="https:$u";; /*) u="https://docs.google.com$u";; esac; i=$((i+1)); curl -sSfL -o "$i-$(basename "${u%%\?*}")" "$u" || echo "failed $u"; done < urls.txt
-          ls | head -80
-          node $GITHUB_WORKSPACE/tests/e2e/scratch-svgstats.cjs ~/sv/*.svg | cut -c1-600
+          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
+          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-gdocs2.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

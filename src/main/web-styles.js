@@ -62,6 +62,8 @@ const BROAD = 8;                    // …and so many sites is many
 const MISSED_FOR = 7 * 24 * 3600e3; // a site where Catppuccin's style doesn't take: Catppuccin for every site there this long
 // (the color work of Catppuccin for every site, which the pages run: loaded the first time a picture is looked at)
 let coreCache = null;
+// A picture as a data: address (null if it's longer than an address can be in Chromium, 2 MB: it wouldn't show)
+const dataUrl = (type, buf) => { const u = 'data:' + type + ';base64,' + buf.toString('base64'); return u.length < 2000000 ? u : null; };
 const recolorCore = () => coreCache || (coreCache = require(RECOLOR_PRELOAD));
 
 // An address on your own network (or this computer).
@@ -666,10 +668,32 @@ class WebStyles extends EventEmitter {
     if (!page || !url) return null;
     const pal = this.recolorFor(page, event.sender.getURL());
     if (!pal) return null;
-    const key = pal.key + '\u0001' + url;
+    return this.iconKept(pal.key + '\u0001' + url, () => this.iconMake(event.sender.session, url, page, pal));
+  }
+
+  // In Chromium's dark mode (makeInk asks): an icon drawn from a sheet of icons in SVG (a sprite: Google's, for
+  // Docs' and Sheets' toolbars), which Chromium's dark mode leaves as it is (it turns an SVG it draws whole, not
+  // one it draws a part of), its dark gray glyphs on the page it darkened. Read as icons are, and given back with
+  // its dark grays light (core.svgSheetDark); null for anything else, and where dark mode isn't on.
+  async darkIconFetch(event, url) {
+    const wc = event && event.sender;
+    if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !url) return null;
+    if (!require('./web-theme').darkModeOn(wc)) return null;
+    const page = this.framePage(event.senderFrame, wc.getURL());
+    if (!isWeb(page)) return null;
+    return this.iconKept('dark\u0001' + url, async () => {
+      const r = await this.picRead(wc.session, url, page);
+      if (!r || !r.svg) return null;
+      const out = recolorCore().svgSheetDark(r.body.toString('utf8'));
+      return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
+    });
+  }
+
+  // (what's made of a picture, kept: the newest, as many and as much as ICON_COUNT and ICON_ALL say)
+  iconKept(key, make) {
     const e = this.icons.get(key);
     if (e) return e.wait || e.data;
-    const wait = this.iconMake(event.sender.session, url, page, pal).catch(() => null).then((data) => {
+    const wait = Promise.resolve().then(make).catch(() => null).then((data) => {
       this.icons.set(key, { data, at: Date.now() });
       this.iconBytes += data ? data.length : 0;
       // (the oldest go first: at most this many, and this much)
@@ -685,7 +709,8 @@ class WebStyles extends EventEmitter {
     return wait;
   }
 
-  async iconMake(ses, url, page, pal) {
+  // A picture (a data: address, or read as stylesheets are): { body, svg } (null: none, or too big).
+  async picRead(ses, url, page) {
     let body, type;
     const d = /^data:([^;,]*)((?:;[^;,]*)*),/i.exec(url);
     if (d) {
@@ -698,12 +723,19 @@ class WebStyles extends EventEmitter {
       type = r.type;
     }
     if (!body || !body.length || body.length > PIC_MAX) return null;
+    return { body, svg: /svg/i.test(type) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype[^>]*>\s*)?<svg\b/i.test(body.slice(0, 400).toString('utf8')) };
+  }
+
+  async iconMake(ses, url, page, pal) {
+    const r = await this.picRead(ses, url, page);
+    if (!r) return null;
+    const body = r.body;
     const core = recolorCore();
     let P = this.iconPalettes.get(pal.key);
     if (!P) { P = core.prepare(pal.palette); this.iconPalettes.set(pal.key, P); }
-    if (/svg/i.test(type) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg\b/i.test(body.slice(0, 400).toString('utf8'))) {
+    if (r.svg) {
       const out = core.svgText(P, body.toString('utf8'));
-      return out ? 'data:image/svg+xml;base64,' + Buffer.from(out, 'utf8').toString('base64') : null;
+      return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
     }
     const img = nativeImage.createFromBuffer(body);
     if (img.isEmpty()) return null;
@@ -711,7 +743,7 @@ class WebStyles extends EventEmitter {
     if (!width || !height || width * height > 1200000) return null;
     const px = img.toBitmap();
     if (!core.recolorIcon(P, px, width, height)) return null;
-    return 'data:image/png;base64,' + nativeImage.createFromBitmap(px, { width, height }).toPNG().toString('base64');
+    return dataUrl('image/png', nativeImage.createFromBitmap(px, { width, height }).toPNG());
   }
 
   // A picture: { body, type }, through the same six at a time as stylesheets, redirects looked at first.
