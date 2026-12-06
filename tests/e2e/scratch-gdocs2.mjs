@@ -56,6 +56,11 @@ const SMALL = `JSON.stringify((() => {
   }
   return out;
 })())`;
+const AT = (pts) => `JSON.stringify(${JSON.stringify(pts)}.map(([x, y]) => [x + ',' + y, document.elementsFromPoint(x, y).slice(0, 6).map((e) => {
+  const cs = getComputedStyle(e), b = getComputedStyle(e, '::before'), r = e.getBoundingClientRect();
+  const u = (v) => (/url\\(/.test(v) ? v.replace(/^.*\\//, '').slice(0, 60) : v === 'none' ? '' : v.slice(0, 40));
+  return e.localName + (e.id ? '#' + e.id : '') + '.' + String(e.className && e.className.baseVal !== undefined ? e.className.baseVal : e.className).trim().split(/\\s+/).slice(0, 5).join('.') + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' bg[' + u(cs.backgroundImage) + ' @' + cs.backgroundPosition + '] before[' + u(b.backgroundImage) + ' ' + b.content.slice(0, 12) + ' ' + b.width + '] mask[' + u(cs.webkitMaskImage) + '] op ' + cs.opacity + ' filter ' + cs.filter.slice(0, 30) + ' color ' + cs.color + (e.getAttribute('aria-disabled') ? ' aria-disabled=' + e.getAttribute('aria-disabled') : '') + (e.getAttribute('data-bifrost-ink') ? ' ink=' + e.getAttribute('data-bifrost-ink') : '');
+})]))`;
 const HREFS = `JSON.stringify([...new Set([...document.styleSheets].map((s) => s.href).concat([...document.querySelectorAll('link[rel~=stylesheet]')].map((l) => l.href)).filter(Boolean))])`;
 const WANT = /bold|italic|underline|text-?color|highlight|insert-?link|link|comment|image|align|spacing|checklist|bullet|number|history|revision|meet|video|undo|redo|print|search|paint|format|zoom|offline|cloud|outline|back/i;
 const visit = async (url, run, rules) => {
@@ -70,6 +75,8 @@ const visit = async (url, run, rules) => {
   await sleep(7000);
   log(run, host, 'title', await js(id, 'document.title'));
   await shot(`${run} ${host} toolbar`, 240);
+  const pts = host === 'sheets' ? [[42, 85], [76, 85], [107, 85], [129, 85], [395, 85]] : [[337, 22], [33, 87], [990, 30]];
+  try { for (const [p, list] of JSON.parse(await js(id, AT(pts)))) { log(run, host, 'at', p); for (const x of list) log(run, host, '   ', x.slice(0, 700)); } } catch (e) { log(run, host, 'at?', e.message); }
   const small = await js(id, SMALL);
   try { for (const x of JSON.parse(small)) log(run, host, 'small', JSON.stringify(x).slice(0, 600)); } catch { log(run, host, 'small?', String(small).slice(0, 1500)); }
   // What Bifrost was asked to give back in text's colors and made of it (Catppuccin), and the ink's counts (dark mode).
