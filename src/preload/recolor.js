@@ -644,7 +644,7 @@ function makeCore() {
   // fills, strokes and stops, and what it draws in without saying (black; currentColor, which is black in a
   // picture) in text's color too. null: nothing to change, or it's art (a logo: three colors or more), kept.
   //   A sheet of icons (a sprite: Google's, for Docs' and Sheets' toolbars, is a thousand glyphs in one dark gray
-  // and a few icons in colors, Meet's, Drive's, some white) is art by its colors, and was kept whole: its glyphs
+  // and a few icons in colors, Google's products', some white) is art by its colors, and was kept whole: its glyphs
   // dark gray on a dark page. On a dark palette, its dark grays are turned (the glyphs: text's color, and what's
   // drawn in black without saying) and its colors and whites kept.
   const SVG_ATTR = /\b(fill|stroke|stop-color|flood-color|color)(\s*=\s*)(['"])([^'"]*)\3/gi;
@@ -977,8 +977,9 @@ function makeCore() {
       if (!(p.charCodeAt(0) === 45 && p.charCodeAt(1) === 45)) {
         p = p.toLowerCase();
         if (MASK.has(p) && /url\(|image-set\(/i.test(decl)) masked = true;
-        // (background-clip: text kept: that rule's background is its text's color, a gradient on letters)
-        if (!all && !ROLE.has(p) && p !== 'color-scheme' && p !== 'scrollbar-color' && !(CLIP.has(p) && /\btext\b/i.test(decl))) continue;
+        // (background-clip: text kept: that rule's background is its text's color, a gradient on letters; and a
+        // picture as what's drawn, content: url(): Google's icons are its sheet of icons so, on a ::before)
+        if (!all && !ROLE.has(p) && p !== 'color-scheme' && p !== 'scrollbar-color' && !(CLIP.has(p) && /\btext\b/i.test(decl)) && !(p === 'content' && /url\(/i.test(decl))) continue;
       }
       let v = decl.slice(colon + 1);
       let imp = false;
@@ -1589,7 +1590,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         `[${ATTR}="mask"]{filter:invert(1) hue-rotate(180deg)!important}` +
         // (a caret: what Chromium drew it as, dark gray for black, turned around, a little lighter)
         `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
-        [...sprites.values()].filter((e) => e.data).map(spriteRule).join('');
+        [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
@@ -1725,39 +1726,52 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (hide) { el.setAttribute(ATTR, 'mask'); if (!had) stats.masks++; }
   }
   // An icon drawn from a sheet of icons in SVG, in Chromium's dark mode: given the sheet with its dark grays light,
-  // once the main process has made it (each sheet once a page: a rule of this stylesheet for all that draw it).
+  // once the main process has made it (each sheet once a page: a variable on the root that has it, and a rule for
+  // all that draw it). Drawn as a background (a sprite's way) or as what's drawn, content: url() (Docs' and Sheets'
+  // way: a ::before as big as the sheet, in a box an icon's size), by the element or its ::before or ::after:
+  // data-bifrost-ink="sprite-1", "sprite-1-before", "sprite-1-c-before" (content)…
   const sprites = new Map();   // a picture's address -> { n, data (undefined: asked; null: not one), waiting }
   let spriteN = 0;
-  const spriteRule = (e) => `[${ATTR}="sprite-${e.n}"],[${ATTR}="sprite-${e.n}-before"]::before,[${ATTR}="sprite-${e.n}-after"]::after{background-image:url("${e.data}")!important}`;
+  const spriteRule = (e) => {
+    const n = e.n, at = (k) => [`[${ATTR}="sprite-${n}${k}"]`, `[${ATTR}="sprite-${n}${k}-before"]::before`, `[${ATTR}="sprite-${n}${k}-after"]::after`].join(',');
+    return [`:root{--bifrost-sprite-${n}:url("${e.data}")}`, `${at('')}{background-image:var(--bifrost-sprite-${n})!important}`, `${at('-c')}{content:var(--bifrost-sprite-${n})!important}`];
+  };
   const SPRITE_URL = /^url\("((?:data:image\/svg\+xml[;,]|https?:\/\/)[^"]*)"\)$/i;
+  // (an element an icon's size, or in one: Docs' is as big as the sheet, its box 20x20; or not laid out yet)
+  const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
   function spriteOne(el, cs) {
     if (!sprite || el.hasAttribute(ATTR)) return;
+    let sized = null;
     for (const where of ['', 'before', 'after']) {
-      // (what's drawn before or after an element an icon's size, or not laid out yet: a toolbar shown later)
-      if (where && (el.offsetWidth > 64 || el.offsetHeight > 64)) return;
-      const img = (where ? win.getComputedStyle(el, '::' + where) : cs || getComputedStyle(el)).backgroundImage;
-      if (!img || img === 'none') continue;
-      // (one picture, an SVG: by its address, or a data: one)
-      const m = SPRITE_URL.exec(img);
-      if (!m || (!/^data:/i.test(m[1]) && !/\.svg(?:[?#]|$)/i.test(m[1]))) return;
-      const url = m[1];
-      let e = sprites.get(url);
-      if (!e) {
-        if (sprites.size >= 40) return;
-        e = { n: ++spriteN, data: undefined, waiting: [] };
-        sprites.set(url, e);
-        sprite(url).then((data) => {
-          e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
-          const list = e.waiting;
-          e.waiting = [];
-          if (!e.data || !mode || !mode.chromium) return;
-          try { sheet.insertRule(spriteRule(e), sheet.cssRules.length); } catch { /* fine */ }
-          for (const [x, w] of list) if (x.isConnected && !x.hasAttribute(ATTR)) { x.setAttribute(ATTR, 'sprite-' + e.n + (w ? '-' + w : '')); stats.sprites++; }
-        }, () => { e.data = null; });
+      if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
+      const st = where ? win.getComputedStyle(el, '::' + where) : cs || getComputedStyle(el);
+      for (const prop of ['backgroundImage', 'content']) {
+        const img = st[prop];
+        if (!img || img === 'none' || img === 'normal' || img.indexOf('url(') < 0) continue;
+        // (one picture, an SVG: by its address, or a data: one)
+        const m = SPRITE_URL.exec(img);
+        if (!m || (!/^data:/i.test(m[1]) && !/\.svg(?:[?#]|$)/i.test(m[1]))) return;
+        if (prop === 'content' && !where && !iconSized(el)) return;
+        const mark = 'sprite-' + '%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : '');
+        const url = m[1];
+        let e = sprites.get(url);
+        if (!e) {
+          if (sprites.size >= 40) return;
+          e = { n: ++spriteN, data: undefined, waiting: [] };
+          sprites.set(url, e);
+          sprite(url).then((data) => {
+            e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
+            const list = e.waiting;
+            e.waiting = [];
+            if (!e.data || !mode || !mode.chromium) return;
+            for (const r of spriteRule(e)) { try { sheet.insertRule(r, sheet.cssRules.length); } catch { /* fine */ } }
+            for (const [x, k] of list) if (x.isConnected && !x.hasAttribute(ATTR)) { x.setAttribute(ATTR, k.replace('%', e.n)); stats.sprites++; }
+          }, () => { e.data = null; });
+        }
+        if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
+        if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); stats.sprites++; }
+        return;
       }
-      if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, where]); return; }
-      if (e.data) { el.setAttribute(ATTR, 'sprite-' + e.n + (where ? '-' + where : '')); stats.sprites++; }
-      return;
     }
   }
   // A text caret the page draws (a bar with nothing in it, core.caretClass, drawn as a border or a background):
@@ -2037,6 +2051,7 @@ function makeEngine(core, win, env) {
   }
 
   const RELEVANT = /color|background|border|outline|shadow|fill|stroke|decoration|emphasis|column-rule|--|scheme/i;
+  const IMAGE_CONTENT = /content\s*:[^;]*url\(/i;
   const identOrString = (s) => (/^-?[_a-zA-Z][\w-]*$/.test(s) ? s : JSON.stringify(s));
   const group = (head, rules, base, depth) => {
     const kids = irOf(rules, base, 0, depth + 1);
@@ -2071,7 +2086,7 @@ function makeEngine(core, win, env) {
           const body = text.slice(open + 1, -1);
           if (body.indexOf('{') < 0 && !/["'\\]/.test(sel)) {
             // (most of a framework's rules say nothing about colors: margins, flex, display…)
-            if (!RELEVANT.test(body)) return null;
+            if (!RELEVANT.test(body) && !IMAGE_CONTENT.test(body)) return null;
             const decls = core.declarations(body, false);
             return decls.length ? { sel: sel.trim(), decls, kids: null } : null;
           }
@@ -2372,9 +2387,14 @@ function makeEngine(core, win, env) {
     for (const d of decls) {
       const p = d[0], v = d[1], bang = d[2] ? '!important' : '';
       if (core.CLIP.has(p) || p === '-bifrost-masked') continue;
-      if ((letters || masked || caret) && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
+      if ((letters || masked) && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
+      // (a caret's picture, a dropdown's: an icon still)
+      if (caret && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
       if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
       if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      // (a picture drawn as the content, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
+      // icons so, on a ::before as big as the sheet, inside a box an icon's size)
+      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
       if (isCustom(p)) {
         const codes = S.codes.get(p);
         if (codes) for (const c of codes) s += core.twin(p, c) + ':' + core.cached(P, 't', v, c, { base }) + bang + ';';
@@ -2644,7 +2664,7 @@ function makeEngine(core, win, env) {
         const uses = [];
         let role = letters && (prop === 'background-image' || prop === 'background-color') ? 't' : tok.r;
         if (caret) role = caretRole(role, prop);
-        const icon = role === 'b' && (prop === 'background' || prop === 'background-image') ? S.iconOf : null;
+        const icon = (role === 'b' || caret) && (prop === 'background' || prop === 'background-image') ? S.iconOf : null;
         want.set('--bifrost-c-' + tok.t, core.cached(S.P, 'v', v, role, { uses, base, icon, iv: S.iconGen }));
         for (const [nn, cc] of uses) addCode(nn, cc);
         tokens.push(tok.t);
