@@ -1170,6 +1170,17 @@ function startEngine() {
 const flatUp = (n) => n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.host) || null;
 // a is p or has it in it, drawn so (in a web component's shadow root, or shown in one's slot).
 function holdsFlat(a, p) { for (let q = p, k = 0; q && k < 400; q = flatUp(q), k++) if (q === a) return true; return false; }
+// The first element up from a node, in the tree it's drawn in, with a background of its own (mostly opaque, or a
+// picture or a gradient): what the node is drawn on. null: none (the page's own).
+function backdropEl(win, core, node) {
+  for (let e = flatUp(node), k = 0; e && k < 80; e = flatUp(e), k++) {
+    const st = win.getComputedStyle(e);
+    if (st.backgroundImage && st.backgroundImage !== 'none') return e;
+    const c = core.parse(st.backgroundColor);
+    if (c && c[3] >= 0.6) return e;
+  }
+  return null;
+}
 // Whether a picture is what shows under text at a point of the page (x, y: the middle of its first line): the
 // text on top there — under nothing that draws there (a link laid over a whole tile, as Apple's are) — and the
 // picture under it before anything with a background of its own. A web component's shadow root that has the
@@ -1849,11 +1860,10 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   }
   // What's behind an element, as the page has it: light (true), dark or a picture (false).
   function lightBehind(el) {
-    for (let e = el.parentElement, k = 0; e && k < 40; e = e.parentElement, k++) {
-      const cs = getComputedStyle(e);
-      if (/url\(/i.test(cs.backgroundImage)) return false;
-      const c = core.parse(cs.backgroundColor);
-      if (c && c[3] >= 0.5) return core.toLab(c[0], c[1], c[2])[0] > 0.75;
+    for (let e = flatUp(el), k = 0; e && k < 60; e = flatUp(e), k++) {
+      const f = fillAt(e, false);
+      if (f === 'picture') return false;
+      if (f) return core.toLab(f[0], f[1], f[2])[0] > 0.75;
     }
     return true;
   }
@@ -1885,10 +1895,11 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       }
     }
     if (!painted) return;
-    // (what's drawn under it there, as the page has it — a bar's background is often an element of its own laid
-    // under its icons, BBC's: they were turned dark on it — or, out of view, what it's in)
+    // (what it's in light, and what's drawn under it there too, as the page has it: a bar's background is often an
+    // element of its own laid under its icons, or its ::before, BBC's: they were turned dark on it)
+    if (!lightBehind(svg)) return;
     const b = backdropAt(svg, r);
-    if (b === undefined ? !lightBehind(svg) : b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75)) return;
+    if (b !== undefined && (b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75))) return;
     svg.setAttribute(ATTR, 'svg');
     stats.svgs++;
   }
@@ -1901,7 +1912,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // background (Microsoft's welcome, over its light photo). (The rest of the page stays as Chromium has it.)
   // (Chromium's numbers, measured: a background brighter than 205 is darkened, text darker than 150 turned light,
   // both as (299 r + 587 g + 114 b) / 1000; the light it's turned to is about 100 − 0.8 L* of the dark.)
-  const bright = (c) => (299 * c[0] + 587 * c[1] + 114 * c[2]) / 1000;
+  // (a whole number, as Chromium's: Amazon's yellow, 205.3, it leaves)
+  const bright = (c) => Math.floor((299 * Math.round(c[0]) + 587 * Math.round(c[1]) + 114 * Math.round(c[2])) / 1000);
   const yOfL = (L) => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3);
   const lOfY = (Y) => (Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y);
   const turnedY = (c) => yOfL(100 - 0.8 * lOfY(core.lum(c)));
@@ -1933,6 +1945,22 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     const c = core.parse(cs.backgroundColor);
     return c && c[3] >= 0.6 ? [c[0], c[1], c[2]] : null;
   }
+  // An element's background, or one its ::before or ::after draws over all of it, laid under its content (a bar's
+  // dark is often a ::before's: BBC's header).
+  function fillAt(e, big) {
+    const f = fillOf(getComputedStyle(e), e, big);
+    if (f) return f;
+    for (const which of ['::before', '::after']) {
+      let st;
+      try { st = win.getComputedStyle(e, which); } catch { continue; }
+      if (!st || st.content === 'none' || st.content === 'normal' || !/^(absolute|fixed)$/.test(st.position)) continue;
+      const w = parseFloat(st.width), h = parseFloat(st.height);
+      if (!(w >= e.offsetWidth * 0.9 && h >= e.offsetHeight * 0.9)) continue;
+      const p = fillOf(st, e, big);
+      if (p) return p;
+    }
+    return null;
+  }
   // What's behind a node, as the page has it, up the tree it's drawn in (a web component's text in the slot it's
   // shown in): [what, element]: the first mostly opaque background's color, or 'picture' (a background picture as
   // big as a photo), and the element that has it; [null, null]: none, the page's own.
@@ -1943,7 +1971,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (let e = flatUp(node), k = 0; e && k < 80; e = flatUp(e), k++) {
       if (memo.has(e)) { out = memo.get(e); break; }
       path.push(e);
-      const f = fillOf(getComputedStyle(e), e, true);
+      const f = fillAt(e, true);
       if (f) { out = [f, e]; break; }
     }
     for (const e of path) memo.set(e, out);
@@ -1961,7 +1989,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const e of stack) {
       if (e === el || el.contains(e)) continue;
       if (/^(img|video|canvas|picture|iframe)$/.test(e.localName)) return 'picture';
-      const f = fillOf(getComputedStyle(e), e, false);
+      const f = fillAt(e, false);
       if (f) return f;
     }
     return null;
@@ -2021,7 +2049,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     let tests = 0;
     for (const [n, el] of texts) {
       const cs = getComputedStyle(el);
-      if (cs.display === 'none' && el.localName !== 'slot') { keepDone.add(el); continue; }
+      // (not shown: looked at again later, once it may be)
+      if (cs.display === 'none' && el.localName !== 'slot') continue;
       const fg = core.parse(cs.color);
       // (text Chromium leaves as it is: light already, or see-through)
       if (!fg || fg[3] < 0.5 || bright(fg) >= 150) { keepDone.add(el); continue; }
@@ -3206,7 +3235,10 @@ function makeEngine(core, win, env) {
       try { const range = document.createRange(); range.selectNodeContents(t); r = range.getClientRects()[0] || null; } catch { r = null; }
       if (!r || !r.width || !r.height) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
+      let hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
+      // (a picture in what has the background the text is on, if anything up from it has one: Microsoft's
+      // "Business" is on its switch's own background, in a web component, and the photo is under that)
+      if (hit) { const at = backdropEl(win, core, t); if (at) hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el) && holdsFlat(at, p)); }
       if (!hit) { S.overDone.add(el); continue; }
       if (cx < 0 || cy < 0 || cx >= W || cy >= H) { S.overPending = true; continue; }
       S.overDone.add(el);

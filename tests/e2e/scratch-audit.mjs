@@ -192,7 +192,12 @@ const MARKS = `JSON.stringify((() => {
       if (st.visibility !== 'visible' || +st.opacity < 0.3) continue;
       let what = e.localName === 'img' ? 'src=' + (e.currentSrc || e.src || '').slice(0, 90) : e.outerHTML.replace(/\\s+/g, ' ').slice(0, 260);
       const fills = e.localName === 'svg' ? [...new Set([...e.querySelectorAll('path,rect,circle,polygon,text,use,g')].slice(0, 30).map((s) => getComputedStyle(s).fill + '/' + getComputedStyle(s).stroke))].slice(0, 6).join(' ') : '';
-      out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), nm(e), what, 'color:' + st.color + ' filter:' + st.filter + ' fills:' + fills + (e.closest('[data-bifrost-ink]') ? ' ink=' + e.closest('[data-bifrost-ink]').getAttribute('data-bifrost-ink') : '')]);
+      const up = (n) => n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.host) || null;
+      const pz = (x) => { const o = []; for (const w of ['::before', '::after']) { const q = getComputedStyle(x, w); if (q.content !== 'none' && q.content !== 'normal') o.push(w + '[' + q.position + ' ' + q.width + 'x' + q.height + ' bg:' + q.backgroundColor + (q.backgroundImage !== 'none' ? ' bi:' + q.backgroundImage.slice(0, 40) : '') + ']'); } return o.join(''); };
+      const one = (x) => { const q = getComputedStyle(x); return nm(x) + ' bg:' + q.backgroundColor + (q.backgroundImage !== 'none' ? ' bi:' + q.backgroundImage.slice(0, 40) : '') + pz(x); };
+      const chain = []; for (let x = up(e), k = 0; x && k < 10; x = up(x), k++) chain.push(one(x));
+      const r0 = e.getRootNode(); const under = (r0.elementsFromPoint ? r0 : document).elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2).filter((x) => x !== e && !e.contains(x)).slice(0, 6).map(one);
+      out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), nm(e), what, 'color:' + st.color + ' filter:' + st.filter + ' fills:' + fills + (e.closest('[data-bifrost-ink]') ? ' ink=' + e.closest('[data-bifrost-ink]').getAttribute('data-bifrost-ink') : '') + ' || UP ' + chain.join(' < ') + ' || UNDER ' + under.join(' | ')]);
       if (out.length >= 60) break;
     }
   }
