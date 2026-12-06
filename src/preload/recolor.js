@@ -978,7 +978,7 @@ function makeCore() {
         p = p.toLowerCase();
         if (MASK.has(p) && /url\(|image-set\(/i.test(decl)) masked = true;
         // (background-clip: text kept: that rule's background is its text's color, a gradient on letters; and a
-        // picture as what's drawn, content: url(): Google's icons are its sheet of icons so, on a ::before)
+        // picture as what's drawn, content: url(): Docs' icons are each Google's sheet of icons so, in a small box)
         if (!all && !ROLE.has(p) && p !== 'color-scheme' && p !== 'scrollbar-color' && !(CLIP.has(p) && /\btext\b/i.test(decl)) && !(p === 'content' && /url\(/i.test(decl))) continue;
       }
       let v = decl.slice(colon + 1);
@@ -1045,6 +1045,8 @@ function startEngine() {
   const blank = !isTop && /^about:(blank|srcdoc)$/.test(location.href);
   if (!/^(https?|file):$/.test(location.protocol) && !blank) return;
   const href = location.href;
+  // (this page has Bifrost's script: its page, if it's a frame, needn't run an engine for it, makeEngine frameIn)
+  try { Object.defineProperty(globalThis, '__bifrostRecolorStarted', { value: href, configurable: true }); } catch { /* there */ }
 
   // What the page starts with: one question for the page (shared with tab.js and adblock.js, in this world);
   // a frame asks without waiting, once for all three.
@@ -1558,9 +1560,10 @@ function CANVAS_TEXT(m) {
 // out as its own once turned around (CANVAS_TEXT, in the page's own world: mainWorld): light on the dark.
 //   In Chromium's dark mode, icons drawn from a sheet of icons in SVG (a sprite: Docs' and Sheets' toolbars are
 // Google's, a thousand glyphs in one dark gray): Chromium's dark mode turns an SVG it draws whole, and leaves one it
-// draws a part of as it is, its dark gray glyphs on the toolbar it darkened. The main process makes the sheet's
-// dark grays light (sprite: core.svgSheetDark, as a data: address, or null), and what draws it, the element or
-// its ::before or ::after, is given that (data-bifrost-ink="sprite-1", "sprite-1-before"…). And a text caret the
+// draws a part of as it is (or draws whole, big, as Docs does), its dark gray glyphs on the toolbar it darkened.
+// The main process makes the sheet's dark grays light (sprite: core.svgSheetDark, as a data: address, or null),
+// and what draws it, the element or its ::before or ::after, is given that (data-bifrost-ink="sprite-1",
+// "sprite-1-c", "sprite-1-before"…). And a text caret the
 // page draws (Docs': a border, black; core.caretClass) is turned around after Chromium has drawn it: Chromium's
 // dark mode draws a black line dark gray, and Docs' caret didn't show on its page.
 function makeInk(core, win, own, look, mainWorld, sprite) {
@@ -1573,7 +1576,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1590,13 +1593,15 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         `[${ATTR}="mask"]{filter:invert(1) hue-rotate(180deg)!important}` +
         // (a caret: what Chromium drew it as, dark gray for black, turned around, a little lighter)
         `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
+        `[${ATTR}="keep"]{color-scheme:only light!important}` +
         [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
       `[${ATTR}="mask"]{background-color:${p.subtext1}!important}`;
   }
-  const dark = () => !!mode && (mode.chromium || core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
+  // (in Chromium's dark mode: unless it leaves this page alone, as one that says it's only light)
+  const dark = () => !!mode && (mode.chromium ? !untouched() : core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
   // Light text on a light part of a canvas, drawn so it comes out light once turned around (CANVAS_TEXT): with the
   // colors the canvas's filter (css()) takes white and black to, while it's on.
   let textKey = '', textAny = false;
@@ -1728,8 +1733,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // An icon drawn from a sheet of icons in SVG, in Chromium's dark mode: given the sheet with its dark grays light,
   // once the main process has made it (each sheet once a page: a variable on the root that has it, and a rule for
   // all that draw it). Drawn as a background (a sprite's way) or as what's drawn, content: url() (Docs' and Sheets'
-  // way: a ::before as big as the sheet, in a box an icon's size), by the element or its ::before or ::after:
-  // data-bifrost-ink="sprite-1", "sprite-1-before", "sprite-1-c-before" (content)…
+  // way: each icon an element as big as the sheet, in a box an icon's size), by the element or its ::before or
+  // ::after: data-bifrost-ink="sprite-1", "sprite-1-before", "sprite-1-c" (content)…
   const sprites = new Map();   // a picture's address -> { n, data (undefined: asked; null: not one), waiting }
   let spriteN = 0;
   const spriteRule = (e) => {
@@ -1752,7 +1757,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         const m = SPRITE_URL.exec(img);
         if (!m || (!/^data:/i.test(m[1]) && !/\.svg(?:[?#]|$)/i.test(m[1]))) return;
         if (prop === 'content' && !where && !iconSized(el)) return;
-        const mark = 'sprite-' + '%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : '');
+        const mark = 'sprite-%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : '');
         const url = m[1];
         let e = sprites.get(url);
         if (!e) {
@@ -1828,6 +1833,184 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     svg.setAttribute(ATTR, 'svg');
     stats.svgs++;
   }
+  // Text Chromium's dark mode makes unreadable. It darkens a page's light backgrounds and leaves the rest as they
+  // are (one in a middle or a bright color, as Hacker News' orange bar and Purdue's gold buttons are; a photo),
+  // and turns the page's dark text light: light on those (white on Purdue's gold, 1.9:1; only in a box with
+  // rounded corners does Chromium keep it dark). Such text keeps the page's own colors (data-bifrost-ink="keep":
+  // color-scheme: only light, which Chromium's dark mode leaves alone): on a background it leaves, where the
+  // page's colors read better than its own; over a big picture, its own or one laid under it (Microsoft's welcome,
+  // over its light photo). (The rest of the page stays as Chromium has it.)
+  // (Chromium's numbers, measured: a background brighter than 205 is darkened, text darker than 150 turned light,
+  // both as (299 r + 587 g + 114 b) / 1000; the light it's turned to is about 100 − 0.8 L* of the dark.)
+  const bright = (c) => (299 * c[0] + 587 * c[1] + 114 * c[2]) / 1000;
+  const yOfL = (L) => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3);
+  const lOfY = (Y) => (Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y);
+  const turnedY = (c) => yOfL(100 - 0.8 * lOfY(core.lum(c)));
+  let keepDone = new WeakSet();     // a text's element, told for good
+  const keepRoots = new Set();      // shadow roots given the stylesheet, for what's marked in them
+  let keepPending = false, keepTimer = 0, keepScrolls = 0;
+  // A page Chromium's dark mode leaves alone: one that says it's only light (Apple's), unless that's been taken
+  // off (makeDarkWatch, where you chose dark mode for its site).
+  const untouched = () => {
+    try {
+      const root = getComputedStyle(document.documentElement).colorScheme || '';
+      const s = root && root !== 'normal' ? root : [...document.querySelectorAll('meta[name="color-scheme" i]')].map((m) => m.content || '').join(' ');
+      return /\bonly\b/i.test(s) && /\blight\b/i.test(s) && !/\bdark\b/i.test(s);
+    } catch { return false; }
+  };
+  const hostOf = (n) => { const r = n.getRootNode && n.getRootNode(); return r && r.host ? r.host : null; };
+  // (e has p in it, in its own tree or a shadow root under it)
+  const holds = (e, p) => { for (let x = p, k = 0; x && k < 20; x = hostOf(x), k++) if (e === x || e.contains(x)) return true; return false; };
+  // What's behind an element, as the page has it: [r, g, b] (the first mostly opaque background up from it, a
+  // gradient's colors' mean), 'picture' (a background picture as big as a photo), or null: the page's own.
+  function backOf(el, memo) {
+    const path = [];
+    let out = null;
+    for (let e = el, k = 0; e && k < 60; k++) {
+      if (memo.has(e)) { out = memo.get(e); break; }
+      path.push(e);
+      const cs = getComputedStyle(e);
+      const bi = cs.backgroundImage;
+      if (bi && bi !== 'none') {
+        if (/url\(/i.test(bi)) {
+          const r = e.getBoundingClientRect();
+          if (r.width >= 200 && r.height >= 100) { out = 'picture'; break; }
+        } else {
+          const stops = (bi.match(/rgba?\([^)]*\)/g) || []).map((s) => core.parse(s)).filter(Boolean);
+          if (stops.length && stops.every((s) => s[3] >= 0.6)) { out = [0, 1, 2].map((i) => stops.reduce((n, s) => n + s[i], 0) / stops.length); break; }
+        }
+      }
+      const c = core.parse(cs.backgroundColor);
+      if (c && c[3] >= 0.6) { out = [c[0], c[1], c[2]]; break; }
+      e = e.parentElement || hostOf(e);
+    }
+    for (const e of path) memo.set(e, out);
+    return out;
+  }
+  // An element on top of a point that draws nothing there (a link laid over a whole tile, as Apple's are).
+  const SOLID = /^(img|video|canvas|svg|iframe|embed|object|input|textarea|select|button|picture)$/;
+  function seeThrough(e, el) {
+    if (e === el || e.contains(el) || el.contains(e) || SOLID.test(e.localName)) return false;
+    const st = getComputedStyle(e);
+    const c = core.parse(st.backgroundColor);
+    return !(c && c[3] >= 0.05) && st.backgroundImage === 'none';
+  }
+  // Whether a picture is what's drawn under the text at a point (the text itself on top there, under nothing
+  // that draws), before anything with a background of its own.
+  function picUnder(el, x, y, pic) {
+    const root = el.getRootNode();
+    let stack;
+    try { stack = (root && root.elementsFromPoint ? root : document).elementsFromPoint(x, y); } catch { return false; }
+    let i = 0;
+    while (i < stack.length && i < 8 && seeThrough(stack[i], el)) i++;
+    const top = stack[i];
+    if (!top || !(top === el || el.contains(top) || top.contains(el))) return false;
+    for (let j = i, depth = 0; j < stack.length; j++) {
+      const e = stack[j];
+      if (e === pic) return true;
+      if (e === el || el.contains(e)) continue;
+      // (the picture in a web component's shadow root: what's there, inside it)
+      if (e.shadowRoot && depth < 4 && holds(e, pic)) {
+        let inner;
+        try { inner = e.shadowRoot.elementsFromPoint(x, y); } catch { inner = []; }
+        const at = inner.indexOf(pic);
+        if (at < 0 && !inner.some((n) => n.shadowRoot && holds(n, pic))) return false;
+        stack = inner;
+        j = -1;
+        depth++;
+        continue;
+      }
+      const st = getComputedStyle(e);
+      const c = core.parse(st.backgroundColor);
+      if ((c && c[3] >= 0.5) || (st.backgroundImage !== 'none' && !holds(e, pic))) return false;
+    }
+    return false;
+  }
+  function keepMark(el) {
+    el.setAttribute(ATTR, 'keep');
+    stats.kept++;
+    const r = el.getRootNode();
+    if (r && r !== document && r.adoptedStyleSheets && sheet && !keepRoots.has(r)) {
+      keepRoots.add(r);
+      try { r.adoptedStyleSheets = [...r.adoptedStyleSheets, sheet]; } catch { /* fine */ }
+    }
+  }
+  const NOT_TEXT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'title', 'option']);
+  function keepScan(root) {
+    if (!mode || !mode.chromium) return;
+    const texts = [], pics = [], els = new Set();
+    const roots = [root];
+    if (root.shadowRoot) roots.push(root.shadowRoot);
+    if (root.localName === 'img' || root.localName === 'video') pics.push(root);
+    let budget = 30000;
+    while (roots.length && budget > 0) {
+      const walk = document.createTreeWalker(roots.pop(), 5);
+      for (let n = walk.nextNode(); n && budget > 0; n = walk.nextNode()) {
+        budget--;
+        if (n.nodeType === 1) {
+          if (n.shadowRoot) roots.push(n.shadowRoot);
+          if (n.localName === 'img' || n.localName === 'video') pics.push(n);
+          continue;
+        }
+        const el = n.parentElement;
+        if (!el || els.has(el) || keepDone.has(el) || el.hasAttribute(ATTR) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !n.nodeValue.trim()) continue;
+        els.add(el);
+        if (texts.length < 4000) texts.push([n, el]);
+      }
+    }
+    if (!texts.length) return;
+    // (the page's pictures, for text added later over one that was there)
+    if (root !== document) for (const p of document.querySelectorAll('img,video')) { if (pics.length > 400) break; pics.push(p); }
+    const big = [];
+    for (const p of pics) {
+      if (big.length >= 80) break;
+      const r = p.getBoundingClientRect();
+      if (r.width < 200 || r.height < 100) continue;
+      const st = getComputedStyle(p);
+      if (st.visibility !== 'visible' || parseFloat(st.opacity) < 0.5) continue;
+      big.push([p, r]);
+    }
+    const memo = new Map();
+    const W = win.innerWidth, H = win.innerHeight;
+    let tests = 0;
+    for (const [n, el] of texts) {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none') { keepDone.add(el); continue; }
+      const fg = core.parse(cs.color);
+      // (text Chromium leaves as it is: light already, or see-through)
+      if (!fg || fg[3] < 0.5 || bright(fg) >= 150) { keepDone.add(el); continue; }
+      const back = backOf(el, memo);
+      if (back === 'picture') { keepDone.add(el); keepMark(el); continue; }
+      // (over a picture laid under it, before the background of something it's in: Apple's tiles have theirs
+      // beside their text, on the page's white)
+      if (big.length) {
+        let r = null;
+        try { const range = document.createRange(); range.selectNodeContents(n); r = range.getClientRects()[0] || null; } catch { r = null; }
+        if (!r || !r.width || !r.height) continue;
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const hit = big.find(([p, pr]) => x >= pr.left && x <= pr.right && y >= pr.top && y <= pr.bottom && !el.contains(p) && !p.contains(el));
+        if (hit) {
+          // (only what's in view can be told: the rest once it's scrolled to)
+          if (x < 0 || y < 0 || x >= W || y >= H || ++tests > 300) { keepPending = true; continue; }
+          if (picUnder(el, x, y, hit[0])) { keepDone.add(el); keepMark(el); continue; }
+        }
+      }
+      keepDone.add(el);
+      if (!Array.isArray(back) || bright(back) > 205) continue;
+      const yb = core.lum(back), a = fg[3];
+      const now = core.ratio(turnedY(fg), yb), was = core.ratio(core.lum([0, 1, 2].map((i) => fg[i] * a + back[i] * (1 - a))), yb);
+      if (now < 3 && was > now + 0.5) keepMark(el);
+    }
+  }
+  const keepScrolled = () => {
+    if (!keepPending || keepTimer || keepScrolls >= 40 || !mode || !mode.chromium) return;
+    keepTimer = setTimeout(() => {
+      keepTimer = 0;
+      keepScrolls++;
+      keepPending = false;
+      try { if (mode && mode.chromium && !untouched()) keepScan(document); } catch { /* fine */ }
+    }, 400);
+  };
   // A picture that may be a preview of a document (Google's apps for documents only), 90x60 or bigger: an <img>,
   // or an element with nothing in it whose background picture covers it. Read here when it can be; looked at on the screen when it can't.
   function picOne(el, cs) {
@@ -1918,6 +2101,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (mode.chromium) {
           const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
           for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
+          keepScan(root);
         }
       }
     } catch { /* gone */ }
@@ -1934,17 +2118,26 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   }
   function unmark() {
     try { for (const el of document.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* fine */ }
+    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* gone */ } }
+    keepDone = new WeakSet();
+    keepPending = false;
   }
   function arrange() {
     try {
       const cur = document.adoptedStyleSheets.filter((x) => x !== sheet);
       document.adoptedStyleSheets = mode ? [...cur, sheet] : cur;
     } catch { /* fine */ }
+    if (!mode) {
+      for (const r of keepRoots) { try { r.adoptedStyleSheets = r.adoptedStyleSheets.filter((x) => x !== sheet); } catch { /* gone */ } }
+      keepRoots.clear();
+    }
   }
   function set(m) {
     const was = mode;
     mode = m;
     canvasText();
+    if (m && m.chromium) win.addEventListener('scroll', keepScrolled, { passive: true, capture: true });
+    else win.removeEventListener('scroll', keepScrolled, { capture: true });
     if (!m) {
       if (mo) { mo.disconnect(); mo = null; }
       if (io) { io.disconnect(); io = null; }
@@ -2106,6 +2299,13 @@ function makeEngine(core, win, env) {
     if (W.CSSContainerRule && r instanceof W.CSSContainerRule) return group('@container ' + r.conditionText, r.cssRules, base, depth);
     if (W.CSSScopeRule && r instanceof W.CSSScopeRule) return group('@scope' + (r.start ? ' (' + r.start + ')' : '') + (r.end ? ' to (' + r.end + ')' : ''), r.cssRules, base, depth);
     if (W.CSSStartingStyleRule && r instanceof W.CSSStartingStyleRule) return group('@starting-style', r.cssRules, base, depth);
+    // A variable registered with a color for its value where nothing else sets it (@property --x { syntax: '<color>';
+    // initial-value: #f1f3f4 }): that's where it's set, its twins registered as it is, with that turned as theirs
+    // (it had no twin, and was the page's light gray everywhere).
+    if (W.CSSPropertyRule && r instanceof W.CSSPropertyRule) {
+      const iv = String(r.initialValue || '').trim();
+      return iv && /^--/.test(r.name) && core.parse(iv) ? { property: r.name, inherits: !!r.inherits, decls: [[r.name, iv, false]] } : null;
+    }
     if (r.style && r.selectorText === undefined) { const decls = declsOf(r.style); return decls.length ? { decls } : null; }
     return null;
   }
@@ -2392,8 +2592,8 @@ function makeEngine(core, win, env) {
       if (caret && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
       if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
       if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
-      // (a picture drawn as the content, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
-      // icons so, on a ::before as big as the sheet, inside a box an icon's size)
+      // (a picture drawn as what's there, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
+      // icons so, each an element as big as the sheet, in a box an icon's size)
       if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
       if (isCustom(p)) {
         const codes = S.codes.get(p);
@@ -2424,6 +2624,9 @@ function makeEngine(core, win, env) {
       } else if (n.head !== undefined) {
         const inner = emitNodes(n.kids, n.base || base);
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
+      } else if (n.property) {
+        const codes = S.codes.get(n.property);
+        if (codes) for (const c of codes) if (c.length === 1) s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
       } else if (n.decls) s += emitDecls(n.decls, base);
     }
     return s;
@@ -2880,9 +3083,12 @@ function makeEngine(core, win, env) {
       tests++;
       let over = false;
       const stack = document.elementsFromPoint(cx, cy);
-      // (the text on top there: not one under the picture, nor one beside it whose point is the picture's)
-      if (!stack.length || !(stack[0] === el || el.contains(stack[0]) || stack[0].contains(el))) continue;
-      for (const e of stack) {
+      // (the text on top there, under nothing that draws there (Apple's tiles each have a link laid over all of
+      // it): not one under the picture, nor one beside it whose point is the picture's)
+      let i = 0;
+      while (i < stack.length && i < 8 && seeThrough(stack[i], el)) i++;
+      if (!stack[i] || !(stack[i] === el || el.contains(stack[i]) || stack[i].contains(el))) continue;
+      for (const e of stack.slice(i)) {
         if (e === hit[0]) { over = true; break; }
         if (e === el || el.contains(e)) continue;
         const st = getComputedStyle(e);
@@ -2894,6 +3100,15 @@ function makeEngine(core, win, env) {
     ownColors(want);
   }
   function overSoon(ms) { if (!S.overTimer && S.on) S.overTimer = setTimeout(overPictures, ms); }
+  // An element on top of a point that draws nothing there: no background, nothing of its own drawn (a link laid
+  // over a whole tile, its words for screen readers only).
+  const SOLID = /^(img|video|canvas|svg|iframe|embed|object|input|textarea|select|button|picture)$/;
+  function seeThrough(e, el) {
+    if (e === el || e.contains(el) || el.contains(e) || SOLID.test(e.localName)) return false;
+    const st = getComputedStyle(e);
+    const c = core.parse(st.backgroundColor);
+    return !(c && c[3] >= 0.05) && st.backgroundImage === 'none';
+  }
 
   // ---------------------------------------------------------------- what still doesn't read
   // Text (and one-color SVG icons) that the turned colors left too close to what's behind them: white letters or
@@ -3105,6 +3320,18 @@ function makeEngine(core, win, env) {
     const ours = S.on && !f.hasAttribute('srcdoc') && (!src || /^about:blank$/i.test(src) || /^javascript:/i.test(src));
     let w = null;
     if (ours) { try { w = f.contentWindow; if (!w || !w.document) w = null; } catch { w = null; } }
+    // A frame of this site with an address of its own that Bifrost's script didn't run in: its page touched it
+    // before it loaded (as Docs does its "Open a file" picker's frame, and reCAPTCHA its box on Google's pages),
+    // which made Chromium make the window of its first, empty page then; the page it loads from this site keeps
+    // that window, as HTML says, and Electron runs no page script for it. The picker was left in its own light
+    // colors, on Docs in Catppuccin's. Once it's loaded: an engine for it from here, as for a frame this page
+    // writes itself. (One from another site can't be reached from here; nor needs to be: it has a window of its own.)
+    else if (S.on && src && !f.hasAttribute('srcdoc')) {
+      try {
+        const cw = f.contentWindow;
+        if (cw && cw.document && /^https?:$/.test(cw.location.protocol) && cw.document.readyState !== 'loading' && !cw.__bifrostRecolorStarted) w = cw;
+      } catch { w = null; }
+    }
     // (its load: what the page wrote into it is all there, in a document document.open() started over, which
     // drops what listened to it: an engine anew)
     if (!S.kidHeard.has(f)) { S.kidHeard.add(f); f.addEventListener('load', () => { if (S.on) frameIn(f, true); }); }

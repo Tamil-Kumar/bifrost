@@ -148,22 +148,78 @@ const lightRegions = async (id) => {
 const TEXTS = `JSON.stringify((() => {
   const out = []; const W = innerWidth, H = innerHeight;
   if (!document.body) return { W, H, rects: out };
-  const tw = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.nodeValue.trim().length > 2 ? 1 : 3) });
-  let n;
-  while ((n = tw.nextNode()) && out.length < 400) {
-    const el = n.parentElement; if (!el) continue;
-    const cs = getComputedStyle(el);
-    if (cs.visibility !== 'visible' || +cs.opacity < 0.3 || parseFloat(cs.fontSize) < 9) continue;
-    const r = document.createRange(); r.selectNodeContents(n);
-    const b = r.getClientRects()[0];
-    if (!b || b.width < 10 || b.height < 8 || b.top < 0 || b.bottom > H || b.left < 0 || b.right > W) continue;
-    const at = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-    if (!at || !(at === el || el.contains(at) || at.contains(el))) continue;
-    const name = el.localName + (typeof el.className === 'string' && el.className.trim() ? '.' + el.className.trim().split(/\\s+/)[0] : '');
-    out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), n.nodeValue.trim().slice(0, 30), cs.color, name]);
+  const nm = (e) => e.localName + (e.id ? '#' + e.id.slice(0, 20) : '') + (typeof e.className === 'string' && e.className.trim() ? '.' + e.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  const SOLID = /^(img|video|canvas|svg|iframe|embed|object|input|textarea|select|button|picture)$/;
+  const see = (e, el) => { if (e === el || e.contains(el) || el.contains(e) || SOLID.test(e.localName)) return false; const st = getComputedStyle(e); return /rgba\\(0, 0, 0, 0\\)|transparent/.test(st.backgroundColor) && st.backgroundImage === 'none'; };
+  const desc = (e) => { const st = getComputedStyle(e); return nm(e) + ' bg:' + st.backgroundColor + (st.backgroundImage !== 'none' ? ' bi:' + st.backgroundImage.slice(0, 50) : '') + (e.getAttribute('data-bifrost-ink') ? ' ink=' + e.getAttribute('data-bifrost-ink') : '') + (e.getAttribute('data-bifrost-pic') ? ' pic' : '') + (st.colorScheme !== 'normal' ? ' cs=' + st.colorScheme : '') + (e.shadowRoot ? ' [shadow]' : ''); };
+  const roots = [document.body];
+  while (roots.length && out.length < 400) {
+    const tw = document.createTreeWalker(roots.pop(), 5);
+    let n;
+    while ((n = tw.nextNode()) && out.length < 400) {
+      if (n.nodeType === 1) { if (n.shadowRoot) roots.push(n.shadowRoot); continue; }
+      if (n.nodeValue.trim().length <= 2) continue;
+      const el = n.parentElement; if (!el) continue;
+      const cs = getComputedStyle(el);
+      if (cs.visibility !== 'visible' || +cs.opacity < 0.3 || parseFloat(cs.fontSize) < 9) continue;
+      const eb = el.getBoundingClientRect(); if (eb.width < 4 || eb.height < 4) continue;
+      const r = document.createRange(); r.selectNodeContents(n);
+      const b = r.getClientRects()[0];
+      if (!b || b.width < 10 || b.height < 8 || b.top < 0 || b.bottom > H || b.left < 0 || b.right > W) continue;
+      const root = el.getRootNode();
+      const stack = (root.elementsFromPoint ? root : document).elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+      let i = 0; while (i < stack.length && i < 8 && see(stack[i], el)) i++;
+      const at = stack[i];
+      if (!at || !(at === el || el.contains(at) || at.contains(el))) continue;
+      out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), n.nodeValue.trim().slice(0, 30), cs.color, nm(el), stack.slice(0, 6).map(desc).join(' | ')]);
+    }
   }
   return { W, H, rects: out };
 })())`;
+// Logos and icons near the top (pictures and SVGs) that hardly show against what's around them.
+const MARKS = `JSON.stringify((() => {
+  const out = []; const W = innerWidth;
+  const nm = (e) => e.localName + (e.id ? '#' + e.id.slice(0, 20) : '') + (e.getAttribute('class') ? '.' + String(e.getAttribute('class')).trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  const roots = [document];
+  while (roots.length && out.length < 60) {
+    const root = roots.pop();
+    for (const e of root.querySelectorAll('*')) {
+      if (e.shadowRoot) roots.push(e.shadowRoot);
+      if (!/^(img|svg)$/.test(e.localName) || e.ownerSVGElement) continue;
+      const b = e.getBoundingClientRect();
+      if (b.top < 0 || b.top > 260 || b.width < 16 || b.width > 400 || b.height < 12 || b.height > 200 || b.left < 0 || b.right > W) continue;
+      const st = getComputedStyle(e);
+      if (st.visibility !== 'visible' || +st.opacity < 0.3) continue;
+      let what = e.localName === 'img' ? 'src=' + (e.currentSrc || e.src || '').slice(0, 90) : e.outerHTML.replace(/\\s+/g, ' ').slice(0, 260);
+      const fills = e.localName === 'svg' ? [...new Set([...e.querySelectorAll('path,rect,circle,polygon,text,use,g')].slice(0, 30).map((s) => getComputedStyle(s).fill + '/' + getComputedStyle(s).stroke))].slice(0, 6).join(' ') : '';
+      out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), nm(e), what, 'color:' + st.color + ' filter:' + st.filter + ' fills:' + fills + (e.closest('[data-bifrost-ink]') ? ' ink=' + e.closest('[data-bifrost-ink]').getAttribute('data-bifrost-ink') : '')]);
+      if (out.length >= 60) break;
+    }
+  }
+  return { W, rects: out };
+})())`;
+const marks = (id) => t.main(async ({ webContents }, [id, MARKS]) => {
+  const w = webContents.fromId(id);
+  let page;
+  try { page = JSON.parse(await w.executeJavaScript(MARKS)); } catch (e) { return { error: e.message }; }
+  const img = await global.__bfWin();
+  const sz = img.getSize(), b = img.toBitmap(), k = sz.width / page.W;
+  const lum = (i) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(b[i + 2]) + 0.7152 * f(b[i + 1]) + 0.0722 * f(b[i]); };
+  const dim = [];
+  for (const [x, y, wd, ht, el, what, more] of page.rects) {
+    const x0 = Math.round(x * k), y0 = Math.round(y * k), x1 = Math.min(sz.width - 1, Math.round((x + wd) * k)), y1 = Math.min(sz.height - 1, Math.round((y + ht) * k));
+    const ring = [];
+    for (let xx = x0 - 3; xx <= x1 + 3; xx++) for (const yy of [y0 - 3, y1 + 3]) if (xx >= 0 && yy >= 0 && xx < sz.width && yy < sz.height) ring.push(lum((yy * sz.width + xx) * 4));
+    for (let yy = y0 - 3; yy <= y1 + 3; yy++) for (const xx of [x0 - 3, x1 + 3]) if (xx >= 0 && yy >= 0 && xx < sz.width && yy < sz.height) ring.push(lum((yy * sz.width + xx) * 4));
+    if (ring.length < 10) continue;
+    ring.sort((a, c) => a - c);
+    const around = ring[Math.floor(ring.length / 2)];
+    let best = 1;
+    for (let yy = y0; yy <= y1; yy++) for (let xx = x0; xx <= x1; xx++) { const L = lum((yy * sz.width + xx) * 4); const r = (Math.max(L, around) + 0.05) / (Math.min(L, around) + 0.05); if (r > best) best = r; }
+    if (best < 1.6) dim.push([+best.toFixed(2), el, x + ',' + y + ' ' + wd + 'x' + ht, what, more]);
+  }
+  return { n: page.rects.length, dim };
+}, [id, MARKS]);
 const contrast = (id) => t.main(async ({ webContents }, [id, TEXTS]) => {
   const w = webContents.fromId(id);
   let page;
@@ -172,7 +228,7 @@ const contrast = (id) => t.main(async ({ webContents }, [id, TEXTS]) => {
   const sz = img.getSize(), b = img.toBitmap(), k = sz.width / page.W;
   const lum = (r, g, bl) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(bl); };
   const low = []; let n = 0;
-  for (const [x, y, wd, ht, text, color, el] of page.rects) {
+  for (const [x, y, wd, ht, text, color, el, stack] of page.rects) {
     const px = [];
     for (let yy = Math.round(y * k); yy < Math.min(sz.height, Math.round((y + ht) * k)); yy++) for (let xx = Math.round(x * k); xx < Math.min(sz.width, Math.round((x + wd) * k)); xx++) { const i = (yy * sz.width + xx) * 4; px.push([lum(b[i + 2], b[i + 1], b[i]), b[i + 2], b[i + 1], b[i]]); }
     if (px.length < 40) continue;
@@ -180,7 +236,7 @@ const contrast = (id) => t.main(async ({ webContents }, [id, TEXTS]) => {
     const lo = px[Math.floor(px.length * 0.03)], hi = px[Math.floor(px.length * 0.97)];
     const ratio = (hi[0] + 0.05) / (lo[0] + 0.05);
     n++;
-    if (ratio < 3) low.push([+ratio.toFixed(2), text, 'rgb(' + lo.slice(1).join(',') + ')', 'rgb(' + hi.slice(1).join(',') + ')', color, el, x + ',' + y]);
+    if (ratio < 3) low.push([+ratio.toFixed(2), text, 'rgb(' + lo.slice(1).join(',') + ')', 'rgb(' + hi.slice(1).join(',') + ')', color, el, x + ',' + y, stack]);
   }
   low.sort((a, c) => a[0] - c[0]);
   return { n, low };
@@ -232,10 +288,13 @@ const report = async (id, run, name, state) => {
   const L = await lightRegions(id).catch((e) => ({ error: e.message }));
   const c = await contrast(id).catch((e) => ({ error: e.message }));
   const f = await frames(id).catch(() => []);
+  const m = await marks(id).catch((e) => ({ error: e.message }));
   const regions = L && L.regions ? L.regions.map((g) => ({ share: g.share, box: g.box, what: g.what && g.what.slice(0, 3), inFrame: g.inFrame })) : L;
   log(run, name, state, 'light', L && L.all != null ? L.all + '%' : '?', JSON.stringify(regions));
   if (c && !c.error) log(run, name, state, `contrast ${c.n} texts, ${c.low.length} under 3:1`, c.low.length ? JSON.stringify(c.low.slice(0, 6)) : '');
   if (f.length) log(run, name, state, 'frames', JSON.stringify(f));
+  if (m && m.dim && m.dim.length) log(run, name, state, `marks ${m.n}, ${m.dim.length} dim`, JSON.stringify(m.dim.slice(0, 6)));
+  else if (m && m.error) log(run, name, state, 'marks error', m.error.slice(0, 100));
   await shot(`${run} ${name} ${state}`);
 };
 const visit = async (run, [name, url, acts]) => {
