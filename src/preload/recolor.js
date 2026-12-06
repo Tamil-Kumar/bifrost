@@ -1867,16 +1867,22 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }
     return true;
   }
-  // An inline SVG in light grays on a light part of the page (Chromium's dark mode only: it leaves those).
+  // An icon's SVG (64 px or smaller both ways: Chromium's dark mode turns its dark grays light and leaves its light
+  // ones): in light grays only, on a light part of the page, darkened as the page is (data-bifrost-ink="svg": a
+  // piece of the page drawn in its white, Classroom's rounded corner) — not one in a button or a link, an icon to
+  // be seen (BBC's white menu icon, on a white button the page has in its colors for a dark theme, was turned dark
+  // on the dark bar); in dark grays and light ones both (Notion's logo, a black N on a white tile: Chromium turned
+  // both white, a white tile), in its own colors (data-bifrost-ink="keep").
   const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,text,use';
+  const SEEN_ICON = 'button,a[href],[role="button"],[role="link"],[role="menuitem"],[role="tab"],summary';
   function svgOne(svg) {
     if (svgSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     svgSeen.add(svg);
-    // (an icon's size: Chromium darkens a bigger one's light grays itself, bigSvgOne)
+    // (an icon's size: a bigger one's colors Chromium leaves as they are, bigSvgOne)
     if (r.width > 64 || r.height > 64) return;
-    let painted = 0;
+    let light = 0, dark = 0;
     const shapes = svg.querySelectorAll(SHAPES);
     if (shapes.length > 60) return;
     for (const sh of shapes) {
@@ -1888,21 +1894,25 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         const c = core.parse(paint);
         if (!c) return;
         if (c[3] * (parseFloat(op) || 0) < 0.05) continue;
-        // (a color, or a dark gray, which Chromium's dark mode turns: the SVG is left to it)
+        // (a color, or a middle gray: the SVG is left to Chromium)
         const lab = core.toLab(c[0], c[1], c[2]);
-        if (lab[0] < 0.8 || Math.hypot(lab[1], lab[2]) > 0.06) return;
-        painted++;
+        if (Math.hypot(lab[1], lab[2]) > 0.06) return;
+        if (lab[0] >= 0.8) light++;
+        else if (lab[0] < 0.5) dark++;
+        else return;
       }
     }
-    if (!painted) return;
+    if (light && dark) { svg.setAttribute(ATTR, 'keep'); adoptIn(svg); stats.svgs++; return; }
+    if (!light || svg.closest(SEEN_ICON) || (hostOfNode(svg) && hostOfNode(svg).closest(SEEN_ICON))) return;
     // (what it's in light, and what's drawn under it there too, as the page has it: a bar's background is often an
-    // element of its own laid under its icons, or its ::before, BBC's: they were turned dark on it)
+    // element of its own laid under its icons, or its ::before)
     if (!lightBehind(svg)) return;
     const b = backdropAt(svg, r);
     if (b !== undefined && (b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75))) return;
     svg.setAttribute(ATTR, 'svg');
     stats.svgs++;
   }
+  const hostOfNode = (n) => { const r = n.getRootNode && n.getRootNode(); return r && r.host ? r.host : null; };
   // Text Chromium's dark mode makes unreadable. It darkens a page's light backgrounds and leaves the rest as they
   // are (one in a middle or a bright color, as Hacker News' orange bar and Purdue's gold buttons are; a photo),
   // and turns the page's dark text light: light on those (white on Purdue's gold, 1.9:1; only in a box with
@@ -3089,8 +3099,9 @@ function makeEngine(core, win, env) {
     S.art.set(svg, art);
     if (art && !svg.hasAttribute('data-bifrost-art')) svg.setAttribute('data-bifrost-art', '');
     // (an icon in one color with white drawn on it, as Drive's files are: the white is on the color, and goes to
-    // base, which reads on Catppuccin's colors in every flavor; text's, light in Mocha, didn't on its pastels)
-    if (!art && colors.some(core.isColor) && colors.some((c) => c[3] !== 0 && core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02)) {
+    // base, which reads on Catppuccin's colors in every flavor; text's, light in Mocha, didn't on its pastels. And
+    // one in black and white, as Notion's logo, a black N on a white tile: both went to text's color, all one)
+    if (!art && (colors.some(core.isColor) || colors.some(core.darkGray)) && colors.some((c) => c[3] !== 0 && core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02)) {
       if (!svg.hasAttribute('data-bifrost-duo')) svg.setAttribute('data-bifrost-duo', '');
     }
   }
@@ -3329,14 +3340,18 @@ function makeEngine(core, win, env) {
       if (done.has(svg) || svg.hasAttribute('data-bifrost-art')) continue;
       done.add(svg);
       n++;
-      // (an icon drawn in one color: every shape the same fill)
+      // (an icon drawn in one color: every shape the same fill, and no stroke or <use> or text in another: Notion's
+      // logo, a white tile with its N drawn otherwise, was taken for one in its white and blended into the page)
       let fill = '';
       let one = true;
-      for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse')) {
-        const f = getComputedStyle(e).fill;
-        if (!f || f === 'none') continue;
-        if (fill && f !== fill) { one = false; break; }
-        fill = f;
+      for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse,polyline,line,use,text')) {
+        const st = getComputedStyle(e);
+        for (const [f, op] of [[st.fill, st.fillOpacity], [st.stroke, st.strokeOpacity]]) {
+          if (!f || f === 'none' || parseFloat(op) === 0) continue;
+          if (fill && f !== fill) { one = false; break; }
+          fill = f;
+        }
+        if (!one) break;
       }
       if (!one || !fill) continue;
       const fg = core.parse(fill);
@@ -3356,8 +3371,18 @@ function makeEngine(core, win, env) {
         cur = [...document.adoptedStyleSheets];
         document.adoptedStyleSheets = cur.filter((x) => !S.ours.has(x));
         for (const [svg] of svgs) {
+          // (in one color as the page has it, too: one in two, turned to one, isn't one to blend in)
+          let own = '', oneOwn = true;
+          for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse,polyline,line,use,text')) {
+            const st = getComputedStyle(e);
+            for (const [f, op] of [[st.fill, st.fillOpacity], [st.stroke, st.strokeOpacity]]) {
+              if (!f || f === 'none' || parseFloat(op) === 0) continue;
+              if (own && f !== own) oneOwn = false;
+              own = f;
+            }
+          }
           const shape = svg.querySelector('path,circle,rect,polygon,ellipse');
-          const fg = shape && core.parse(getComputedStyle(shape).fill);
+          const fg = oneOwn && shape && core.parse(getComputedStyle(shape).fill);
           let bg = [255, 255, 255, 1];
           for (let e = svg.parentElement, k = 0; e && k < 60; e = e.parentElement, k++) {
             const c = core.parse(getComputedStyle(e).backgroundColor);
