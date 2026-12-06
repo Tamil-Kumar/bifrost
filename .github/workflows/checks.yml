@@ -24,23 +24,8 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
-      - name: Docs' caret, 0.47.0
-        env:
-          ELECTRON: /home/runner/cache/electron-linux/electron
-          OUT: /home/runner/bf-test/shots
-          PROFILES: /home/runner/bf-test/profiles-old
-          LABEL: old
+      - name: Google's rules for buttons that are on
         run: |
-          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          git fetch -q --depth=1 origin main && git worktree add -q old FETCH_HEAD && grep '"version"' old/package.json
-          cp tests/e2e/scratch-caret.mjs old/tests/e2e/ && cd old/tests/e2e
-          timeout 600 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-caret.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
-      - name: Docs' caret, now
-        working-directory: tests/e2e
-        env:
-          ELECTRON: /home/runner/cache/electron-linux/electron
-          OUT: /home/runner/bf-test/shots
-          PROFILES: /home/runner/bf-test/profiles
-          LABEL: new
-        run: |
-          timeout 600 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-caret.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          mkdir -p ~/sv && cd ~/sv
+          for c in https://docs.google.com/static/document/client/css/2313550191-KixCss_ltr.css https://docs.google.com/static/spreadsheets2/client/css/1739913448-waffle_k_ltr.css; do curl -sSfL "$c" >> all.css || echo "failed $c"; done
+          python3 $GITHUB_WORKSPACE/tests/e2e/scratch-cssrules.py all.css | sort | uniq | head -120
