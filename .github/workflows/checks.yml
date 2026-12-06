@@ -24,11 +24,13 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
-      - name: Catppuccin's styles
+      - name: Google's sprites
+        working-directory: tests/e2e
         run: |
-          mkdir -p ~/ctp && cd ~/ctp
-          curl -sSfL -o import.json 'https://github.com/catppuccin/userstyles/releases/download/all-userstyles-export/import.json'
-          ls -la import.json && python3 -c "import json; d=json.load(open('import.json')); print(type(d).__name__, len(d))"
+          mkdir -p ~/sp && cd ~/sp
+          for u in https://ssl.gstatic.com/docs/common/material_common_sprite1070_gm3_grey_medium.svg https://ssl.gstatic.com/docs/documents/share/images/sprite-24.svg https://ssl.gstatic.com/editor/editortoolbar.png https://ssl.gstatic.com/docs/common/d-icons31.png https://ssl.gstatic.com/docs/documents/images/icons-25.png https://ssl.gstatic.com/docs/presentations/images/icons-8.png https://ssl.gstatic.com/docs/documents/share/images/ess-icons-4.png https://ssl.gstatic.com/docs/clipboard/icons3.png; do curl -sSfL -o "$(basename $u)" "$u" || echo "failed $u"; done
+          ls -la
+          python3 $GITHUB_WORKSPACE/tests/e2e/scratch-sprites.py ~/sp/* | cut -c1-4100
       - name: In Bifrost
         working-directory: tests/e2e
         env:
@@ -38,4 +40,4 @@ jobs:
           RUNS: 'every,dark'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-gdocs.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-gdocs2.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
