@@ -24,20 +24,15 @@ jobs:
           mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head
           cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
           sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
-      - name: Google's sprites
+      - name: Google's SVGs
         working-directory: tests/e2e
         run: |
-          mkdir -p ~/sp && cd ~/sp
-          for u in https://ssl.gstatic.com/docs/common/material_common_sprite1070_gm3_grey_medium.svg https://ssl.gstatic.com/docs/documents/share/images/sprite-24.svg https://ssl.gstatic.com/editor/editortoolbar.png https://ssl.gstatic.com/docs/common/d-icons31.png https://ssl.gstatic.com/docs/documents/images/icons-25.png https://ssl.gstatic.com/docs/presentations/images/icons-8.png https://ssl.gstatic.com/docs/documents/share/images/ess-icons-4.png https://ssl.gstatic.com/docs/clipboard/icons3.png; do curl -sSfL -o "$(basename $u)" "$u" || echo "failed $u"; done
-          ls -la
-          python3 $GITHUB_WORKSPACE/tests/e2e/scratch-sprites.py ~/sp/* | cut -c1-4100
-      - name: In Bifrost
-        working-directory: tests/e2e
-        env:
-          ELECTRON: /home/runner/cache/electron-linux/electron
-          OUT: /home/runner/bf-test/shots
-          PROFILES: /home/runner/bf-test/profiles
-          RUNS: 'every,dark'
-        run: |
-          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 1200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-gdocs2.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100
+          mkdir -p ~/sv && cd ~/sv
+          for c in https://docs.google.com/static/document/client/css/2313550191-KixCss_ltr.css https://docs.google.com/static/spreadsheets2/client/css/1739913448-waffle_k_ltr.css; do curl -sSfL "$c" >> all.css || echo "failed $c"; done
+          grep -o 'url([^)]*\.svg[^)]*)' all.css | sed -E 's/^url\(["'"'"']?//; s/["'"'"']?\)$//' | sort -u > urls.txt
+          echo https://www.gstatic.com/docs/documents/images/building-blocks-sidebar-promo.svg >> urls.txt
+          echo https://www.gstatic.com/images/branding/googlelogo/svg/googlelogo_clr_74x24px.svg >> urls.txt
+          wc -l urls.txt
+          i=0; while read u; do case "$u" in //*) u="https:$u";; /*) u="https://docs.google.com$u";; esac; i=$((i+1)); curl -sSfL -o "$i-$(basename "${u%%\?*}")" "$u" || echo "failed $u"; done < urls.txt
+          ls | head -80
+          node $GITHUB_WORKSPACE/tests/e2e/scratch-svgstats.cjs ~/sv/*.svg | cut -c1-600
