@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test', 'sheet.google.test', 'ctp2.test', 'halfgrad.test', 'sorry.test', 'tiles.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test', 'sheet.google.test', 'ctp2.test', 'halfgrad.test', 'sorry.test', 'tiles.test', 'docs.google.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -434,6 +434,51 @@ setTimeout(() => {
   [['Name', 'Lab 1', 'Lab 2', 'Late?'], ['Ana', '92', '88', 'no'], ['Ben', '75', '81', 'yes'], ['Chloe', '98', '95', 'no']].forEach((row, r) => row.forEach((v, i) => s.fillText(v, i * 100 + 6, 36 + r * 20)));
 }, 1800);
 </script></body></html>`;
+// Google Docs' toolbar and caret: icons from a sheet of icons in SVG as Google's is (glyphs in its dark gray
+// #444746, one in black without saying, one white, a few in colors: a product's icon, Google's four), drawn as a
+// background by the element and by its ::before, and as Docs draws its own: the element is the picture (content:
+// url()), as big as the sheet, in a box an icon's size; and what a ::before draws so; from a sheet in PNG (gray
+// glyphs, one in colors);
+// Docs' caret, a border whose color is in style="" (black; a collaborator's blue).
+const G = '#444746';
+const glyphAt = (y, d, fill = ` fill="${G}"`) => `<svg y="${y}" width="24" height="24" viewBox="0 0 24 24"><path${fill} d="${d}"/></svg>`;
+const SHEET_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="240" viewBox="0 0 24 240">' +
+  glyphAt(192, 'M5 5h14v14H5z') + glyphAt(216, 'M12 3l9 18H3z') +
+  glyphAt(0, 'M6 4h7a4 4 0 0 1 0 8H6zm0 8h8a4 4 0 0 1 0 8H6z') +
+  glyphAt(24, 'M10 4h8v3h-3l-3 10h3v3H7v-3h3l3-10h-3z') +
+  glyphAt(48, 'M6 3h3v8a3 3 0 0 0 6 0V3h3v8a6 6 0 0 1-12 0zM5 19h14v2H5z') +
+  `<svg y="72" width="24" height="24" viewBox="0 0 24 24"><path fill="#00832d" d="M4 6h8v6H4z"/><path fill="#0066da" d="M4 12h8v6H4z"/><path fill="#e94235" d="M12 6h4v6h-4z"/><path fill="#2684fc" d="M12 12h4v6h-4z"/><path fill="#ffba00" d="M16 9l4-3v12l-4-3z"/></svg>` +
+  glyphAt(96, 'M7 11h10v2H7z', ' fill="#fff"') +
+  glyphAt(120, 'M3 5h18v2H3zm0 6h18v2H3zm0 6h12v2H3z') +
+  glyphAt(144, 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zm0 3v5l4 2-1 1.5-5-2.5V7z') +
+  glyphAt(168, 'M4 4h16v16H4z', '') + '</svg>';
+PICS['/sheet.png'] = png(24, 96, (x, y) => {
+  const cell = Math.floor(y / 24), yy = y % 24;
+  if (cell < 3) return yy > 5 && yy < 19 && x > 5 && x < 19 && (x + yy + cell) % 5 < 3 ? [0x44, 0x47, 0x46, 255] : [0, 0, 0, 0];
+  if (yy < 4 || yy > 19 || x < 3 || x > 20) return [0, 0, 0, 0];
+  return x < 7 ? [66, 133, 244, 255] : x < 11 ? [234, 67, 53, 255] : x < 15 ? [251, 188, 5, 255] : [52, 168, 83, 255];
+});
+const DOCSLIKE = `<!doctype html><html><head><meta charset=utf-8><title>Docs-like</title><style>
+body { margin: 0; background: #f9fbfd; color: #1f1f1f; font: 14px sans-serif; }
+.bar { background: #edf2fa; height: 40px; display: flex; align-items: center; gap: 10px; padding: 0 12px; margin: 8px; border-radius: 20px; }
+.i { width: 24px; height: 24px; display: inline-block; background: url(http://gstatic.test/sheet.svg) no-repeat; }
+.ib::before { content: ''; display: block; width: 24px; height: 24px; background: url(http://gstatic.test/sheet.svg) no-repeat 0 -144px; }
+.docs-icon { display: inline-block; width: 24px; height: 24px; overflow: hidden; position: relative; }
+.docs-icon-img { position: absolute; left: 0; top: -120px; content: url(http://gstatic.test/sheet.svg); }
+.cb { position: absolute; left: 0; top: -48px; }
+.cb::before { content: url(http://gstatic.test/sheet.svg); display: block; }
+.p { width: 24px; height: 24px; display: inline-block; background: url(http://gstatic.test/sheet.png) no-repeat; }
+#bold { background-position: 0 0; } #italic { background-position: 0 -24px; } #under { background-position: 0 -48px; } #meet { background-position: 0 -72px; } #list { background-position: 0 -120px; } #plain { background-position: 0 -168px; }
+#p1 { background-position: 0 0; } #p2 { background-position: 0 -24px; } #p4 { background-position: 0 -72px; }
+.page { background: #fff; margin: 16px 40px; height: 160px; position: relative; padding: 40px; font: 15px Arial; }
+.kix-cursor { position: absolute; z-index: 27; }
+.kix-cursor-caret { position: absolute; width: 0px; border-left: 2px solid; }
+</style></head><body>
+<div class=bar><span class=i id=bold></span><span class=i id=italic></span><span class=i id=under></span><span class=i id=list></span><span class=ib id=hist></span><span class=docs-icon id=print><span class=docs-icon-img id=printimg></span></span><span class=docs-icon id=find><span class=cb id=findimg></span></span><span class=i id=plain></span><span class=i id=meet></span><span class=p id=p1></span><span class=p id=p2></span><span class=p id=p4></span><span id=font>Arial</span></div>
+<div class=page>Some text in the document
+<div class=kix-cursor style="left: 60px; top: 70px"><div class=kix-cursor-caret id=caret style="border-color: rgb(0, 0, 0); height: 24px;"></div></div>
+<div class=kix-cursor style="left: 120px; top: 70px"><div class=kix-cursor-caret id=caret2 style="border-color: rgb(74, 134, 232); height: 24px;"></div></div>
+</div></body></html>`;
 // A site with big stylesheets (400 rules and more): one the browser keeps (it may), one it's sent anew each time,
 // with one of its colors changed each time (the same size).
 const BIGRULES = Array.from({ length: 420 }, (_, i) => `.c${i} { color: #${(0x203040 + i * 97).toString(16).slice(-6)}; background: #${(0xf0f4f8 - i * 13).toString(16).slice(-6)}; margin: ${i % 7}px; }`).join('\n');
@@ -465,6 +510,8 @@ const server = http.createServer((req, res) => {
   if (host === 'paint.test') return send('text/html', PAINT);
   // (as Google's gstatic does: a mask's picture is read with CORS)
   if (host === 'gstatic.test' && req.url.startsWith('/icon.svg')) return send('image/svg+xml', ICON_SVG, { 'access-control-allow-origin': '*' });
+  if (host === 'gstatic.test' && req.url.startsWith('/sheet.svg')) return send('image/svg+xml', SHEET_SVG, { 'access-control-allow-origin': '*' });
+  if (host === 'docs.google.test') return send('text/html', DOCSLIKE);
   if (PICS[req.url.split('?')[0]]) return send('image/png', PICS[req.url.split('?')[0]], { 'access-control-allow-origin': '*' });
   if (host === 'rows.test') return send('text/html', ROWS);
   if (host === 'sheet.google.test' && req.url.startsWith('/late-early')) return send('text/html', LATEGRID_EARLY);
@@ -1669,6 +1716,68 @@ try {
       await set('webStyles', was.ws);
       await t.main(({ webContents }, ids) => { for (const id of ids) { const w = webContents.fromId(id); if (w && !w.isDestroyed()) w.close(); } }, Object.values(pages)).catch(() => {});
       await sleep(400);
+    }
+  });
+
+  await R.step('Google Docs’ toolbar and caret, in Catppuccin for every site and in dark mode: icons from a sheet of icons in SVG as Google’s (gray glyphs, a few in colors; a background, an element’s or its ::before’s, and the picture an element is, as Docs’ own, or a ::before draws) and in PNG light, the colored ones as they were; Docs’ caret (a border, its color in style="", black or a collaborator’s blue) light (all were dim on the dark toolbar and page: Google’s sheet was kept whole as a logo is, Chromium’s dark mode leaves an SVG it draws a part of, and a caret was a line’s color)', async () => {
+    const was = { dark: await get('webStyles.dark'), recolor: await get('webStyles.recolor'), match: await get('webStyles.matchTheme') };
+    // On the screen: each pixel in an element's box, and the color just left of it (the toolbar's, the page's).
+    const seen = async (id, sel) => {
+      const [x, y, w, h] = await inTab(id, `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.max(2, Math.round(r.width)), Math.round(r.height)]; })()`);
+      return t.main(async ({ webContents }, [id, x, y, w, h]) => {
+        const wc = webContents.fromId(id);
+        const b = (await wc.capturePage({ x, y, width: w, height: h })).toBitmap();
+        const s = (await wc.capturePage({ x: x - 5, y: y + Math.floor(h / 2), width: 1, height: 1 })).toBitmap();
+        const px = [];
+        for (let i = 0; i < b.length; i += 4) px.push([b[i + 2], b[i + 1], b[i]]);
+        return { px, beside: [s[2], s[1], s[0]] };
+      }, [id, x, y, w, h]);
+    };
+    const most = ({ px, beside }) => Math.max(...px.map((c) => CORE.ratio(CORE.lum(c), CORE.lum(beside))));
+    const has = ({ px }, rgb) => px.some((c) => Math.abs(c[0] - rgb[0]) < 14 && Math.abs(c[1] - rgb[1]) < 14 && Math.abs(c[2] - rgb[2]) < 14);
+    const GLYPHS = ['#bold', '#italic', '#under', '#list', '#hist', '#print', '#find', '#plain', '#p1', '#p2'];
+    const look = async (id) => {
+      const out = {};
+      for (const s of [...GLYPHS, '#caret', '#caret2']) out[s] = Math.round(most(await seen(id, s)) * 100) / 100;
+      out.meet = has(await seen(id, '#meet'), [255, 186, 0]);
+      out.p4 = has(await seen(id, '#p4'), [251, 188, 5]);
+      return out;
+    };
+    const good = (x) => GLYPHS.every((s) => x[s] >= 4.5) && x['#caret'] >= 3 && x['#caret2'] >= 3 && x.meet && x.p4;
+    try {
+      await set('webStyles.matchTheme', false);
+      for (const [mode, recolor] of [['Catppuccin for every site (Mocha)', true], ['dark mode', false]]) {
+        await set('webStyles.dark', true);
+        await set('webStyles.recolor', recolor);
+        await sleep(300);
+        const g = await open('http://docs.google.test/');
+        await front(g);
+        const x = await until(async () => { const x = await look(g); return good(x) ? x : null; }, 12000, mode + ': the icons and the carets light, the colored ones kept').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await look(g)) + ' marks ' + await inTab(g, "JSON.stringify([...document.querySelectorAll('[data-bifrost-ink]')].map((e) => e.id + ':' + e.getAttribute('data-bifrost-ink')))")); });
+        if (process.env.VERBOSE) console.log(`      ${mode}: ${JSON.stringify(x)}`);
+        if (!recolor) {
+          const marks = await inTab(g, "JSON.stringify(Object.fromEntries([...document.querySelectorAll('[data-bifrost-ink]')].map((e) => [e.id, e.getAttribute('data-bifrost-ink')])))");
+          const m = JSON.parse(marks);
+          assert(/^sprite-\d+$/.test(m.bold) && /^sprite-\d+-before$/.test(m.hist) && /^sprite-\d+-c$/.test(m.printimg) && /^sprite-\d+-c-before$/.test(m.findimg) && m.caret === 'caret' && m.caret2 === 'caret' && !m.p1, 'dark mode: the SVG sheet’s icons given the light one, the carets turned around, the PNG left to Chromium: ' + marks);
+        }
+        await sleep(300);
+        await t.shot('webstyles-docs-toolbar-' + (recolor ? 'mocha' : 'dark'));
+        await t.main(({ webContents }, id) => webContents.fromId(id).close(), g);
+      }
+      // With both off, as the page draws it.
+      await set('webStyles.dark', false);
+      await set('webStyles.recolor', false);
+      await sleep(300);
+      const g = await open('http://docs.google.test/');
+      await front(g);
+      await sleep(1500);
+      const marks = await inTab(g, "document.querySelectorAll('[data-bifrost-ink],[data-bifrost-c]').length");
+      const bold = await seen(g, '#bold');
+      assert(marks === 0 && has(bold, [68, 71, 70]) && lightness(bold.beside) > 0.9, 'both off: as the page has it (' + marks + ' marks, beside ' + bold.beside + ')');
+      await t.main(({ webContents }, id) => webContents.fromId(id).close(), g);
+    } finally {
+      await set('webStyles.dark', was.dark);
+      await set('webStyles.recolor', was.recolor);
+      await set('webStyles.matchTheme', was.match);
     }
   });
 

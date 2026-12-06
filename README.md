@@ -442,7 +442,18 @@ Pictures stay as they are, photos and logos, except icons: Google draws most of 
 nothing (a sprite as a background, an `<img>`, an SVG), which don't show on a dark base, so the main process
 reads such a picture (no cookies, as stylesheets) and gives it back in text's colors when it's see-through and
 drawn in one gray. An icon drawn as a mask over its background-color takes text's color; an SVG in three colors
-or more (a logo) keeps them; white on a one-color icon (Drive's files) is base. Text right over a picture (a
+or more (a logo) keeps them; white on a one-color icon (Drive's files) is base. A sheet of icons is the exception
+to that (Google's for Docs' and Sheets' toolbars: an 800 KB SVG, a thousand glyphs in one dark gray and a few
+icons in colors, Google's products', and some white; it was kept as a logo is, its glyphs dark gray on the dark
+toolbar): where its dark grays are used as often as its colors and as its light grays and white, on a dark
+palette its dark grays take text's colors and the rest are kept, and the same for a sheet in PNG (see-through,
+two in five of what's drawn gray, nearly all of that dark). Docs draws each icon as an element that is the whole
+sheet (`content: url()`, 10000x338, in a 20x20 box), and a picture as what's drawn is turned as a background's
+is. A big one is given once, as a variable on the root (`--bifrost-icon-1`), not in each of the fifty-odd rules
+that use it. A text caret a page draws itself, a
+bar with a class that is or ends in "cursor" or "caret" (Docs' `.kix-cursor-caret`, a border whose color is in
+style="", CodeMirror's, Ace's, Monaco's), has its border and background in text's colors, not a line's: Docs'
+black caret was a line's dark gray on base. Text right over a picture (a
 course banner: a picture that covers half the element or more, not an icon in its corner) keeps the page's own
 color, and so does text with a big picture laid under it that isn't its background (Apple's tiles: the photo an
 `<img>` in another part of the tile, the headline over it, found by what's under the text's middle; turned as text
@@ -467,8 +478,13 @@ has its lightness turned around by an SVG filter, white to base and black to tex
 of a document on Google's apps (Docs' and Drive's, Classroom's attachments: from another site, so the main process
 looks at it on the screen and says only whether it's paper); dark mode for websites does the same (to Chromium's
 dark gray), turns icons drawn as masks over a dark color light (Docs' and Sheets' toolbars, once they're shown),
-darkens an SVG drawn in the page's white (Chromium's dark mode leaves those), and darkens frames from other sites
-too, which
+gives icons drawn from a sheet of icons in SVG the sheet with its dark grays light (Chromium's dark mode turns
+an icon's SVG it draws whole and leaves one it draws a part of, a sprite, or one as big as Docs' whole sheet, as
+it is: Docs' and Sheets' toolbars were dark gray on dark; the main process makes it, `recolor:dark-icon`, for
+what draws it, as a background or as what's drawn, the element or its ::before or ::after),
+turns a text caret the page draws around after Chromium has drawn it (Chromium draws a line of any color dim,
+black and white both #575757), darkens an SVG drawn in the page's white (Chromium's dark mode leaves those), and
+darkens frames from other sites too, which
 the tab's own session didn't reach (Google's account card). Text a page draws on a canvas in a light color over a
 light part of it (Sheets' cells in a light lavender, on white or a pale fill) came out dark on dark once turned
 around; while canvases are turned, it's drawn in the color that comes out as its own once turned around

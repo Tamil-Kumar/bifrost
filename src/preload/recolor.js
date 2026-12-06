@@ -592,7 +592,7 @@ function makeCore() {
       const svg = svgUrl(P, inner);
       if (svg) return svg;
       // (a picture that's an icon: in text's colors, once the main process has made it so: o.icon)
-      if (o.icon) { const got = o.icon(urlOf(inner, o.base)); if (got) return 'url("' + got + '")'; }
+      if (o.icon) { const got = o.icon(urlOf(inner, o.base)); if (got) return got; }
       return absUrl(inner, o.base) || whole;
     }
     if (name === 'var') return varRef(P, inner, role, '', o);
@@ -643,27 +643,106 @@ function makeCore() {
   // An SVG picture's text (one drawn as a background, or an <img>'s) with its colors as an icon's, text's: its
   // fills, strokes and stops, and what it draws in without saying (black; currentColor, which is black in a
   // picture) in text's color too. null: nothing to change, or it's art (a logo: three colors or more), kept.
+  //   A sheet of icons (a sprite: Google's, for Docs' and Sheets' toolbars, is a thousand glyphs in one dark gray
+  // and a few icons in colors, Google's products', some white) is art by its colors, and was kept whole: its glyphs
+  // dark gray on a dark page. On a dark palette, its dark grays are turned (the glyphs: text's color, and what's
+  // drawn in black without saying) and its colors and whites kept.
   const SVG_ATTR = /\b(fill|stroke|stop-color|flood-color|color)(\s*=\s*)(['"])([^'"]*)\3/gi;
   const SVG_PROP = /\b(fill|stroke|stop-color|flood-color)(\s*:\s*)([^;'"}<>]+)/gi;
-  function svgText(P, body) {
+  // (every color it says, as many times as it says it)
+  function svgColors(body) {
     const colors = [];
     const grab = (v) => { const c = parse(String(v).trim()); if (c) colors.push(c); };
     body.replace(SVG_ATTR, (all, a, eq, qq, v) => { grab(v); return all; });
     body.replace(SVG_PROP, (all, a, colon, v) => { grab(v); return all; });
-    if (isArt(colors)) return null;
+    return colors;
+  }
+  // A glyph's dark gray (Google's #444746, #5f6368, #1f1f1f, black), not a color, not a light gray or white.
+  function darkGray(c) { if (!c || c[3] === 0) return false; const x = hueOf(c); return x.C < 0.04 && x.L < 0.6; }
+  // Colors that are a sheet of icons: dark gray said as often as colors are, and as light grays and white are (a
+  // picture of paper, a document's, a promo's, is mostly white and light gray: not one).
+  function glyphSheet(colors) {
+    let dark = 0, light = 0, colored = 0;
+    for (const c of colors) {
+      if (c[3] === 0) continue;
+      const x = hueOf(c);
+      if (x.colorful > 0.5) colored++;
+      else if (x.C < 0.04) { if (x.L < 0.6) dark++; else light++; }
+    }
+    return dark > 0 && dark >= colored && dark >= light;
+  }
+  // body's colors through turn (a color -> the one it becomes, or null: kept), and what it draws in without
+  // saying (black) as `ink` says, on its <svg> (unless that says). null: nothing changed.
+  function svgTurn(body, turn, ink) {
     let changed = false;
-    const turn = (v) => { const c = parse(v.trim()); if (!c) return v; changed = true; return format(mapColor(P, c, 't')); };
-    body = body.replace(SVG_ATTR, (all, a, eq, qq, v) => a + eq + qq + turn(v) + qq);
-    body = body.replace(SVG_PROP, (all, a, colon, v) => a + colon + turn(v));
+    const one = (v) => { const c = parse(v.trim()); const m = c && turn(c); if (!m) return v; changed = true; return format(m); };
+    body = body.replace(SVG_ATTR, (all, a, eq, qq, v) => a + eq + qq + one(v) + qq);
+    body = body.replace(SVG_PROP, (all, a, colon, v) => a + colon + one(v));
     const root = /<svg\b[^>]*>/i.exec(body);
-    if (root) {
-      const text = format(mapColor(P, [0, 0, 0, 1], 't'));
+    if (root && ink) {
+      const text = format(ink);
       let tag = root[0];
       if (!/\sfill\s*=/i.test(tag) && !/fill\s*:/i.test(tag)) tag = tag.replace(/^<svg\b/i, `<svg fill="${text}"`);
       if (!/\scolor\s*=/i.test(tag)) tag = tag.replace(/^<svg\b/i, `<svg color="${text}"`);
       if (tag !== root[0]) { body = body.slice(0, root.index) + tag + body.slice(root.index + root[0].length); changed = true; }
     }
     return changed ? body : null;
+  }
+  function svgText(P, body) {
+    const colors = svgColors(body);
+    let only = null;
+    if (isArt(colors)) {
+      if (!P.dark || !glyphSheet(colors)) return null;
+      only = darkGray;
+    }
+    return svgTurn(body, (c) => (only && !only(c) ? null : mapColor(P, c, 't')), mapColor(P, [0, 0, 0, 1], 't'));
+  }
+  // The same sheet of icons for Chromium's dark mode, which leaves an SVG it draws a part of (a sprite) as it is
+  // (one it draws whole, an icon of its own, it turns itself): its dark grays light, their lightness turned around
+  // (black to [227, 227, 227], Chromium's text; Google's #444746 to about the #c4c7c5 of its own dark sheet),
+  // colors and whites kept. Only a picture of many (one side twice the other, and longer than an icon); null for
+  // anything else.
+  function svgSheetDark(body) {
+    const root = /<svg\b[^>]*>/i.exec(body);
+    if (!root) return null;
+    const num = (name) => { const m = new RegExp('\\s' + name + '\\s*=\\s*["\']?\\s*([\\d.]+)', 'i').exec(root[0]); return m ? parseFloat(m[1]) : NaN; };
+    let w = num('width'), h = num('height');
+    const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(root[0]);
+    if (!(w > 0 && h > 0) && vb) { w = parseFloat(vb[1]); h = parseFloat(vb[2]); }
+    if (!(w > 0 && h > 0) || Math.max(w, h) < 64 || Math.max(w, h) < Math.min(w, h) * 2) return null;
+    // (colors and none dark gray: a strip of a spinner's frames, Google's four: nothing to do)
+    const colors = svgColors(body);
+    if (colors.length && !colors.some(darkGray)) return null;
+    const around = (c) => { const y = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; const v = Math.round(227 - 209 * y ** 1.5); return [v, v, v, c[3] == null ? 1 : c[3]]; };
+    return svgTurn(body, (c) => (darkGray(c) ? around(c) : null), around([0, 0, 0, 1]));
+  }
+
+  // ---------------------------------------------------------------- a text caret
+  // A text caret a page draws itself, a thin bar (Docs' .kix-cursor-caret, CodeMirror's .CodeMirror-cursor and
+  // .cm-cursor, Ace's .ace_cursor, Monaco's .cursor): its border or background is text's color, not a line's or a
+  // background's (Docs' black caret was a line's dark gray on Mocha's base: it didn't show). Known by its class: one
+  // that is "cursor" or "caret", or ends in it (kix-cursor-caret, cm-dropCursor; not cursor-pointer, a utility).
+  function caretClass(name) { return /(?:^|[-_])(?:cursor|caret)$/i.test(name) || /[a-z](?:Cursor|Caret)$/.test(name); }
+  // A rule's selector is for one: a class of the element it styles is (in any of its selectors; not an element
+  // in one, .kix-cursor .kix-cursor-name).
+  function caretSel(sel) {
+    if (!sel || !/cursor|caret/i.test(sel)) return false;
+    for (let part of topSplit(sel, true)) {
+      // (what's in parentheses isn't the element: :not(.cm-cursor), :is(.a .b))
+      for (let k = 0; k < 8 && part.indexOf('(') >= 0; k++) part = part.replace(/\([^()]*\)/g, '\u0001');
+      let depth = 0, start = 0;
+      for (let i = 0; i < part.length; i++) {
+        const ch = part[i];
+        if (ch === '[') depth++;
+        else if (ch === ']') depth--;
+        else if (!depth && (ch === ' ' || ch === '>' || ch === '+' || ch === '~')) start = i + 1;
+      }
+      const re = /\.((?:[\w-]|\\.)+)/g;
+      const subject = part.slice(start);
+      let m;
+      while ((m = re.exec(subject))) if (caretClass(m[1])) return true;
+    }
+    return false;
   }
 
   // ---------------------------------------------------------------- pictures
@@ -691,11 +770,14 @@ function makeCore() {
   // see-through background, on a dark page; a white one on a light page): px, its pixels (BGRA, alpha
   // premultiplied, as Chromium keeps a picture), are changed in place, and true. false for anything else: a
   // photo, a logo, a picture with a background of its own, an icon that shows as it is.
+  //   A sheet of icons (a sprite: Docs' comment icons, black glyphs beside green ticks and white ones) on a dark
+  // palette: see-through, two in five of what's drawn gray or more, nearly all of that dark: its dark grays turned,
+  // the rest kept.
   function recolorIcon(P, px, w, h) {
     const n = w * h;
     if (!n || px.length < n * 4) return false;
     const step = n > 250000 ? Math.ceil(n / 250000) : 1;
-    let clear = 0, looked = 0, seen = 0, neutral = 0, sumL = 0;
+    let clear = 0, looked = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0;
     for (let i = 0; i < n; i += step) {
       looked++;
       const a = px[i * 4 + 3];
@@ -704,12 +786,18 @@ function makeCore() {
       const k = 255 / a;
       const lab = toLab(Math.min(255, px[i * 4 + 2] * k), Math.min(255, px[i * 4 + 1] * k), Math.min(255, px[i * 4] * k));
       seen++;
-      if (Math.hypot(lab[1], lab[2]) < 0.04) neutral++;
+      if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
       sumL += lab[0];
     }
-    if (seen < 6 || clear < looked * 0.2 || neutral < seen * 0.9) return false;
-    const L = sumL / seen;
-    if (P.dark ? L >= 0.62 : L <= 0.6) return false;
+    if (seen < 6 || clear < looked * 0.2) return false;
+    let only = false;
+    if (neutral < seen * 0.9) {
+      if (!P.dark || neutral < seen * 0.4 || darkN < neutral * 0.75) return false;
+      only = true;
+    } else {
+      const L = sumL / seen;
+      if (P.dark ? L >= 0.62 : L <= 0.6) return false;
+    }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
       const o = i * 4, a = px[o + 3];
@@ -718,7 +806,8 @@ function makeCore() {
       const r = Math.min(255, Math.round(px[o + 2] * k)), g = Math.min(255, Math.round(px[o + 1] * k)), b = Math.min(255, Math.round(px[o] * k));
       const key = (r >> 2) << 12 | (g >> 2) << 6 | (b >> 2);
       let m = memo.get(key);
-      if (!m) { m = mapColor(P, [r, g, b, 1], 't'); memo.set(key, m); }
+      if (m === undefined) { m = only && !darkGray([r, g, b, 1]) ? null : mapColor(P, [r, g, b, 1], 't'); memo.set(key, m); }
+      if (!m) continue;
       px[o] = Math.round(m[2] * a / 255); px[o + 1] = Math.round(m[1] * a / 255); px[o + 2] = Math.round(m[0] * a / 255);
     }
     return true;
@@ -888,8 +977,9 @@ function makeCore() {
       if (!(p.charCodeAt(0) === 45 && p.charCodeAt(1) === 45)) {
         p = p.toLowerCase();
         if (MASK.has(p) && /url\(|image-set\(/i.test(decl)) masked = true;
-        // (background-clip: text kept: that rule's background is its text's color, a gradient on letters)
-        if (!all && !ROLE.has(p) && p !== 'color-scheme' && p !== 'scrollbar-color' && !(CLIP.has(p) && /\btext\b/i.test(decl))) continue;
+        // (background-clip: text kept: that rule's background is its text's color, a gradient on letters; and a
+        // picture as what's drawn, content: url(): Docs' icons are each Google's sheet of icons so, in a small box)
+        if (!all && !ROLE.has(p) && p !== 'color-scheme' && p !== 'scrollbar-color' && !(CLIP.has(p) && /\btext\b/i.test(decl)) && !(p === 'content' && /url\(/i.test(decl))) continue;
       }
       let v = decl.slice(colon + 1);
       let imp = false;
@@ -937,7 +1027,7 @@ function makeCore() {
 
   return {
     parse, format, prepare, mapColor, rewrite, twinValue, cached, parts, scrollbar, declarations, twin, curve, rampAt, fromLab, toLab, lum, ratio,
-    svgText, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf,
+    svgText, svgSheetDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
     ROLE, SHORT, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
   };
 }
@@ -1008,7 +1098,7 @@ function startEngine() {
     if (key === inkKey) return;
     inkKey = key;
     if (!ink && !m) return;
-    if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null, (func, args) => contextBridge.executeInMainWorld({ func, args }));
+    if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null, (func, args) => contextBridge.executeInMainWorld({ func, args }), (url) => ipcRenderer.invoke('recolor:dark-icon', url).catch(() => null));
     ink.set(m);
   };
   const set = (cfg) => {
@@ -1466,7 +1556,15 @@ function CANVAS_TEXT(m) {
 // white or pale fills) came out dark on dark once the canvas was turned around. While canvases are turned here (on
 // Google's apps for documents from the start, elsewhere once one is), such text is drawn in the color that comes
 // out as its own once turned around (CANVAS_TEXT, in the page's own world: mainWorld): light on the dark.
-function makeInk(core, win, own, look, mainWorld) {
+//   In Chromium's dark mode, icons drawn from a sheet of icons in SVG (a sprite: Docs' and Sheets' toolbars are
+// Google's, a thousand glyphs in one dark gray): Chromium's dark mode turns an SVG it draws whole, and leaves one it
+// draws a part of as it is (or draws whole, big, as Docs does), its dark gray glyphs on the toolbar it darkened.
+// The main process makes the sheet's dark grays light (sprite: core.svgSheetDark, as a data: address, or null),
+// and what draws it, the element or its ::before or ::after, is given that (data-bifrost-ink="sprite-1",
+// "sprite-1-c", "sprite-1-before"…). And a text caret the
+// page draws (Docs': a border, black; core.caretClass) is turned around after Chromium has drawn it: Chromium's
+// dark mode draws a black line dark gray, and Docs' caret didn't show on its page.
+function makeInk(core, win, own, look, mainWorld, sprite) {
   const document = win.document;
   const getComputedStyle = (el) => win.getComputedStyle(el);
   const ATTR = 'data-bifrost-ink';
@@ -1476,7 +1574,7 @@ function makeInk(core, win, own, look, mainWorld) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1490,7 +1588,10 @@ function makeInk(core, win, own, look, mainWorld) {
         // (an SVG in light grays: a CSS filter of its own, as an SVG element doesn't draw at all with a filter
         // from a data: URL; white to about Chromium's dark gray for a page's white)
         `svg[${ATTR}="svg"]{filter:invert(.89)!important}` +
-        `[${ATTR}="mask"]{filter:invert(1) hue-rotate(180deg)!important}`;
+        `[${ATTR}="mask"]{filter:invert(1) hue-rotate(180deg)!important}` +
+        // (a caret: what Chromium drew it as, dark gray for black, turned around, a little lighter)
+        `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
+        [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
@@ -1625,6 +1726,70 @@ function makeInk(core, win, own, look, mainWorld) {
     else hide = core.ratio(core.lum(c), core.lum(rgb(mode.palette.base))) < 2.6;
     if (hide) { el.setAttribute(ATTR, 'mask'); if (!had) stats.masks++; }
   }
+  // An icon drawn from a sheet of icons in SVG, in Chromium's dark mode: given the sheet with its dark grays light,
+  // once the main process has made it (each sheet once a page: a variable on the root that has it, and a rule for
+  // all that draw it). Drawn as a background (a sprite's way) or as what's drawn, content: url() (Docs' and Sheets'
+  // way: each icon an element as big as the sheet, in a box an icon's size), by the element or its ::before or
+  // ::after: data-bifrost-ink="sprite-1", "sprite-1-before", "sprite-1-c" (content)…
+  const sprites = new Map();   // a picture's address -> { n, data (undefined: asked; null: not one), waiting }
+  let spriteN = 0;
+  const spriteRule = (e) => {
+    const n = e.n, at = (k) => [`[${ATTR}="sprite-${n}${k}"]`, `[${ATTR}="sprite-${n}${k}-before"]::before`, `[${ATTR}="sprite-${n}${k}-after"]::after`].join(',');
+    return [`:root{--bifrost-sprite-${n}:url("${e.data}")}`, `${at('')}{background-image:var(--bifrost-sprite-${n})!important}`, `${at('-c')}{content:var(--bifrost-sprite-${n})!important}`];
+  };
+  const SPRITE_URL = /^url\("((?:data:image\/svg\+xml[;,]|https?:\/\/)[^"]*)"\)$/i;
+  // (an element an icon's size, or in one: Docs' is as big as the sheet, its box 20x20; or not laid out yet)
+  const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
+  function spriteOne(el, cs) {
+    if (!sprite || el.hasAttribute(ATTR)) return;
+    let sized = null;
+    for (const where of ['', 'before', 'after']) {
+      if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
+      const st = where ? win.getComputedStyle(el, '::' + where) : cs || getComputedStyle(el);
+      for (const prop of ['backgroundImage', 'content']) {
+        const img = st[prop];
+        if (!img || img === 'none' || img === 'normal' || img.indexOf('url(') < 0) continue;
+        // (one picture, an SVG: by its address, or a data: one)
+        const m = SPRITE_URL.exec(img);
+        if (!m || (!/^data:/i.test(m[1]) && !/\.svg(?:[?#]|$)/i.test(m[1]))) return;
+        if (prop === 'content' && !where && !iconSized(el)) return;
+        const mark = 'sprite-%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : '');
+        const url = m[1];
+        let e = sprites.get(url);
+        if (!e) {
+          if (sprites.size >= 40) return;
+          e = { n: ++spriteN, data: undefined, waiting: [] };
+          sprites.set(url, e);
+          sprite(url).then((data) => {
+            e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
+            const list = e.waiting;
+            e.waiting = [];
+            if (!e.data || !mode || !mode.chromium) return;
+            for (const r of spriteRule(e)) { try { sheet.insertRule(r, sheet.cssRules.length); } catch { /* fine */ } }
+            for (const [x, k] of list) if (x.isConnected && !x.hasAttribute(ATTR)) { x.setAttribute(ATTR, k.replace('%', e.n)); stats.sprites++; }
+          }, () => { e.data = null; });
+        }
+        if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
+        if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); stats.sprites++; }
+        return;
+      }
+    }
+  }
+  // A text caret the page draws (a bar with nothing in it, core.caretClass, drawn as a border or a background):
+  // turned around once Chromium has drawn it. (Chromium's dark mode draws a line of any color dim: black and white
+  // both #575757, a blue a dark blue; turned around, each is light)
+  function caretOne(el, cs) {
+    if (el.hasAttribute(ATTR)) return;
+    const cls = el.getAttribute('class');
+    if (!cls || !/cursor|caret/i.test(cls) || !cls.split(/\s+/).some(core.caretClass)) return;
+    cs = cs || getComputedStyle(el);
+    let c = null;
+    for (const side of ['Left', 'Right']) if (!c && parseFloat(cs['border' + side + 'Width']) > 0 && cs['border' + side + 'Style'] !== 'none') c = core.parse(cs['border' + side + 'Color']);
+    if (!c || c[3] < 0.5) c = core.parse(cs.backgroundColor);
+    if (!c || c[3] < 0.5) return;
+    el.setAttribute(ATTR, 'caret');
+    stats.carets++;
+  }
   // What's behind an element, as the page has it: light (true), dark or a picture (false).
   function lightBehind(el) {
     for (let e = el.parentElement, k = 0; e && k < 40; e = e.parentElement, k++) {
@@ -1742,6 +1907,7 @@ function makeInk(core, win, own, look, mainWorld) {
         for (const el of root.querySelectorAll(MASKS)) { if (++k > 20000) break; if (blank(el)) els.push(el); }
         for (const el of els.slice(0, 4000)) {
           maskOne(el, again);
+          if (mode.chromium && !el.hasAttribute(ATTR)) { caretOne(el); spriteOne(el); }
           if (google && el.localName === 'div' && !el.hasAttribute(ATTR)) picOne(el);
         }
       }
@@ -1858,7 +2024,8 @@ function makeEngine(core, win, env) {
     xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null,
     stats: { ms: 0, updates: 0, rules: 0, chars: 0 },   // (the time spent here, how many rules read, how much written: in this world only)
     icons: new Map(),             // a picture's address -> { data (it as an icon in text's colors, or null), users }
-    iconGen: 0, iconOf: null, iconTimer: 0,
+    iconGen: 0, iconOf: null, iconTimer: 0, iconN: 0,
+    iconVars: new Map(),          // a big icon's variable -> the rule on the root that gives it (iconOf)
     imgRules: new Map(),          // an <img>'s src="" -> the rule giving it its picture in text's colors (null: asked)
     imgHref: new Map(),           // …and the picture it showed
     picSels: new Set(), picTimer: 0, picDone: new WeakSet(), picColors: new Map(),   // text over pictures (pictureText)
@@ -1885,6 +2052,7 @@ function makeEngine(core, win, env) {
   }
 
   const RELEVANT = /color|background|border|outline|shadow|fill|stroke|decoration|emphasis|column-rule|--|scheme/i;
+  const IMAGE_CONTENT = /content\s*:[^;]*url\(/i;
   const identOrString = (s) => (/^-?[_a-zA-Z][\w-]*$/.test(s) ? s : JSON.stringify(s));
   const group = (head, rules, base, depth) => {
     const kids = irOf(rules, base, 0, depth + 1);
@@ -1919,7 +2087,7 @@ function makeEngine(core, win, env) {
           const body = text.slice(open + 1, -1);
           if (body.indexOf('{') < 0 && !/["'\\]/.test(sel)) {
             // (most of a framework's rules say nothing about colors: margins, flex, display…)
-            if (!RELEVANT.test(body)) return null;
+            if (!RELEVANT.test(body) && !IMAGE_CONTENT.test(body)) return null;
             const decls = core.declarations(body, false);
             return decls.length ? { sel: sel.trim(), decls, kids: null } : null;
           }
@@ -2175,6 +2343,7 @@ function makeEngine(core, win, env) {
       for (const n of list) {
         const decls = n.decls;
         if (decls) {
+          const caret = !!n.sel && core.caretSel(n.sel);
           for (const d of decls) {
             const p = d[0], v = d[1];
             if (isCustom(p)) {
@@ -2187,8 +2356,9 @@ function makeEngine(core, win, env) {
               const codes = S.codes.get(p);
               if (codes) for (const c of codes) follow(v, c);
             } else if (v.indexOf('var(') >= 0) {
-              const role = roleOf(p);
+              let role = roleOf(p);
               if (!role) continue;
+              if (caret) role = caretRole(role, p);
               const uses = [];
               core.cached(S.P, 'v', v, role, { uses, base });
               for (const [name, code] of uses) addCode(name, code);
@@ -2205,18 +2375,27 @@ function makeEngine(core, win, env) {
   }
 
   // ---------------------------------------------------------------- writing Bifrost's stylesheet for one
-  function emitDecls(decls, base) {
+  // (a text caret's rule: its lines and background are text's, core.caretSel)
+  const caretRole = (role, p) => (role === 'd' || p === 'background' || p === 'background-color' || p === 'background-image' ? 't' : role);
+  function emitDecls(decls, base, sel) {
     let s = '';
     const P = S.P;
     // (a gradient drawn on letters: background-clip: text — its colors are text's; and an icon drawn as a mask
-    // over its background-color: that's its color, text's too)
+    // over its background-color: that's its color, text's too; and a caret's)
     let letters = false, masked = false;
+    const caret = !!sel && core.caretSel(sel);
     for (const d of decls) { if (core.CLIP.has(d[0])) letters = true; else if (d[0] === '-bifrost-masked') masked = true; }
     for (const d of decls) {
       const p = d[0], v = d[1], bang = d[2] ? '!important' : '';
       if (core.CLIP.has(p) || p === '-bifrost-masked') continue;
       if ((letters || masked) && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
+      // (a caret's picture, a dropdown's: an icon still)
+      if (caret && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
       if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      // (a picture drawn as what's there, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
+      // icons so, each an element as big as the sheet, in a box an icon's size)
+      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
       if (isCustom(p)) {
         const codes = S.codes.get(p);
         if (codes) for (const c of codes) s += core.twin(p, c) + ':' + core.cached(P, 't', v, c, { base }) + bang + ';';
@@ -2240,7 +2419,7 @@ function makeEngine(core, win, env) {
         }
         s += n.head + '{' + body + '}';
       } else if (n.sel !== undefined) {
-        let body = emitDecls(n.decls, base);
+        let body = emitDecls(n.decls, base, n.sel);
         if (n.kids) body += emitNodes(n.kids, base);
         if (body) s += n.sel + '{' + body + '}';
       } else if (n.head !== undefined) {
@@ -2451,8 +2630,11 @@ function makeEngine(core, win, env) {
     if (raw && st && COLORISH.test(raw)) {
       const base = document.baseURI;
       let shorts = null;
-      // (a gradient on letters: its background is its text's color)
+      // (a gradient on letters: its background is its text's color; a text caret's lines and background are text's
+      // color too: Docs' caret is a border, its color in style="")
       const letters = /clip/i.test(raw) && /text/i.test(st.getPropertyValue('background-clip') + ' ' + st.getPropertyValue('-webkit-background-clip'));
+      const cls = el.getAttribute('class');
+      const caret = !!cls && /cursor|caret/i.test(cls) && cls.split(/\s+/).some(core.caretClass);
       const n = st.length;
       for (let i = 0; i < n; i++) {
         const p = st[i];
@@ -2481,8 +2663,9 @@ function makeEngine(core, win, env) {
         }
         if (st.getPropertyPriority(prop) === 'important') continue;
         const uses = [];
-        const role = letters && (prop === 'background-image' || prop === 'background-color') ? 't' : tok.r;
-        const icon = role === 'b' && (prop === 'background' || prop === 'background-image') ? S.iconOf : null;
+        let role = letters && (prop === 'background-image' || prop === 'background-color') ? 't' : tok.r;
+        if (caret) role = caretRole(role, prop);
+        const icon = (role === 'b' || caret) && (prop === 'background' || prop === 'background-image') ? S.iconOf : null;
         want.set('--bifrost-c-' + tok.t, core.cached(S.P, 'v', v, role, { uses, base, icon, iv: S.iconGen }));
         for (const [nn, cc] of uses) addCode(nn, cc);
         tokens.push(tok.t);
@@ -2848,7 +3031,10 @@ function makeEngine(core, win, env) {
   // draws most of theirs) doesn't show on Catppuccin's dark base: the main process reads it (without your
   // cookies) and, if it's that, gives it back in text's colors (web-styles.js iconFetch). Until then, and for
   // anything else (a photo, a logo), it's as it is.
+  // (what a picture's url() becomes: url("data:…"), or, for a big one — Google's sheet of icons is 800 KB, in some
+  // fifty rules — a variable on the root that has it, said once: var(--bifrost-icon-1))
   const ICONS_MAX = 600;
+  const ICON_BIG = 32768;
   function iconOf(href) {
     if (!href || href.length > 200000 || !/^(https?:|data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,])/i.test(href)) return null;
     let e = S.icons.get(href);
@@ -2856,9 +3042,16 @@ function makeEngine(core, win, env) {
     if (S.icons.size >= ICONS_MAX || !env.icon) return null;
     e = { data: null };
     S.icons.set(href, e);
+    const icons = S.icons;
     env.icon(href, S.cfg && S.cfg.key).then((data) => {
-      if (!data || !S.on) return;
-      e.data = data;
+      if (!data || !S.on || S.icons !== icons) return;
+      if (data.length > ICON_BIG) {
+        const name = '--bifrost-icon-' + ++S.iconN;
+        const rule = `:root{${name}:url("${data.replace(/["\\\n\r]/g, '')}")}`;
+        S.iconVars.set(name, rule);
+        try { S.docBase.insertRule(rule, S.docBase.cssRules.length); } catch { /* fine */ }
+        e.data = 'var(' + name + ')';
+      } else e.data = 'url("' + data + '")';
       S.iconGen++;
       // (all the icons that come in together: the page's stylesheets written once again for them)
       if (!S.iconTimer) S.iconTimer = setTimeout(() => {
@@ -2892,7 +3085,7 @@ function makeEngine(core, win, env) {
   function imgRule(src) {
     const data = iconOf(S.imgHref.get(src));
     if (!data) return;
-    const rule = `:where(img[src=${cssString(src)}]){content:url(${cssString(data)})}`;
+    const rule = `:where(img[src=${cssString(src)}]){content:${data}}`;
     S.imgRules.set(src, rule);
     for (const b of [S.docBase, S.shadowBase]) { try { b.insertRule(rule, b.cssRules.length); } catch { /* fine */ } }
   }
@@ -2979,6 +3172,7 @@ function makeEngine(core, win, env) {
     for (const r of S.attrRules.values()) if (r) s += r;
     for (const r of S.imgRules.values()) if (r) s += r;
     if (doc) for (const r of S.picColors.values()) s += r;
+    if (doc) for (const r of S.iconVars.values()) s += r;
     // (white on an icon's one color: base; and what still didn't read, contrastPass)
     s += `:where([data-bifrost-duo]) :is([fill="#fff" i],[fill="#ffffff" i],[fill="white" i],[fill="#fafafa" i],[fill="#fefefe" i]){fill:${c('base')}}`;
     for (const k of ['base', 'text']) s += `:where([data-bifrost-fg="${k}"]){color:${c(k)}!important}:where(svg[data-bifrost-fg="${k}"] :is(path,circle,rect,polygon,ellipse,use,text):not([fill="none" i])){fill:${c(k)}!important}`;
@@ -3163,6 +3357,7 @@ function makeEngine(core, win, env) {
     S.attrRules.clear();
     // (icons are made for a palette: asked for again; and what reads on what is looked at again)
     S.icons = new Map();
+    S.iconVars = new Map();
     S.imgRules = new Map();
     S.fgDone = new WeakSet();
     try { for (const e of document.querySelectorAll('[data-bifrost-fg],[data-bifrost-blend]')) { e.removeAttribute('data-bifrost-fg'); e.removeAttribute('data-bifrost-blend'); } } catch { /* fine */ }

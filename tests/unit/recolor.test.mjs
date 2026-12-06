@@ -113,9 +113,9 @@ check('…a logo (three colors or more, Google\'s four) kept as it is, in the st
   [R.svgText(mocha, '<svg><path fill="#4285F4"/><path fill="#EA4335"/><path fill="#FBBC05"/><path fill="#34A853"/></svg>'),
     rw("url(\"data:image/svg+xml,%3csvg%3e%3cpath fill='%234285F4'/%3e%3cpath fill='%23EA4335'/%3e%3cpath fill='%23FBBC05'/%3e%3c/svg%3e\")", 'b')[0].includes('4285F4'),
     R.isArt([[30, 142, 62, 1], [251, 188, 5, 1]])], [null, true, false]);
-check('a picture from elsewhere that\'s an icon: the one in text\'s colors once there is one (o.icon), else its address made whole',
-  [rw('url(img/menu.png) no-repeat', 'b', { icon: (u) => (u === 'https://site.test/css/img/menu.png' ? 'data:image/png;base64,AAAA' : null) })[0], rw('url(img/menu.png)', 'b', { icon: () => null })[0]],
-  ['url("data:image/png;base64,AAAA") no-repeat', 'url("https://site.test/css/img/menu.png")']);
+check('a picture from elsewhere that\'s an icon: the one in text\'s colors once there is one (o.icon: a url(), or a big one\'s variable), else its address made whole',
+  [rw('url(img/menu.png) no-repeat', 'b', { icon: (u) => (u === 'https://site.test/css/img/menu.png' ? 'url("data:image/png;base64,AAAA")' : null) })[0], rw('#fff url(img/sheet.svg) no-repeat 0 -24px', 'b', { icon: () => 'var(--bifrost-icon-1)' })[0], rw('url(img/menu.png)', 'b', { icon: () => null })[0]],
+  ['url("data:image/png;base64,AAAA") no-repeat', '#1e1e2e var(--bifrost-icon-1) no-repeat 0 -24px', 'url("https://site.test/css/img/menu.png")']);
 check('an icon drawn as a mask over its background-color (Google\'s): the rule says so, for that color to be text\'s',
   [R.declarations('-webkit-mask: url(i.svg) center / 20px no-repeat; background-color: #444746', false), R.declarations('-webkit-mask-image: linear-gradient(#000, transparent); background: #fff', false).length],
   [[['background-color', '#444746', false], ['-bifrost-masked', '', false]], 1]);
@@ -131,6 +131,44 @@ check('…left as it is on a light page (it shows), and anything that isn\'t one
     R.recolorIcon(mocha, picture(30, 10, (x) => (x < 10 ? [66, 133, 244, 255] : x < 20 ? [234, 67, 53, 255] : [0, 0, 0, 0])), 30, 10),
     R.recolorIcon(mocha, picture(20, 20, (x, y) => [x * 12, y * 12, 200, 255]), 20, 20),
     R.recolorIcon(mocha, picture(20, 20, (x, y) => (y === 9 ? [0, 0, 0, 255] : [255, 255, 255, 255])), 20, 20)], [false, false, false, false]);
+// A sheet of icons (a sprite), as Google's for Docs' and Sheets' toolbars: glyphs in one dark gray (and kin), one
+// in black without saying, a white one, a few icons in colors. Three colors and more make it art, and it was kept
+// whole: its glyphs dark gray on Mocha's base.
+const SHEET = '<svg xmlns="http://www.w3.org/2000/svg" width="10000" height="338" viewBox="0 0 10000 338"><path fill="#444746" d="M0 0h20v20H0z"/><path fill="#444746" d="M24 0h20v20H24z"/><path fill="#444746" d="M48 0h20v20H48z"/><path fill="#fff" d="M72 0h20v20H72z"/><g><path fill="#4285F4"/><path fill="#EA4335"/><path fill="#FBBC04"/><path fill="#34A853"/></g><path fill="#1f1f1f"/><path style="fill:#5f6368"/><path d="M96 0h20v20H96z"/></svg>';
+const T444 = R.format(R.mapColor(mocha, R.parse('#444746'), 't'));
+{
+  const out = R.svgText(mocha, SHEET);
+  check('a sheet of icons (Google’s): its dark grays in text’s colors (and what it draws in black without saying), its colors and its white kept',
+    [out.split(`fill="${T444}"`).length - 1, out.includes('fill="#4285F4"') && out.includes('fill="#34A853"'), out.includes('fill="#fff"'), out.includes('fill="#cdd6f4"/>'), out.includes('style="fill:' + R.format(R.mapColor(mocha, R.parse('#5f6368'), 't')) + '"'), out.startsWith('<svg color="#cdd6f4" fill="#cdd6f4" ')],
+    [3, true, true, true, true, true]);
+  check('…readable on Mocha’s base; on Latte (it shows as it is) kept whole',
+    [R.ratio(R.lum(R.parse(T444)), R.lum([30, 30, 46])) >= 7, R.svgText(latte, SHEET)], [true, null]);
+  check('…not a sheet: a picture that’s mostly white and light grays (a promo’s, a document’s), a logo in colors',
+    [R.svgText(mocha, '<svg width="256" height="128"><rect fill="#fff"/><rect fill="#fff"/><rect fill="#f0f4f9"/><rect fill="#e3e3e3"/><path fill="#444746"/><path fill="#4285F4"/><path fill="#EA4335"/><path fill="#FBBC04"/></svg>'),
+      R.glyphSheet(['#4285F4', '#EA4335', '#FBBC04', '#34A853'].map(R.parse)), R.glyphSheet(['#444746', '#444746', '#4285F4', '#EA4335', '#FBBC04'].map(R.parse))], [null, false, false]);
+  // In Chromium's dark mode (which leaves an SVG it draws a part of as it is): the sheet's dark grays light, their
+  // lightness turned around (black to Chromium's text, #e3e3e3), the rest kept; only a picture of many.
+  const dark = R.svgSheetDark(SHEET);
+  check('for Chromium’s dark mode, a sheet’s dark grays light (#444746 to #c5c5c5, black to #e3e3e3), its colors and white kept',
+    [dark.split('fill="#c5c5c5"').length - 1, dark.includes('fill="#dadada"'), dark.includes('fill="#4285F4"') && dark.includes('fill="#fff"'), dark.startsWith('<svg color="#e3e3e3" fill="#e3e3e3" ')], [3, true, true, true]);
+  check('…a sheet by its size too (24x168, by its viewBox); not one icon, nor a strip with no gray (a spinner’s frames)',
+    [R.svgSheetDark('<svg viewBox="0 0 24 168"><path fill="#444746"/></svg>'), R.svgSheetDark('<svg width="24" height="24"><path fill="#444746"/></svg>'), R.svgSheetDark('<svg width="7776" height="24"><path fill="#4285f4"/><path fill="#db4437"/></svg>')],
+    ['<svg color="#e3e3e3" fill="#e3e3e3" viewBox="0 0 24 168"><path fill="#c5c5c5"/></svg>', null, null]);
+}
+{
+  // A sheet of icons in PNG (Docs' comment icons): gray glyphs in one cell, Google's four in another
+  const sheet = () => picture(48, 24, (x, y) => (x < 24 ? (y > 4 && y < 19 && x > 4 && x < 19 ? [68, 71, 70, 255] : [0, 0, 0, 0]) : y > 7 && y < 16 ? (x < 30 ? [66, 133, 244, 255] : x < 36 ? [234, 67, 53, 255] : x < 42 ? [251, 188, 5, 255] : [52, 168, 83, 255]) : [0, 0, 0, 0]));
+  const s = sheet();
+  check('a sheet of icons in PNG, gray glyphs and some in colors: its grays in text’s colors, its colors kept; on Latte left',
+    [R.recolorIcon(mocha, s, 48, 24), R.ratio(R.lum(at(s, 48, 10, 10)), R.lum([30, 30, 46])) >= 4.5, at(s, 48, 33, 10), R.recolorIcon(latte, sheet(), 48, 24)], [true, true, [234, 67, 53, 255], false]);
+}
+// A text caret the page draws: its border or background is text's (a class that is, or ends in, cursor or caret).
+check('a caret by its class (Docs’, CodeMirror’s, Ace’s, Monaco’s), not a utility (cursor-pointer, caret-blue-500)',
+  ['kix-cursor-caret', 'CodeMirror-cursor', 'cm-dropCursor', 'ace_cursor', 'cursor', 'cursor-pointer', 'caret-blue-500', 'kix-cursor-name', 'recursor'].map(R.caretClass),
+  [true, true, true, true, true, false, false, false, false]);
+check('…a rule for one by its selector: the element it styles, not one it’s in (.kix-cursor .kix-cursor-name), nor :not(.cm-cursor)',
+  ['.kix-cursor-caret', '.CodeMirror-focused .CodeMirror-cursor', '.cm-editor .cm-cursor, .cm-editor .cm-dropCursor', '.kix-cursor .kix-cursor-name', '.btn.cursor-pointer', 'div:not(.cm-cursor)', '.monaco-editor .cursors-layer .cursor', '.x > .ace_cursor::after'].map(R.caretSel),
+  [true, true, true, false, false, false, true, true]);
 // The filter for a page drawn on a canvas: white to base, black to text, a blue a lighter blue.
 const matrix = decodeURIComponent(R.inkFilter([30, 30, 46], [205, 214, 244])).match(/values="([^"]+)"/)[1].split(' ').map(Number);
 const apply = (c) => [0, 1, 2].map((i) => Math.round(255 * Math.max(0, Math.min(1, matrix[i * 5] * c[0] / 255 + matrix[i * 5 + 1] * c[1] / 255 + matrix[i * 5 + 2] * c[2] / 255 + matrix[i * 5 + 4]))));
