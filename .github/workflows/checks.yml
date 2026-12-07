@@ -35,7 +35,8 @@ jobs:
           PROFILES: /home/runner/bf-test/profiles
           SHARD: ${{ matrix.shard }}/4
           RUNS: 'dark,every'
-          ONLY_SITES: 'bbc,youtube,microsoft,amazon,apple,stackoverflow,drive,hn,purdue,instagram,notion,gmail,github,wikipedia,reddit,cnn'
+          ONLY_SITES: 'notion'
+          PROBE_SVG: '1'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           timeout 4200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-audit.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

@@ -299,6 +299,10 @@ const report = async (id, run, name, state) => {
   if (c && !c.error) log(run, name, state, `contrast ${c.n} texts, ${c.low.length} under 3:1`, c.low.length ? JSON.stringify(c.low.slice(0, 6)) : '');
   if (f.length) log(run, name, state, 'frames', JSON.stringify(f));
   if (m && m.dim && m.dim.length) log(run, name, state, `marks ${m.n}, ${m.dim.length} dim`, JSON.stringify(m.dim.slice(0, 6)));
+  if (process.env.PROBE_SVG && state === 'load') {
+    const svgs = await js(id, `JSON.stringify([...document.querySelectorAll('svg')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < 90 && r.width >= 16 && r.width <= 80 && r.height >= 12 && r.height <= 80; }).slice(0, 6).map((e) => { const all = [e, ...e.querySelectorAll('*')].slice(0, 20).map((x) => x.localName + ' fill=' + getComputedStyle(x).fill + ' stroke=' + getComputedStyle(x).stroke + ' color=' + getComputedStyle(x).color + (x.getAttribute('class') ? ' class=' + x.getAttribute('class') : '') + (x.getAttribute('data-bifrost-duo') !== null ? ' DUO' : '') + (x.getAttribute('data-bifrost-art') !== null ? ' ART' : '') + (x.getAttribute('data-bifrost-blend') ? ' BLEND' : '')); return e.outerHTML.replace(/\\s+/g, ' ').slice(0, 2500) + ' ||| ' + all.join(' ; '); }))`).catch((e) => 'ERR ' + e.message);
+    log(run, name, state, 'svgs', svgs);
+  }
   else if (m && m.error) log(run, name, state, 'marks error', m.error.slice(0, 100));
   await shot(`${run} ${name} ${state}`);
 };
