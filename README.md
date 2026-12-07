@@ -165,7 +165,17 @@ in the page's own colors in Catppuccin's; a grid drawn late on a canvas that was
 frame after it's drawn; a Catppuccin style that leaves a page's text black (as on Google's "unusual traffic" page)
 with Catppuccin for every site over it;
 a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
-in dark mode, a new tab dark while its page loads, a side panel's website dark too),
+in dark mode, a new tab dark while its page loads, a side panel's website dark too; in dark mode, text Chromium
+would turn light on a middle color (as Hacker News' bar and Purdue's square gold buttons), over a light photo under
+a link laid over its tile and on a light background picture in the page's own colors and readable on the screen,
+black on a strong blue and plain text left to Chromium, nothing kept with dark mode off nor on an "only light"
+page, Amazon's yellow too, a switch's word on its own white over a photo in a web component left to Chromium;
+logos bigger than an icon (Stack Overflow's SVG turned, its orange kept; Google Workspace's SVG picture with its
+gray words light; white ones and white menu icons on bars dark by an element laid under them or a ::before, and
+in a white button, left white; a black icon, a badge) and Notion's two-tone logo in its own colors; in
+Catppuccin's colors, that tile's headline and the background picture's text in the page's own, the switch's word
+turned, Notion's logo not blended into the page; a frame of the page's own site that the page reaches into before
+it has loaded (Docs' picker) in Catppuccin's colors and dark in dark mode; `@property` colors turned),
 `vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
 you, nothing around it when its helper stops, off again, your WireGuard files as locations: their countries, tried
 on their own, picked in the popover, one downloaded in Bifrost offered, ones in Downloads imported and binned; a
@@ -398,6 +408,27 @@ dark theme, turning dark mode off (Alt+Shift+D, Alt+Shift+A, the info popover, S
 Frames from other sites (in processes of their own) are told what their page is whenever that isn't what
 Chromium's own setting says (it follows Bifrost's theme, for its menus): an embedded player was dark on a light page.
 
+Where Chromium's dark mode leaves something unreadable, the page puts it right (`makeInk` in
+`src/preload/recolor.js`; measured: Chromium darkens a background brighter than 205 and turns text darker than 150
+light, both as (299 r + 587 g + 114 b) / 1000, and recolors an SVG only when it's 64 px or smaller both ways). It
+leaves a bright or middle-colored background as it is (Hacker News' orange bar, Purdue's gold buttons; a photo) and
+still turns the dark text on it light (white on Purdue's gold, 1.9:1; only in a box with rounded corners does it
+keep that text dark), so text it would turn so keeps the page's own colors there when they read better
+(`color-scheme: only light` on its element, which Chromium's dark mode leaves alone; Chromium's brightness is a
+whole number, so Amazon's yellow, 205.3, is one it leaves), and so does dark text over a big picture, its own
+background or one laid under it in what has the background the text is on (Microsoft's welcome over its light
+photo, inside web components' shadow roots, not its "Business" switch on its own white; under a link laid over a
+whole tile, which draws nothing there); a menu's text that isn't shown yet is looked at again after a click or a
+key. A bigger SVG keeps its colors, so a logo in dark grays was
+lost on the page Chromium darkens (Stack Overflow's, near black on black): it's turned around (inverted, its hues
+turned back, so its orange stays orange), unless it has light grays too (a badge's white letters show) or is on a
+background Chromium leaves; an SVG picture as big with dark grays (Google Workspace's words; Purdue's, which say
+no color, so black) is drawn from a copy with them light, as a sheet of icons is (below). An icon's SVG in light grays is darkened only where what it's in
+and what's drawn under it at its middle (an element laid under it, a ::before) were light, and not in a button or
+a link (BBC's white menu icon, on a white button as BBC's page has it for a dark theme, was turned dark on the
+dark bar); one in black and white both (Notion's logo, a black N on a white tile, which Chromium turned all white)
+keeps its own colors.
+
 ### Catppuccin for every site
 
 Settings → Website styles → Catppuccin for every site. Catppuccin's own styles (their import.json) cover the sites
@@ -415,7 +446,13 @@ Google's `rgba(var(--gm3-sys-color-on-surface-rgb,31,31,31),.38)`, split at ever
 holding the numbers, and Sheets' grayed menu items stayed dark gray on Mocha's base). Also turned: `style=""`, `bgcolor` and `<font color>`, SVG
 fill and stroke, stylesheets from other sites (read by the main process: CSS only, no cookies, nothing from your
 own network for a page on the web), rules scripts add (their insertRule is watched from the page's world), open
-shadow roots, frames and the frames a page writes into itself. The palette is Mocha where dark mode is on for the site
+shadow roots, frames and the frames a page writes into itself, and a frame of the page's own site that the page
+reaches into before its page has loaded (Docs' "Open a file" picker: Chromium then gives that page the frame's first,
+blank window and runs none of Bifrost's script in it, and the picker stayed white; the page's own engine turns it,
+as it does a frame the page writes), and colors a page registers (`@property`) by the value they start with. An
+SVG in black and white (Notion's logo) is two-tone as an icon in one color with white on it is: its white goes to
+base and its black to text (both went to text's color, and it was then taken for one drawn in the page's white and
+blended in). The palette is Mocha where dark mode is on for the site
 (Latte where it's off), or your theme's while websites match it, where the theme is dark or light as the page is; a page one of your styles is for is left to that style (not
 one whose part for it is a few lines for many sites at once: Catppuccin's style for the Shinigami Eyes extension
 names nearly every big site, and those were left as they were), and sites can be turned off in their info popover.
@@ -456,8 +493,11 @@ style="", CodeMirror's, Ace's, Monaco's), has its border and background in text'
 black caret was a line's dark gray on base. Text right over a picture (a
 course banner: a picture that covers half the element or more, not an icon in its corner) keeps the page's own
 color, and so does text with a big picture laid under it that isn't its background (Apple's tiles: the photo an
-`<img>` in another part of the tile, the headline over it, found by what's under the text's middle; turned as text
-on the page's background, Apple's went light on its light photos), and anything still too close to what's behind
+`<img>` in another part of the tile, the headline over it, found by what's under the text's middle, past a link
+laid over the whole tile that draws nothing there and into a web component's shadow root that has the photo, a
+photo in what has the background the text is on; text the pointer goes through, as Apple's headlines are, isn't
+among what's at its point, and what's under it there is looked at as it is; turned as text on the page's
+background, Apple's went light on its light photos), and anything still too close to what's behind
 it gets base's or text's; an SVG that blended into the page
 (Classroom's rounded corner, drawn in its white) blends in still. Both are read with Bifrost's stylesheets out of
 the way for a moment (no frame is drawn in between), from a copy of the page's list of them: the list is the
@@ -483,7 +523,9 @@ an icon's SVG it draws whole and leaves one it draws a part of, a sprite, or one
 it is: Docs' and Sheets' toolbars were dark gray on dark; the main process makes it, `recolor:dark-icon`, for
 what draws it, as a background or as what's drawn, the element or its ::before or ::after),
 turns a text caret the page draws around after Chromium has drawn it (Chromium draws a line of any color dim,
-black and white both #575757), darkens an SVG drawn in the page's white (Chromium's dark mode leaves those), and
+black and white both #575757), darkens an icon's SVG drawn in the page's white where that's what's under it
+(Chromium's dark mode leaves those), keeps text on what Chromium leaves bright in the page's colors, turns big
+SVG logos in dark grays light (see "Dark mode for websites"), and
 darkens frames from other sites too, which
 the tab's own session didn't reach (Google's account card). Text a page draws on a canvas in a light color over a
 light part of it (Sheets' cells in a light lavender, on white or a pale fill) came out dark on dark once turned

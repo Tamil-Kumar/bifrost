@@ -710,9 +710,12 @@ function makeCore() {
     const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(root[0]);
     if (!(w > 0 && h > 0) && vb) { w = parseFloat(vb[1]); h = parseFloat(vb[2]); }
     if (!(w > 0 && h > 0) || Math.max(w, h) < 64 || Math.max(w, h) < Math.min(w, h) * 2) return null;
-    // (colors and none dark gray: a strip of a spinner's frames, Google's four: nothing to do)
+    // (colors and none dark gray: a strip of a spinner's frames, Google's four: nothing to do. A shape that says no
+    // color, nor has a class or a style that might, is drawn in black unless the <svg> says otherwise: Purdue's
+    // logo, its words so, its gold and gray by classes)
     const colors = svgColors(body);
-    if (colors.length && !colors.some(darkGray)) return null;
+    const bare = !/\sfill\s*=|fill\s*:/i.test(root[0]) && /<(?:path|rect|circle|ellipse|polygon|polyline|text)\b(?![^>]*\s(?:fill|class|style)\s*=)[^>]*>/i.test(body);
+    if (colors.length && !colors.some(darkGray) && !bare) return null;
     const around = (c) => { const y = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; const v = Math.round(227 - 209 * y ** 1.5); return [v, v, v, c[3] == null ? 1 : c[3]]; };
     return svgTurn(body, (c) => (darkGray(c) ? around(c) : null), around([0, 0, 0, 1]));
   }
@@ -1045,6 +1048,8 @@ function startEngine() {
   const blank = !isTop && /^about:(blank|srcdoc)$/.test(location.href);
   if (!/^(https?|file):$/.test(location.protocol) && !blank) return;
   const href = location.href;
+  // (this page has Bifrost's script: its page, if it's a frame, needn't run an engine for it, makeEngine frameIn)
+  try { Object.defineProperty(globalThis, '__bifrostRecolorStarted', { value: href, configurable: true }); } catch { /* there */ }
 
   // What the page starts with: one question for the page (shared with tab.js and adblock.js, in this world);
   // a frame asks without waiting, once for all three.
@@ -1161,6 +1166,72 @@ function startEngine() {
       if (r) watchStyle(r.styleCheck);
     });
   }
+}
+
+// (Below this point, functions only: the engine starts above, as this file is read, before a const here would be.)
+// White, as an SVG two-tone with it gives it (data-bifrost-duo: it goes to base).
+function duoWhite() { return '[fill="#fff" i],[fill="#ffffff" i],[fill="white" i],[fill="#fafafa" i],[fill="#fefefe" i]'; }
+// The node a node is drawn in: the slot it's shown in, for a web component's light DOM; its parent; a shadow
+// root's host.
+function flatUp(n) { return n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.host) || null; }
+// a is p or has it in it, drawn so (in a web component's shadow root, or shown in one's slot).
+function holdsFlat(a, p) { for (let q = p, k = 0; q && k < 400; q = flatUp(q), k++) if (q === a) return true; return false; }
+// The first element up from a node, in the tree it's drawn in, with a background of its own (mostly opaque, or a
+// picture or a gradient): what the node is drawn on. null: none (the page's own).
+function backdropEl(win, core, node) {
+  for (let e = flatUp(node), k = 0; e && k < 80; e = flatUp(e), k++) {
+    const st = win.getComputedStyle(e);
+    if (st.backgroundImage && st.backgroundImage !== 'none') return e;
+    const c = core.parse(st.backgroundColor);
+    if (c && c[3] >= 0.6) return e;
+  }
+  return null;
+}
+// Whether a picture is what shows under text at a point of the page (x, y: the middle of its first line): the
+// text on top there — under nothing that draws there (a link laid over a whole tile, as Apple's are) — and the
+// picture under it before anything with a background of its own. A web component's shadow root that has the
+// picture in it is looked into (what's at the point, from outside, shows its host for what's in it: Microsoft's
+// welcome, its photo in one).
+function pictureAt(win, core, el, x, y, pic) {
+  const gcs = (e) => win.getComputedStyle(e);
+  const SOLID = /^(img|video|canvas|svg|iframe|embed|object|input|textarea|select|button|picture)$/;
+  const seeThrough = (e) => {
+    if (e === el || holdsFlat(e, el) || holdsFlat(el, e) || SOLID.test(e.localName)) return false;
+    const st = gcs(e);
+    const c = core.parse(st.backgroundColor);
+    return !(c && c[3] >= 0.05) && st.backgroundImage === 'none';
+  };
+  const root = el.getRootNode();
+  let stack;
+  try { stack = (root && root.elementsFromPoint ? root : win.document).elementsFromPoint(x, y); } catch { return false; }
+  let i = 0;
+  while (i < stack.length && i < 8 && seeThrough(stack[i])) i++;
+  const top = stack[i];
+  // (the text itself there, or what's in it; what it's in only when nothing was looked past. Text the pointer
+  // goes through — pointer-events: none, Apple's tiles' words, so their links get the clicks — isn't among what's
+  // at the point at all: then what's under it is looked at as it is)
+  const ghost = gcs(el).pointerEvents === 'none' && !stack.includes(el);
+  if (ghost) i = 0;
+  else if (!top || !(top === el || holdsFlat(el, top) || (!i && holdsFlat(top, el)))) return false;
+  const opened = new Set();
+  for (let j = i, depth = 0; j < stack.length; j++) {
+    const e = stack[j];
+    if (e === pic) return true;
+    if (e === el || holdsFlat(el, e) || opened.has(e)) continue;
+    if (e.shadowRoot && depth < 4 && holdsFlat(e, pic)) {
+      let inner;
+      try { inner = e.shadowRoot.elementsFromPoint(x, y); } catch { return false; }
+      opened.add(e);
+      stack = inner;
+      j = -1;
+      depth++;
+      continue;
+    }
+    const st = gcs(e);
+    const c = core.parse(st.backgroundColor);
+    if ((c && c[3] >= 0.5) || (st.backgroundImage !== 'none' && !holdsFlat(e, pic))) return false;
+  }
+  return false;
 }
 
 // What's behind 30 points across a page (6 across, 5 down): for each, the first background under it that's mostly
@@ -1574,7 +1645,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1591,13 +1662,16 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         `[${ATTR}="mask"]{filter:invert(1) hue-rotate(180deg)!important}` +
         // (a caret: what Chromium drew it as, dark gray for black, turned around, a little lighter)
         `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
+        `[${ATTR}="keep"]{color-scheme:only light!important}` +
+        `svg[${ATTR}="svgturn"]{filter:invert(1) hue-rotate(180deg)!important}` +
         [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
       `[${ATTR}="mask"]{background-color:${p.subtext1}!important}`;
   }
-  const dark = () => !!mode && (mode.chromium || core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
+  // (in Chromium's dark mode: unless it leaves this page alone, as one that says it's only light)
+  const dark = () => !!mode && (mode.chromium ? !untouched() : core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
   // Light text on a light part of a canvas, drawn so it comes out light once turned around (CANVAS_TEXT): with the
   // colors the canvas's filter (css()) takes white and black to, while it's on.
   let textKey = '', textAny = false;
@@ -1753,27 +1827,30 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         const m = SPRITE_URL.exec(img);
         if (!m || (!/^data:/i.test(m[1]) && !/\.svg(?:[?#]|$)/i.test(m[1]))) return;
         if (prop === 'content' && !where && !iconSized(el)) return;
-        const mark = 'sprite-%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : '');
-        const url = m[1];
-        let e = sprites.get(url);
-        if (!e) {
-          if (sprites.size >= 40) return;
-          e = { n: ++spriteN, data: undefined, waiting: [] };
-          sprites.set(url, e);
-          sprite(url).then((data) => {
-            e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
-            const list = e.waiting;
-            e.waiting = [];
-            if (!e.data || !mode || !mode.chromium) return;
-            for (const r of spriteRule(e)) { try { sheet.insertRule(r, sheet.cssRules.length); } catch { /* fine */ } }
-            for (const [x, k] of list) if (x.isConnected && !x.hasAttribute(ATTR)) { x.setAttribute(ATTR, k.replace('%', e.n)); stats.sprites++; }
-          }, () => { e.data = null; });
-        }
-        if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
-        if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); stats.sprites++; }
+        spriteFor(m[1], el, 'sprite-%' + (prop === 'content' ? '-c' : '') + (where ? '-' + where : ''));
         return;
       }
     }
+  }
+  // The sheet (or picture) at url with its dark grays light, from the main process once a page (null: not one):
+  // el marked to draw it (mark: its kind, % for the sheet's number) once it's there.
+  function spriteFor(url, el, mark) {
+    let e = sprites.get(url);
+    if (!e) {
+      if (sprites.size >= 40) return;
+      e = { n: ++spriteN, data: undefined, waiting: [] };
+      sprites.set(url, e);
+      sprite(url).then((data) => {
+        e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
+        const list = e.waiting;
+        e.waiting = [];
+        if (!e.data || !mode || !mode.chromium) return;
+        for (const r of spriteRule(e)) { try { sheet.insertRule(r, sheet.cssRules.length); } catch { /* fine */ } }
+        for (const [x, k] of list) if (x.isConnected && !x.hasAttribute(ATTR)) { x.setAttribute(ATTR, k.replace('%', e.n)); adoptIn(x); stats.sprites++; }
+      }, () => { e.data = null; });
+    }
+    if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
+    if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); adoptIn(el); stats.sprites++; }
   }
   // A text caret the page draws (a bar with nothing in it, core.caretClass, drawn as a border or a background):
   // turned around once Chromium has drawn it. (Chromium's dark mode draws a line of any color dim: black and white
@@ -1792,22 +1869,29 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   }
   // What's behind an element, as the page has it: light (true), dark or a picture (false).
   function lightBehind(el) {
-    for (let e = el.parentElement, k = 0; e && k < 40; e = e.parentElement, k++) {
-      const cs = getComputedStyle(e);
-      if (/url\(/i.test(cs.backgroundImage)) return false;
-      const c = core.parse(cs.backgroundColor);
-      if (c && c[3] >= 0.5) return core.toLab(c[0], c[1], c[2])[0] > 0.75;
+    for (let e = flatUp(el), k = 0; e && k < 60; e = flatUp(e), k++) {
+      const f = fillAt(e, false);
+      if (f === 'picture') return false;
+      if (f) return core.toLab(f[0], f[1], f[2])[0] > 0.75;
     }
     return true;
   }
-  // An inline SVG in light grays on a light part of the page (Chromium's dark mode only: it leaves those).
+  // An icon's SVG (64 px or smaller both ways: Chromium's dark mode turns its dark grays light and leaves its light
+  // ones): in light grays only, on a light part of the page, darkened as the page is (data-bifrost-ink="svg": a
+  // piece of the page drawn in its white, Classroom's rounded corner) — not one in a button or a link, an icon to
+  // be seen (BBC's white menu icon, on a white button the page has in its colors for a dark theme, was turned dark
+  // on the dark bar); in dark grays and light ones both (Notion's logo, a black N on a white tile: Chromium turned
+  // both white, a white tile), in its own colors (data-bifrost-ink="keep").
   const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,text,use';
+  const SEEN_ICON = 'button,a[href],[role="button"],[role="link"],[role="menuitem"],[role="tab"],summary';
   function svgOne(svg) {
     if (svgSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     svgSeen.add(svg);
-    let painted = 0;
+    // (an icon's size: a bigger one's colors Chromium leaves as they are, bigSvgOne)
+    if (r.width > 64 || r.height > 64) return;
+    let light = 0, dark = 0;
     const shapes = svg.querySelectorAll(SHAPES);
     if (shapes.length > 60) return;
     for (const sh of shapes) {
@@ -1819,16 +1903,292 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         const c = core.parse(paint);
         if (!c) return;
         if (c[3] * (parseFloat(op) || 0) < 0.05) continue;
-        // (a color, or a dark gray, which Chromium's dark mode turns: the SVG is left to it)
+        // (a color, or a middle gray: the SVG is left to Chromium)
         const lab = core.toLab(c[0], c[1], c[2]);
-        if (lab[0] < 0.8 || Math.hypot(lab[1], lab[2]) > 0.06) return;
-        painted++;
+        if (Math.hypot(lab[1], lab[2]) > 0.06) return;
+        if (lab[0] >= 0.8) light++;
+        else if (lab[0] < 0.5) dark++;
+        else return;
       }
     }
-    if (!painted || !lightBehind(svg)) return;
+    if (light && dark) { svg.setAttribute(ATTR, 'keep'); adoptIn(svg); stats.svgs++; return; }
+    if (!light || svg.closest(SEEN_ICON) || (hostOfNode(svg) && hostOfNode(svg).closest(SEEN_ICON))) return;
+    // (what it's in light, and what's drawn under it there too, as the page has it: a bar's background is often an
+    // element of its own laid under its icons, or its ::before)
+    if (!lightBehind(svg)) return;
+    const b = backdropAt(svg, r);
+    if (b !== undefined && (b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75))) return;
     svg.setAttribute(ATTR, 'svg');
     stats.svgs++;
   }
+  const hostOfNode = (n) => { const r = n.getRootNode && n.getRootNode(); return r && r.host ? r.host : null; };
+  // Text Chromium's dark mode makes unreadable. It darkens a page's light backgrounds and leaves the rest as they
+  // are (one in a middle or a bright color, as Hacker News' orange bar and Purdue's gold buttons are; a photo),
+  // and turns the page's dark text light: light on those (white on Purdue's gold, 1.9:1; only in a box with
+  // rounded corners does Chromium keep it dark). Such text keeps the page's own colors (data-bifrost-ink="keep":
+  // color-scheme: only light, which Chromium's dark mode leaves alone): on a background it leaves, where the
+  // page's colors read better than its own; over a big picture, its own or one laid under it in what has its
+  // background (Microsoft's welcome, over its light photo). (The rest of the page stays as Chromium has it.)
+  // (Chromium's numbers, measured: a background brighter than 205 is darkened, text darker than 150 turned light,
+  // both as (299 r + 587 g + 114 b) / 1000; the light it's turned to is about 100 − 0.8 L* of the dark.)
+  // (a whole number, as Chromium's: Amazon's yellow, 205.3, it leaves)
+  const bright = (c) => Math.floor((299 * Math.round(c[0]) + 587 * Math.round(c[1]) + 114 * Math.round(c[2])) / 1000);
+  const yOfL = (L) => (L > 8 ? ((L + 16) / 116) ** 3 : L / 903.3);
+  const lOfY = (Y) => (Y > 0.008856 ? 116 * Math.cbrt(Y) - 16 : 903.3 * Y);
+  const turnedY = (c) => yOfL(100 - 0.8 * lOfY(core.lum(c)));
+  let keepDone = new WeakSet();     // a text's element, told for good
+  const keepRoots = new Set();      // shadow roots given the stylesheet, for what's marked in them
+  let keepPending = false, keepTimer = 0, keepScrolls = 0, keepInputs = 0;
+  // A page Chromium's dark mode leaves alone: one that says it's only light (Apple's), unless that's been taken
+  // off (makeDarkWatch, where you chose dark mode for its site).
+  const untouched = () => {
+    try {
+      const root = getComputedStyle(document.documentElement).colorScheme || '';
+      const s = root && root !== 'normal' ? root : [...document.querySelectorAll('meta[name="color-scheme" i]')].map((m) => m.content || '').join(' ');
+      return /\bonly\b/i.test(s) && /\blight\b/i.test(s) && !/\bdark\b/i.test(s);
+    } catch { return false; }
+  };
+  // The color of a background (a gradient's: its colors' mean, when they're all mostly opaque), 'picture', or null.
+  function fillOf(cs, e, big) {
+    const bi = cs.backgroundImage;
+    if (bi && bi !== 'none') {
+      if (/url\(/i.test(bi)) {
+        if (!big) return 'picture';
+        const r = e.getBoundingClientRect();
+        if (r.width >= 200 && r.height >= 100) return 'picture';
+      } else {
+        const stops = (bi.match(/rgba?\([^)]*\)/g) || []).map((x) => core.parse(x)).filter(Boolean);
+        if (stops.length && stops.every((x) => x[3] >= 0.6)) return [0, 1, 2].map((i) => stops.reduce((n, x) => n + x[i], 0) / stops.length);
+      }
+    }
+    const c = core.parse(cs.backgroundColor);
+    return c && c[3] >= 0.6 ? [c[0], c[1], c[2]] : null;
+  }
+  // An element's background, or one its ::before or ::after draws over all of it, laid under its content (a bar's
+  // dark is often a ::before's: BBC's header).
+  function fillAt(e, big) {
+    const f = fillOf(getComputedStyle(e), e, big);
+    if (f) return f;
+    for (const which of ['::before', '::after']) {
+      let st;
+      try { st = win.getComputedStyle(e, which); } catch { continue; }
+      if (!st || st.content === 'none' || st.content === 'normal' || !/^(absolute|fixed)$/.test(st.position)) continue;
+      const w = parseFloat(st.width), h = parseFloat(st.height);
+      if (!(w >= e.offsetWidth * 0.9 && h >= e.offsetHeight * 0.9)) continue;
+      const p = fillOf(st, e, big);
+      if (p) return p;
+    }
+    return null;
+  }
+  // What's behind a node, as the page has it, up the tree it's drawn in (a web component's text in the slot it's
+  // shown in): [what, element]: the first mostly opaque background's color, or 'picture' (a background picture as
+  // big as a photo), and the element that has it; [null, null]: none, the page's own.
+  const NONE = [null, null];
+  function backOf(node, memo) {
+    const path = [];
+    let out = NONE;
+    for (let e = flatUp(node), k = 0; e && k < 80; e = flatUp(e), k++) {
+      if (memo.has(e)) { out = memo.get(e); break; }
+      path.push(e);
+      const f = fillAt(e, true);
+      if (f) { out = [f, e]; break; }
+    }
+    for (const e of path) memo.set(e, out);
+    return out;
+  }
+  // What's drawn behind an element at its middle, as the page has it: whatever draws there under it, not only
+  // what it's in (a bar's background is often an element of its own laid under its logo): a color, 'picture', null
+  // (nothing: the page's own), or undefined (out of view: can't be told yet).
+  function backdropAt(el, r) {
+    const x = r.left + r.width / 2, y = r.top + r.height / 2;
+    if (x < 0 || y < 0 || x >= win.innerWidth || y >= win.innerHeight) return undefined;
+    const root = el.getRootNode();
+    let stack;
+    try { stack = (root && root.elementsFromPoint ? root : document).elementsFromPoint(x, y); } catch { return undefined; }
+    for (const e of stack) {
+      if (e === el || el.contains(e)) continue;
+      if (/^(img|video|canvas|picture|iframe)$/.test(e.localName)) return 'picture';
+      const f = fillAt(e, false);
+      if (f) return f;
+    }
+    return null;
+  }
+  function keepMark(el) {
+    el.setAttribute(ATTR, 'keep');
+    stats.kept++;
+    adoptIn(el);
+  }
+  // (an element in a shadow root: the stylesheet there too)
+  function adoptIn(el) {
+    const r = el.getRootNode();
+    if (r && r !== document && r.adoptedStyleSheets && sheet && !keepRoots.has(r)) {
+      keepRoots.add(r);
+      try { r.adoptedStyleSheets = [...r.adoptedStyleSheets, sheet]; } catch { /* fine */ }
+    }
+  }
+  const NOT_TEXT = new Set(['script', 'style', 'noscript', 'template', 'textarea', 'title', 'option']);
+  function keepScan(root) {
+    if (!mode || !mode.chromium) return;
+    const texts = [], pics = [], els = new Set();
+    const roots = [root];
+    if (root.shadowRoot) roots.push(root.shadowRoot);
+    if (root.localName === 'img' || root.localName === 'video') pics.push(root);
+    let budget = 30000;
+    while (roots.length && budget > 0) {
+      const walk = document.createTreeWalker(roots.pop(), 5);
+      for (let n = walk.nextNode(); n && budget > 0; n = walk.nextNode()) {
+        budget--;
+        if (n.nodeType === 1) {
+          if (n.shadowRoot) roots.push(n.shadowRoot);
+          if (n.localName === 'img' || n.localName === 'video') pics.push(n);
+          continue;
+        }
+        if (!n.nodeValue.trim()) continue;
+        // (the element its text takes its color from: the slot it's shown in, for a web component's)
+        const el = flatUp(n);
+        if (!el || els.has(el) || keepDone.has(el) || el.hasAttribute(ATTR) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
+        els.add(el);
+        if (texts.length < 4000) texts.push([n, el]);
+      }
+    }
+    if (!texts.length) return;
+    // (the page's pictures, for text added later over one that was there)
+    if (root !== document) for (const p of document.querySelectorAll('img,video')) { if (pics.length > 400) break; pics.push(p); }
+    const big = [];
+    for (const p of pics) {
+      if (big.length >= 80) break;
+      const r = p.getBoundingClientRect();
+      if (r.width < 200 || r.height < 100) continue;
+      const st = getComputedStyle(p);
+      if (st.visibility !== 'visible' || parseFloat(st.opacity) < 0.5) continue;
+      big.push([p, r]);
+    }
+    const memo = new Map();
+    const W = win.innerWidth, H = win.innerHeight;
+    let tests = 0;
+    for (const [n, el] of texts) {
+      const cs = getComputedStyle(el);
+      // (not shown: looked at again later, once it may be)
+      if (cs.display === 'none' && el.localName !== 'slot') continue;
+      const fg = core.parse(cs.color);
+      // (text Chromium leaves as it is: light already, or see-through)
+      if (!fg || fg[3] < 0.5 || bright(fg) >= 150) { keepDone.add(el); continue; }
+      const [back, at] = backOf(n, memo);
+      if (back === 'picture') { keepDone.add(el); keepMark(el); continue; }
+      // (on a background Chromium leaves: told by its color, shown or not)
+      if (back && bright(back) <= 205) {
+        keepDone.add(el);
+        const yb = core.lum(back), a = fg[3];
+        const now = core.ratio(turnedY(fg), yb), was = core.ratio(core.lum([0, 1, 2].map((i) => fg[i] * a + back[i] * (1 - a))), yb);
+        if (now < 3 && was > now + 0.5) keepMark(el);
+        continue;
+      }
+      // (on a light one, or the page's own: over a picture laid under it, in what has that background? Apple's
+      // tiles have theirs beside their text, on the page's white)
+      const near = big.filter(([p]) => !at || holdsFlat(at, p));
+      if (near.length) {
+        let r = null;
+        try { const range = document.createRange(); range.selectNodeContents(n); r = range.getClientRects()[0] || null; } catch { r = null; }
+        // (not shown yet, as a menu's: looked at again once something's clicked)
+        if (!r || !r.width || !r.height) continue;
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        const hit = near.find(([p, pr]) => x >= pr.left && x <= pr.right && y >= pr.top && y <= pr.bottom && !holdsFlat(el, p) && !holdsFlat(p, el));
+        if (hit) {
+          // (only what's in view can be told: the rest once it's scrolled to)
+          if (x < 0 || y < 0 || x >= W || y >= H || ++tests > 300) { keepPending = true; continue; }
+          if (pictureAt(win, core, el, x, y, hit[0])) { keepDone.add(el); keepMark(el); continue; }
+        }
+      }
+      keepDone.add(el);
+    }
+  }
+  // Looked at again: after the page is scrolled (what's come into view over a picture), and after something's
+  // clicked or typed (a menu that opens: its text shown now), a moment after.
+  const keepAgain = (pending) => {
+    if (keepTimer || !mode || !mode.chromium) return;
+    if (pending) { if (!keepPending || keepScrolls >= 40) return; keepScrolls++; } else if (++keepInputs > 200) return;
+    keepTimer = setTimeout(() => {
+      keepTimer = 0;
+      keepPending = false;
+      try { if (mode && mode.chromium && dark()) { keepScan(document); bigScan(document); } } catch { /* fine */ }
+    }, pending ? 400 : 350);
+  };
+  const keepScrolled = () => keepAgain(true);
+  const keepInput = () => keepAgain(false);
+
+  // A big SVG (a logo: bigger than 64 px either way): Chromium's dark mode leaves its colors as they are (it turns
+  // only an icon's, 64 px or smaller, as it turns text), so a logo in dark grays on what was light is lost on the
+  // page it darkens (Stack Overflow's, near black on Chromium's black). Turned around (data-bifrost-ink="svgturn":
+  // inverted and its hues turned back, so a color keeps its hue). Not one with light grays too (a badge, white
+  // letters on a black shape: they show), nor one on a background Chromium leaves, or on a picture. (One in light
+  // grays on what was light, an icon's size: svgOne.)
+  // An SVG picture (an <img>) as big, its dark grays on what was light: the same picture with them light, made by
+  // the main process (core.svgSheetDark: Google's logos, "Workspace" in their gray) and drawn instead (sprite).
+  const SHAPES_ALL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,tspan';
+  let bigSeen = new WeakSet();
+  function bigSvgOne(svg) {
+    if (bigSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
+    const r = svg.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if (r.width <= 64 && r.height <= 64) { bigSeen.add(svg); return; }
+    if (r.width > 640 || r.height > 320) { bigSeen.add(svg); return; }
+    const back = backdropAt(svg, r);
+    if (back === undefined) return;
+    bigSeen.add(svg);
+    if (back === 'picture') return;
+    let dark = 0, light = 0;
+    const shapes = svg.querySelectorAll(SHAPES_ALL);
+    if (!shapes.length || shapes.length > 400) return;
+    for (const sh of shapes) {
+      const cs = getComputedStyle(sh);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [cs.stroke, cs.strokeOpacity]]) {
+        if (!paint || paint === 'none') continue;
+        // (a gradient, a pattern: art)
+        if (/url\(/i.test(paint)) return;
+        const c = core.parse(paint);
+        if (!c || c[3] * (parseFloat(op) || 0) < 0.05) continue;
+        const x = core.hueOf(c);
+        if (x.C >= 0.04) continue;
+        if (x.L < 0.6) dark++; else light++;
+      }
+    }
+    // (dark grays only, with colors or not, on what Chromium darkens)
+    if (!dark || light || (back && bright(back) <= 205)) return;
+    svg.setAttribute(ATTR, 'svgturn');
+    adoptIn(svg);
+    stats.svgs++;
+  }
+  function bigImgOne(img) {
+    if (!sprite || bigSeen.has(img) || img.hasAttribute(ATTR)) return;
+    if (!img.complete) { img.addEventListener('load', () => { if (mode && mode.chromium) bigImgOne(img); }, { once: true }); return; }
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) return;
+    if ((r.width <= 64 && r.height <= 64) || r.width > 640 || r.height > 320) { bigSeen.add(img); return; }
+    const src = img.currentSrc || img.src || '';
+    if (!/^data:image\/svg\+xml[;,]/i.test(src) && !/^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src)) { bigSeen.add(img); return; }
+    const back = backdropAt(img, r);
+    if (back === undefined) return;
+    bigSeen.add(img);
+    if (back === 'picture' || (back && bright(back) <= 205)) return;
+    spriteFor(src, img, 'sprite-%-c');
+  }
+  function bigScan(root) {
+    if (!mode || !mode.chromium || !root || root.nodeType === undefined) return;
+    const roots = [root];
+    let k = 0;
+    while (roots.length && k < 6000) {
+      const r = roots.pop();
+      const walk = document.createTreeWalker(r, 1);
+      for (let e = r.nodeType === 1 ? r : walk.nextNode(); e && k < 6000; e = walk.nextNode()) {
+        k++;
+        if (e.shadowRoot) roots.push(e.shadowRoot);
+        if (e.localName === 'svg') bigSvgOne(e);
+        else if (e.localName === 'img') bigImgOne(e);
+      }
+    }
+  }
+
   // A picture that may be a preview of a document (Google's apps for documents only), 90x60 or bigger: an <img>,
   // or an element with nothing in it whose background picture covers it. Read here when it can be; looked at on the screen when it can't.
   function picOne(el, cs) {
@@ -1919,6 +2279,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (mode.chromium) {
           const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
           for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
+          keepScan(root);
+          bigScan(root);
         }
       }
     } catch { /* gone */ }
@@ -1935,17 +2297,29 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   }
   function unmark() {
     try { for (const el of document.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* fine */ }
+    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* gone */ } }
+    keepDone = new WeakSet();
+    bigSeen = new WeakSet();
+    keepPending = false;
   }
   function arrange() {
     try {
       const cur = document.adoptedStyleSheets.filter((x) => x !== sheet);
       document.adoptedStyleSheets = mode ? [...cur, sheet] : cur;
     } catch { /* fine */ }
+    if (!mode) {
+      for (const r of keepRoots) { try { r.adoptedStyleSheets = r.adoptedStyleSheets.filter((x) => x !== sheet); } catch { /* gone */ } }
+      keepRoots.clear();
+    }
   }
   function set(m) {
     const was = mode;
     mode = m;
     canvasText();
+    for (const [ev, fn] of [['scroll', keepScrolled], ['pointerup', keepInput], ['keyup', keepInput]]) {
+      if (m && m.chromium) win.addEventListener(ev, fn, { passive: true, capture: true });
+      else win.removeEventListener(ev, fn, { capture: true });
+    }
     if (!m) {
       if (mo) { mo.disconnect(); mo = null; }
       if (io) { io.disconnect(); io = null; }
@@ -2107,6 +2481,13 @@ function makeEngine(core, win, env) {
     if (W.CSSContainerRule && r instanceof W.CSSContainerRule) return group('@container ' + r.conditionText, r.cssRules, base, depth);
     if (W.CSSScopeRule && r instanceof W.CSSScopeRule) return group('@scope' + (r.start ? ' (' + r.start + ')' : '') + (r.end ? ' to (' + r.end + ')' : ''), r.cssRules, base, depth);
     if (W.CSSStartingStyleRule && r instanceof W.CSSStartingStyleRule) return group('@starting-style', r.cssRules, base, depth);
+    // A variable registered with a color for its value where nothing else sets it (@property --x { syntax: '<color>';
+    // initial-value: #f1f3f4 }): that's where it's set, its twins registered as it is, with that turned as theirs
+    // (it had no twin, and was the page's light gray everywhere).
+    if (W.CSSPropertyRule && r instanceof W.CSSPropertyRule) {
+      const iv = String(r.initialValue || '').trim();
+      return iv && /^--/.test(r.name) && core.parse(iv) ? { property: r.name, inherits: !!r.inherits, decls: [[r.name, iv, false]] } : null;
+    }
     if (r.style && r.selectorText === undefined) { const decls = declsOf(r.style); return decls.length ? { decls } : null; }
     return null;
   }
@@ -2425,6 +2806,9 @@ function makeEngine(core, win, env) {
       } else if (n.head !== undefined) {
         const inner = emitNodes(n.kids, n.base || base);
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
+      } else if (n.property) {
+        const codes = S.codes.get(n.property);
+        if (codes) for (const c of codes) if (c.length === 1) s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
       } else if (n.decls) s += emitDecls(n.decls, base);
     }
     return s;
@@ -2724,8 +3108,9 @@ function makeEngine(core, win, env) {
     S.art.set(svg, art);
     if (art && !svg.hasAttribute('data-bifrost-art')) svg.setAttribute('data-bifrost-art', '');
     // (an icon in one color with white drawn on it, as Drive's files are: the white is on the color, and goes to
-    // base, which reads on Catppuccin's colors in every flavor; text's, light in Mocha, didn't on its pastels)
-    if (!art && colors.some(core.isColor) && colors.some((c) => c[3] !== 0 && core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02)) {
+    // base, which reads on Catppuccin's colors in every flavor; text's, light in Mocha, didn't on its pastels. And
+    // one in black and white, as Notion's logo, a black N on a white tile: both went to text's color, all one)
+    if (!art && (colors.some(core.isColor) || colors.some(core.darkGray)) && colors.some((c) => c[3] !== 0 && core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02)) {
       if (!svg.hasAttribute('data-bifrost-duo')) svg.setAttribute('data-bifrost-duo', '');
     }
   }
@@ -2870,7 +3255,10 @@ function makeEngine(core, win, env) {
       try { const range = document.createRange(); range.selectNodeContents(t); r = range.getClientRects()[0] || null; } catch { r = null; }
       if (!r || !r.width || !r.height) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-      const hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
+      let hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el));
+      // (a picture in what has the background the text is on, if anything up from it has one: Microsoft's
+      // "Business" is on its switch's own background, in a web component, and the photo is under that)
+      if (hit) { const at = backdropEl(win, core, t); if (at) hit = pics.find(([p, pr]) => cx >= pr.left && cx <= pr.right && cy >= pr.top && cy <= pr.bottom && !el.contains(p) && !p.contains(el) && holdsFlat(at, p)); }
       if (!hit) { S.overDone.add(el); continue; }
       if (cx < 0 || cy < 0 || cx >= W || cy >= H) { S.overPending = true; continue; }
       S.overDone.add(el);
@@ -2879,22 +3267,14 @@ function makeEngine(core, win, env) {
       const own = core.parse(getComputedStyle(el).backgroundColor);
       if (own && own[3] >= 0.5) continue;
       tests++;
-      let over = false;
-      const stack = document.elementsFromPoint(cx, cy);
-      // (the text on top there: not one under the picture, nor one beside it whose point is the picture's)
-      if (!stack.length || !(stack[0] === el || el.contains(stack[0]) || stack[0].contains(el))) continue;
-      for (const e of stack) {
-        if (e === hit[0]) { over = true; break; }
-        if (e === el || el.contains(e)) continue;
-        const st = getComputedStyle(e);
-        const c = core.parse(st.backgroundColor);
-        if ((c && c[3] >= 0.5) || (st.backgroundImage !== 'none' && !e.contains(hit[0]))) break;
-      }
-      if (over) want.push(el);
+      // (the text on top there, and the picture under it: not one under the picture, nor one beside it whose
+      // point is the picture's; Apple's tiles each have a link laid over all of it)
+      if (pictureAt(win, core, el, cx, cy, hit[0])) want.push(el);
     }
     ownColors(want);
   }
   function overSoon(ms) { if (!S.overTimer && S.on) S.overTimer = setTimeout(overPictures, ms); }
+
 
   // ---------------------------------------------------------------- what still doesn't read
   // Text (and one-color SVG icons) that the turned colors left too close to what's behind them: white letters or
@@ -2969,14 +3349,18 @@ function makeEngine(core, win, env) {
       if (done.has(svg) || svg.hasAttribute('data-bifrost-art')) continue;
       done.add(svg);
       n++;
-      // (an icon drawn in one color: every shape the same fill)
+      // (an icon drawn in one color: every shape the same fill, and no stroke or <use> or text in another: Notion's
+      // logo, a white tile with its N drawn otherwise, was taken for one in its white and blended into the page)
       let fill = '';
       let one = true;
-      for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse')) {
-        const f = getComputedStyle(e).fill;
-        if (!f || f === 'none') continue;
-        if (fill && f !== fill) { one = false; break; }
-        fill = f;
+      for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse,polyline,line,use,text')) {
+        const st = getComputedStyle(e);
+        for (const [f, op] of [[st.fill, st.fillOpacity], [st.stroke, st.strokeOpacity]]) {
+          if (!f || f === 'none' || parseFloat(op) === 0) continue;
+          if (fill && f !== fill) { one = false; break; }
+          fill = f;
+        }
+        if (!one) break;
       }
       if (!one || !fill) continue;
       const fg = core.parse(fill);
@@ -2990,14 +3374,34 @@ function makeEngine(core, win, env) {
     // doesn't now gets base's color or text's (data-bifrost-fg).
     if (svgs.length) {
       let cur = null;
-      const was = [];
+      const was = [], duos = [];
       try {
         // (a copy, as in pictureText)
         cur = [...document.adoptedStyleSheets];
         document.adoptedStyleSheets = cur.filter((x) => !S.ours.has(x));
         for (const [svg] of svgs) {
+          // (in one color as the page has it, too: one in two, turned to one, isn't one to blend in)
+          let own = '', oneOwn = true;
+          const paints = [];
+          for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse,polyline,line,use,text')) {
+            const st = getComputedStyle(e);
+            for (const [f, op] of [[st.fill, st.fillOpacity], [st.stroke, st.strokeOpacity]]) {
+              if (!f || f === 'none' || parseFloat(op) === 0) continue;
+              if (own && f !== own) oneOwn = false;
+              own = f;
+              if (paints.length < 40) paints.push(f);
+            }
+          }
+          // (white drawn with a dark color, the white given as fill="#fff" and the dark another way — Notion's logo,
+          // its N in currentColor: both went to text's color, one flat tile — is two-tone, as artIn finds by its
+          // attributes: its white to base)
+          if (!oneOwn && !svg.hasAttribute('data-bifrost-duo') && svg.querySelector(duoWhite())) {
+            const ps = paints.map((f) => core.parse(f)).filter((c) => c && c[3] >= 0.5);
+            const white = (c) => core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02;
+            if (ps.some(white) && ps.some((c) => !white(c) && core.hueOf(c).L < 0.6)) duos.push(svg);
+          }
           const shape = svg.querySelector('path,circle,rect,polygon,ellipse');
-          const fg = shape && core.parse(getComputedStyle(shape).fill);
+          const fg = oneOwn && shape && core.parse(getComputedStyle(shape).fill);
           let bg = [255, 255, 255, 1];
           for (let e = svg.parentElement, k = 0; e && k < 60; e = e.parentElement, k++) {
             const c = core.parse(getComputedStyle(e).backgroundColor);
@@ -3006,6 +3410,7 @@ function makeEngine(core, win, env) {
           was.push(fg && fg[3] >= 0.5 ? core.ratio(core.lum(fg), core.lum(bg)) : null);
         }
       } catch { /* fine */ } finally { if (cur) try { document.adoptedStyleSheets = cur; } catch { /* fine */ } }
+      for (const d of duos) d.setAttribute('data-bifrost-duo', '');
       let added = false;
       svgs.forEach(([svg, fg, bg], i) => {
         const r = was[i];
@@ -3106,6 +3511,18 @@ function makeEngine(core, win, env) {
     const ours = S.on && !f.hasAttribute('srcdoc') && (!src || /^about:blank$/i.test(src) || /^javascript:/i.test(src));
     let w = null;
     if (ours) { try { w = f.contentWindow; if (!w || !w.document) w = null; } catch { w = null; } }
+    // A frame of this site with an address of its own that Bifrost's script didn't run in: its page touched it
+    // before it loaded (as Docs does its "Open a file" picker's frame, and reCAPTCHA its box on Google's pages),
+    // which made Chromium make the window of its first, empty page then; the page it loads from this site keeps
+    // that window, as HTML says, and Electron runs no page script for it. The picker was left in its own light
+    // colors, on Docs in Catppuccin's. Once it's loaded: an engine for it from here, as for a frame this page
+    // writes itself. (One from another site can't be reached from here; nor needs to be: it has a window of its own.)
+    else if (S.on && src && !f.hasAttribute('srcdoc')) {
+      try {
+        const cw = f.contentWindow;
+        if (cw && cw.document && /^https?:$/.test(cw.location.protocol) && cw.document.readyState !== 'loading' && !cw.__bifrostRecolorStarted) w = cw;
+      } catch { w = null; }
+    }
     // (its load: what the page wrote into it is all there, in a document document.open() started over, which
     // drops what listened to it: an engine anew)
     if (!S.kidHeard.has(f)) { S.kidHeard.add(f); f.addEventListener('load', () => { if (S.on) frameIn(f, true); }); }
@@ -3174,7 +3591,7 @@ function makeEngine(core, win, env) {
     if (doc) for (const r of S.picColors.values()) s += r;
     if (doc) for (const r of S.iconVars.values()) s += r;
     // (white on an icon's one color: base; and what still didn't read, contrastPass)
-    s += `:where([data-bifrost-duo]) :is([fill="#fff" i],[fill="#ffffff" i],[fill="white" i],[fill="#fafafa" i],[fill="#fefefe" i]){fill:${c('base')}}`;
+    s += `:where([data-bifrost-duo]) :is(${duoWhite()}){fill:${c('base')}}`;
     for (const k of ['base', 'text']) s += `:where([data-bifrost-fg="${k}"]){color:${c(k)}!important}:where(svg[data-bifrost-fg="${k}"] :is(path,circle,rect,polygon,ellipse,use,text):not([fill="none" i])){fill:${c(k)}!important}`;
     return s;
   }

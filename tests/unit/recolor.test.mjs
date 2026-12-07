@@ -154,6 +154,16 @@ const T444 = R.format(R.mapColor(mocha, R.parse('#444746'), 't'));
   check('…a sheet by its size too (24x168, by its viewBox); not one icon, nor a strip with no gray (a spinner’s frames)',
     [R.svgSheetDark('<svg viewBox="0 0 24 168"><path fill="#444746"/></svg>'), R.svgSheetDark('<svg width="24" height="24"><path fill="#444746"/></svg>'), R.svgSheetDark('<svg width="7776" height="24"><path fill="#4285f4"/><path fill="#db4437"/></svg>')],
     ['<svg color="#e3e3e3" fill="#e3e3e3" viewBox="0 0 24 168"><path fill="#c5c5c5"/></svg>', null, null]);
+  // …and a logo as an SVG picture bigger than an icon (Google Workspace's: Google's colors, its words in gray),
+  // which Chromium's dark mode leaves as it is on the page it darkens: its words light, its colors kept.
+  const logo = R.svgSheetDark('<svg xmlns="http://www.w3.org/2000/svg" width="150" height="24" viewBox="0 0 150 24"><rect width="12" height="24" fill="#4285f4"/><rect x="14" width="12" height="24" fill="#ea4335"/><rect x="60" y="4" width="90" height="16" fill="#5f6368"/></svg>');
+  // …and one whose words say no color (black), its gold and gray by classes in a <style> (Purdue's logo): its words
+  // light, the classes as they were; one in colors only, nothing.
+  const pu = R.svgSheetDark('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 45"><defs><style>.g{fill:#9d9795;}.o{fill:#cfb991;}</style></defs><path d="M96 3h10v20H96z"/><path class="o" d="M0 0h40v45H0z"/><path class="g" d="M96 30h100v10H96z"/></svg>');
+  check('…a logo whose words say no color (black), its others by classes: its words light, the classes kept; one in colors only left',
+    [!!pu && R.lum(R.parse(/<svg[^>]*\sfill="(#[0-9a-f]+)"/i.exec(pu)[1])) > 0.6, !!pu && pu.includes('.o{fill:#cfb991;}') && pu.includes('.g{fill:#9d9795;}'), R.svgSheetDark('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 45"><path fill="#cfb991" d="M0 0h40v45H0z"/></svg>')], [true, true, null]);
+  check('…a logo bigger than an icon: its gray words light (4.5:1 and more on Chromium’s dark page), Google’s colors kept',
+    [/fill="#5f6368"/i.test(logo), R.ratio(R.lum(R.parse(/<rect x="60"[^>]*fill="(#[0-9a-f]+)"/i.exec(logo)[1])), R.lum([18, 18, 18])) >= 4.5, logo.includes('fill="#4285f4"') && logo.includes('fill="#ea4335"')], [false, true, true]);
 }
 {
   // A sheet of icons in PNG (Docs' comment icons): gray glyphs in one cell, Google's four in another

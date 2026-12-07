@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import { launch, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('webstyles');
-const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test', 'sheet.google.test', 'ctp2.test', 'halfgrad.test', 'sorry.test', 'tiles.test', 'docs.google.test'];
+const HOSTS = ['light.test', 'sub.light.test', 'owndark.test', 'halfdark.test', 'styled.test', 'other.test', 'csp.test', 'ctp.test', 'stylus2.test', 'paint.test', 'cdn.test', 'gsite.test', 'gstatic.test', 'gframe.test', 'classroom.google.test', 'plain.test', 'slow.test', 'big.test', 'saysdark.test', 'go.test', 'onlylight.test', 'ownart.test', 'ytlike.test', 'ogs.google.test', 'rows.test', 'sheet.google.test', 'ctp2.test', 'halfgrad.test', 'sorry.test', 'tiles.test', 'docs.google.test', 'picker.test'];
 const CORE = createRequire(import.meta.url)('../../src/preload/recolor.js');
 const CAT = createRequire(import.meta.url)('../../src/shared/catppuccin.js');
 const THEMES = createRequire(import.meta.url)('../../src/shared/themes.js');
@@ -264,6 +264,98 @@ h2{font-size:48px;margin:0;color:#1d1d1f} .sub{margin:6px 0 16px;color:#1d1d1f}
 <div class=plain><p id=tp>Plain text on the page's own gray, beside the tiles.</p></div>
 <div class=article style="width:600px;margin:12px auto;background:#fff"><figure style="float:right;margin:0 0 8px 12px"><img src="/hero.png" style="width:360px;height:200px;display:block" alt=""></figure><p id=wp>A <b id=wb>rainbow</b> is an optical phenomenon caused by refraction, internal reflection and dispersion of light in water droplets, resulting in a continuous spectrum of light appearing in the sky.</p></div>
 </body></html>`;
+// Text Chromium's dark mode turns light where what's behind it stays light or bright: as Hacker News' orange bar
+// (a table cell's bgcolor, black links), Purdue's gold buttons (square corners: Chromium keeps the text dark only
+// in a rounded box), Amazon's yellow (205 bright by Chromium's count, which it leaves), Apple's tiles (a light photo
+// laid under the headline, a link laid over all of the tile, its words for screen readers only, the headline's
+// words pointer-events: none, so the link gets the clicks), Microsoft's
+// welcome (dark text on a light background picture); and what Chromium turns well itself: black on a strong blue,
+// text on the page's white, and a switch's word over the photo on its own white (in a web component, as
+// Microsoft's "Business": kept dark, it was dark on the switch Chromium darkened). (/keep-only: the same, saying
+// it's only light.)
+const KEEP = `<!doctype html><html><head><meta charset=utf-8><title>Keep</title><style>
+html,body{margin:0;background:#fff;color:#1d1d1f;font:17px sans-serif}
+.bar{width:900px;border-spacing:0;margin:0 auto} .bar td{padding:6px} .bar a{color:#000;text-decoration:none}
+.gold{display:inline-block;background:#cfb991;color:#000;padding:10px 22px;margin:12px;font-weight:bold;text-decoration:none}
+.blue{display:inline-block;background:#1a73e8;color:#000;padding:10px 22px;margin:12px;text-decoration:none}
+.tile{position:relative;width:900px;height:300px;margin:0 auto 12px;overflow:hidden}
+.tile img{position:absolute;left:0;top:0;width:100%;height:100%;object-fit:cover}
+.tile .copy{position:relative;text-align:center;padding-top:30px;pointer-events:none} .tile h2{font-size:44px;margin:0;color:#1d1d1f}
+.cover{position:absolute;left:0;top:0;right:0;bottom:0;z-index:2}
+.vh{position:absolute;clip:rect(1px,1px,1px,1px);width:1px;height:1px;overflow:hidden}
+.bgpic{width:900px;height:160px;margin:0 auto;background:url(/hero.png) center/cover;padding:24px;box-sizing:border-box}
+.bgpic h3{margin:0;font-size:30px;color:#222}
+.amz{display:inline-block;background:#ffd814;color:#111;padding:10px 22px;margin:12px;text-decoration:none}
+x-pill{color:#2a446f;font-size:18px}
+</style><script>customElements.define('x-pill', class extends HTMLElement { constructor() { super(); this.attachShadow({ mode: 'open' }).innerHTML = '<style>.pill{display:inline-block;margin-top:12px;background:#fff;border-radius:16px;padding:6px 14px}</style><div class=pill><slot></slot></div>'; } });</script></head><body>
+<table class=bar><tr><td bgcolor="#ff6600"><b><a id=kn href="#">Hacker News</a></b> <a href="#">new</a> | <a href="#">past</a></td></tr></table>
+<a class=gold id=kg href="#">Apply Now</a><a class=blue id=kb href="#">On blue</a><a class=amz id=ky href="#">Sign in</a>
+<section class=tile><img src="/hero.png" alt=""><div class=copy><h2 id=kt>iPhone</h2><x-pill id=kx>Business</x-pill></div><a class=cover href="#"><span class=vh>Learn more about iPhone</span></a></section>
+<div class=bgpic><h3 id=kp>Hi there, welcome</h3></div>
+<p id=kw style="width:900px;margin:12px auto">Plain text on the page's white.</p>
+</body></html>`;
+// Logos bigger than an icon (Chromium's dark mode leaves their colors as they are): Stack Overflow's (an SVG, its
+// words in currentColor, near black, an orange mark), Google Workspace's (an SVG picture, Google's colors and gray
+// words), Purdue's (an SVG picture, its words in no color of their own, black; its gold and gray by classes), BBC's (white blocks and a white menu icon on a bar that's dark by a gradient laid under them, a white
+// menu icon on one dark by its ::before, white blocks on one dark of its own, a white menu icon on a white button,
+// as BBC's page has it for a dark theme); a black icon (Chromium turns that itself), a badge (white letters on a
+// black shape: they show) and Notion's logo (a black N on a white tile, an icon's size, the tile fill="#fff" and the
+// N and the tile's edge in currentColor, as Notion's is: Chromium turns both white).
+const LOGOS = `<!doctype html><html><head><meta charset=utf-8><title>Logos</title><style>
+html,body{margin:0;background:#fff;color:#232629;font:16px sans-serif}
+header{display:flex;align-items:center;gap:24px;height:64px;padding:0 20px;border-bottom:1px solid #ddd}
+.so{color:#0c0d0e}
+.nlogo{fill:currentColor;color:rgba(0,0,0,.95)}
+.bar{position:relative;height:60px;margin:10px 20px;padding:10px 20px;box-sizing:border-box}
+.bar .back{position:absolute;left:0;top:0;right:0;bottom:0;background:linear-gradient(#111,#111)}
+.bar svg{position:relative}
+.solid{background:#000;height:60px;margin:10px 20px;padding:10px 20px;box-sizing:border-box}
+.pbar{position:relative;height:60px;margin:10px 20px;padding:10px 20px;box-sizing:border-box}
+.pbar::before{content:'';position:absolute;left:0;top:0;right:0;bottom:0;background:#111}
+.pbar svg{position:relative}
+</style></head><body>
+<header>
+<svg id=lso class=so width=175 height=22 viewBox="0 0 175 22"><rect width=22 height=22 fill="#f48024"/><path fill="currentColor" d="M30 2h140v18H30z"/></svg>
+<img id=lws src="/wslogo.svg" width=150 height=24 alt=""> <img id=lpu src="/pulogo.svg" width=124 height=22 alt="">
+<svg id=lic width=24 height=24 viewBox="0 0 24 24"><path d="M3 5h18v14H3z" fill="#000"/></svg>
+<svg id=lbadge width=120 height=30 viewBox="0 0 120 30"><rect width=120 height=30 rx=4 fill="#000"/><text x=60 y=21 font-size=16 text-anchor=middle fill="#fff" font-family=sans-serif>BADGE</text></svg>
+<svg id=lnotion class=nlogo width=32 height=33 viewBox="0 0 32 33" fill="none"><rect x=1.5 y=1.5 width=29 height=30 rx=6 fill="#fff"/><path fill-rule=evenodd d="M0 6a6 6 0 0 1 6-6h20a6 6 0 0 1 6 6v21a6 6 0 0 1-6 6H6a6 6 0 0 1-6-6zm3 0v21a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3V6a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3zM9 8h4l6 10V8h4v16h-4l-6-10v10H9z"/></svg>
+<button id=lbtn style="background:#fff;border:0;padding:4px"><svg id=lbmenu width=40 height=30 viewBox="0 0 40 30"><path d="M4 4h32v4H4zm0 9h32v4H4zm0 9h32v4H4z" fill="#fff"/></svg></button>
+</header>
+<div class=bar><div class=back></div><svg id=lmenu width=40 height=30 viewBox="0 0 40 30"><path d="M4 4h32v4H4zm0 9h32v4H4zm0 9h32v4H4z" fill="#fff"/></svg> <svg id=lbbc width=140 height=40 viewBox="0 0 140 40"><rect width=40 height=40 fill="#fff"/><rect x=50 width=40 height=40 fill="#fff"/><rect x=100 width=40 height=40 fill="#fff"/></svg></div>
+<div class=pbar><svg id=lpmenu width=40 height=30 viewBox="0 0 40 30"><path d="M4 4h32v4H4zm0 9h32v4H4zm0 9h32v4H4z" fill="#fff"/></svg></div>
+<div class=solid><svg id=lsolid width=140 height=40 viewBox="0 0 140 40"><rect width=40 height=40 fill="#fff"/><rect x=50 width=40 height=40 fill="#fff"/><rect x=100 width=40 height=40 fill="#fff"/></svg></div>
+</body></html>`;
+// (Purdue's: its words say no color, black; its gold and gray by classes in a <style>)
+const PULOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 248 45"><defs><style>.g{fill:#9d9795;}.o{fill:#cfb991;}</style></defs><path class="o" d="M0 0h40v45H0z"/><path d="M60 2h188v24H60z"/><path class="g" d="M60 32h188v10H60z"/></svg>';
+const WSLOGO = '<svg xmlns="http://www.w3.org/2000/svg" width="150" height="24" viewBox="0 0 150 24"><rect width="12" height="24" fill="#4285f4"/><rect x="14" width="12" height="24" fill="#ea4335"/><rect x="28" width="12" height="24" fill="#fbbc04"/><rect x="42" width="12" height="24" fill="#34a853"/><rect x="60" y="4" width="90" height="16" fill="#5f6368"/></svg>';
+// As Docs' "Open a file" picker: a frame of the page's own site with an address of its own, put in a dialog after
+// the page has loaded and reached into (its window) before it's loaded. Chromium then gives the page it loads the
+// frame's first window, about:blank's, and runs none of Bifrost's script in it.
+const PICKER = `<!doctype html><html><head><meta charset=utf-8><style>
+:root{--surface:#e9eef6;--on-surface:#1f1f1f;--outline:#747775;--primary:#0b57d0}
+html,body{margin:0;height:100%}
+body{background:var(--surface);color:var(--on-surface);font:16px sans-serif}
+.title{font-size:28px;padding:20px 40px} .tabs{display:flex;gap:30px;padding:0 40px;border-bottom:1px solid #c4c7c5}
+.on{color:var(--primary);border-bottom:3px solid var(--primary)}
+.drop{margin:20px;height:200px;border:2px dashed var(--outline);border-radius:16px;display:grid;place-items:center}
+</style></head><body><div class=title>Open a file</div><div class=tabs><span>Recent</span><span>My Drive</span><span class=on>Upload</span></div><div class=drop>Drag a file here</div></body></html>`;
+const PICKER_DOC = `<!doctype html><html><head><meta charset=utf-8><title>Doc</title><style>
+body{margin:0;background:#f9fbfd;color:#1f1f1f;font:15px sans-serif}
+.page{background:#fff;margin:20px 60px;height:500px;padding:30px}
+.scrim{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,.4)}
+.dialog{position:fixed;left:80px;top:60px;width:700px;height:420px;border-radius:28px;overflow:hidden;background:#fff}
+.dialog iframe{border:0;width:100%;height:100%}
+</style></head><body><div class=page>Some text in the document</div>
+<script>setTimeout(() => { const s = document.createElement('div'); s.className = 'scrim'; document.body.appendChild(s); const d = document.createElement('div'); d.className = 'dialog'; const f = document.createElement('iframe'); f.src = '/picker?protocol=gadgets'; f.id = 'pk'; d.appendChild(f); document.body.appendChild(d); try { f.contentWindow.name = 'pk'; void f.contentDocument.body; } catch (e) {} }, 600);</script>
+</body></html>`;
+// Colors a page registers (@property) and uses as they start: their initial-value, never set.
+const PROP = `<!doctype html><html><head><meta charset=utf-8><title>Registered</title><style>
+@property --card { syntax: '<color>'; inherits: true; initial-value: #f1f3f4; }
+@property --ink { syntax: '<color>'; inherits: true; initial-value: #202124; }
+body{margin:0;background:#fff;color:#202124;font:16px sans-serif}
+#prop{background:var(--card);color:var(--ink);width:400px;height:120px;margin:20px;padding:10px}
+</style></head><body><div id=prop>Registered colors</div></body></html>`;
 // As Google's "unusual traffic" page: its text in the page's own black, and a Catppuccin style for the site that
 // sets its background and not its text (SORRY_CTP).
 const SORRY = `<!doctype html><html><head><meta charset=utf-8><title>Unusual traffic</title><style>body{background:#fff;color:#222;font:16px sans-serif;margin:24px} a{color:#1a0dab}</style></head>
@@ -498,7 +590,11 @@ const server = http.createServer((req, res) => {
   if (host === 'ownart.test') return send('text/html', OWNART);
   if (host === 'halfgrad.test') return send('text/html', HALFGRAD);
   if (host === 'sorry.test') return send('text/html', SORRY);
-  if (host === 'tiles.test') return send('text/html', TILES);
+  if (host === 'tiles.test' && req.url.startsWith('/wslogo.svg')) return send('image/svg+xml', WSLOGO);
+  if (host === 'tiles.test' && req.url.startsWith('/pulogo.svg')) return send('image/svg+xml', PULOGO);
+  if (host === 'tiles.test' && req.url.startsWith('/logos')) return send('text/html', LOGOS);
+  if (host === 'tiles.test' && !PICS[req.url.split('?')[0]]) return send('text/html', req.url.startsWith('/keep-only') ? KEEP.replace('<meta charset=utf-8>', '<meta charset=utf-8><meta name="color-scheme" content="only light">') : req.url.startsWith('/keep') ? KEEP : TILES);
+  if (host === 'picker.test') return send('text/html', req.url.startsWith('/picker') ? PICKER : req.url.startsWith('/prop') ? PROP : PICKER_DOC);
   if (host === 'ytlike.test') return send('text/html', YTLIKE);
   if (req.url.startsWith('/frames-styled')) return send('text/html', page('With a styled frame', '', '<iframe id=f src="http://styled.test/?framed=1" style="width:300px;height:150px;border:0"></iframe>'));
   if (req.url.startsWith('/framed')) return send('text/html', page('With a frame', '', '<iframe id=f src="http://other.test/" style="width:300px;height:150px;border:0"></iframe>'));
@@ -1528,6 +1624,155 @@ try {
     const darkest = await t.main(async ({ webContents }, [id, x, y]) => { const img = await webContents.fromId(id).capturePage({ x: x - 60, y: y - 20, width: 120, height: 40 }); const b = img.toBitmap(); let lo = 255; for (let i = 0; i < b.length; i += 4) lo = Math.min(lo, 0.2126 * b[i + 2] + 0.7152 * b[i + 1] + 0.0722 * b[i]); return lo; }, [g.id, hx, hy]);
     assert(darkest < 80, 'the headline dark on the screen: ' + darkest + ' ' + JSON.stringify(got));
     assert(rgb(P.base) !== got[4], 'the plain text turned: ' + got[4]);
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+  });
+
+  // Text's contrast on the screen: its first line's box, what's commonest in it (what's behind it) against what's
+  // farthest from that (its letters). (A capture can fail as the window draws: tried again.)
+  const contrastOf = (id, sel) => until(() => contrastNow(id, sel), 4000, 'a capture of ' + sel);
+  const contrastNow = async (id, sel) => {
+    const box = await inTab(id, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); const g = document.createRange(); g.selectNodeContents(e); const b = g.getClientRects()[0]; return [Math.round(b.x), Math.round(b.y), Math.round(b.width), Math.round(b.height)]; })()`);
+    return t.main(async ({ webContents }, [id, [x, y, w, h]]) => {
+      const b = (await webContents.fromId(id).capturePage({ x: Math.max(0, x - 3), y: Math.max(0, y - 2), width: w + 6, height: h + 4 })).toBitmap();
+      const f = (v) => { v /= 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+      const lum = (c) => 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]);
+      const counts = new Map();
+      for (let i = 0; i < b.length; i += 4) { const k = b[i + 2] + ',' + b[i + 1] + ',' + b[i]; counts.set(k, (counts.get(k) || 0) + 1); }
+      const back = [...counts].sort((p, q) => q[1] - p[1])[0][0].split(',').map(Number);
+      let text = back, ratio = 1;
+      for (const k of counts.keys()) { const c = k.split(',').map(Number); const r = (Math.max(lum(c), lum(back)) + 0.05) / (Math.min(lum(c), lum(back)) + 0.05); if (r > ratio) { ratio = r; text = c; } }
+      return { ratio: Math.round(ratio * 100) / 100, back, text, light: lum(text) > lum(back) };
+    }, [id, box]);
+  };
+
+  await R.step('dark mode: text Chromium would turn light on what it leaves light or bright keeps the page’s own colors and reads — on a bar in a middle color (Hacker News’ orange, its links black: white on it, 2.9:1), a button in one with square corners (Purdue’s gold: 1.9:1), Amazon’s yellow (205 bright, which Chromium leaves), a light photo laid under a headline under a link laid over all of its tile (Apple’s), a light background picture (Microsoft’s welcome); left to Chromium, which turns them well: black on a strong blue, text on the page’s white, a switch’s word on its own white over the photo, in a web component (Microsoft’s “Business”); nothing kept with dark mode off, nor on a page that says it’s only light', async () => {
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', true);
+    await sleep(300);
+    const g = await openTo('http://tiles.test/keep', 'http://tiles.test/keep');
+    await front(g.id);
+    const kept = ['kn', 'kg', 'ky', 'kt', 'kp'];
+    const m = await until(async () => { const k = await inkMarks(g.id); return kept.every((id) => k[id] === 'keep') ? k : null; }, 8000, 'the text kept').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await inkMarks(g.id))); });
+    assert(!m.kb && !m.kw, 'black on blue and the plain text left to Chromium: ' + JSON.stringify(m));
+    const slotKept = await inTab(g.id, "document.getElementById('kx').shadowRoot.querySelectorAll('[data-bifrost-ink]').length");
+    assert(!slotKept, 'the switch’s word left to Chromium: ' + slotKept);
+    for (const id of [...kept, 'kb', 'kw', 'kx']) {
+      const c = await contrastOf(g.id, '#' + id);
+      assert(c.ratio >= (id === 'kb' ? 4 : 4.5), id + ' reads on the screen: ' + JSON.stringify(c));
+      if (id === 'kw' || id === 'kb' || id === 'kx') assert(c.light, id + ' light, as Chromium turns it: ' + JSON.stringify(c));
+      else assert(!c.light, id + ' dark, in the page’s own color: ' + JSON.stringify(c));
+    }
+    await set('webStyles.dark', false);
+    await until(async () => !Object.keys(await inkMarks(g.id)).length, 4000, 'nothing kept with dark mode off');
+    // (the page drawn again without Chromium's dark mode: a moment after the marks go)
+    await until(async () => { const off = await contrastOf(g.id, '#kn'); return !off.light && off.ratio > 6 ? off : null; }, 5000, 'the bar as it is');
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    await set('webStyles.dark', true);
+    const o = await openTo('http://tiles.test/keep-only', 'http://tiles.test/keep-only');
+    await sleep(2500);
+    const om = await inkMarks(o.id);
+    assert(!Object.keys(om).length, 'nothing marked on a page that says it’s only light: ' + JSON.stringify(om));
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), o.id);
+    await set('webStyles.dark', false);
+  });
+
+  await R.step('dark mode: logos bigger than an icon show on the dark page — Stack Overflow’s SVG, near black (it stayed black on black), turned around, its orange still orange; Google Workspace’s SVG picture with its gray words light, its colors kept, and Purdue’s, its words in no color of their own (black) light, its gold kept; left as they are: white blocks and a white menu icon on a bar dark by a gradient laid under them or by its ::before (taken for white on white, they were turned dark: BBC’s logo was lost), white blocks on a bar dark of its own, a white menu icon in a button, a black icon (Chromium turns it), a badge; Notion’s logo, an icon’s size, in its own colors (Chromium turned its black N white on its white tile)', async () => {
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', true);
+    await sleep(300);
+    const g = await openTo('http://tiles.test/logos', 'http://tiles.test/logos');
+    await front(g.id);
+    const m = await until(async () => { const k = await inkMarks(g.id); return k.lso === 'svgturn' && /^sprite-\d+-c$/.test(k.lws || '') && /^sprite-\d+-c$/.test(k.lpu || '') ? k : null; }, 8000, 'the logos marked').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await inkMarks(g.id))); });
+    await sleep(1500);
+    const m2 = await inkMarks(g.id);
+    assert(!m2.lic && !m2.lbadge && !m2.lsolid && !m2.lbbc && !m2.lmenu && !m2.lpmenu && !m2.lbmenu, 'the rest left as they are: ' + JSON.stringify(m2));
+    assert(m2.lnotion === 'keep', 'Notion’s logo in its own colors: ' + JSON.stringify(m2));
+    await sleep(500);
+    const box = (sel) => inTab(g.id, `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()`);
+    const at = async (sel, fx, fy) => { const [x, y, w, h] = await box(sel); return pixelAt(g.id, Math.round(x + w * fx), Math.round(y + h * fy)); };
+    const seen = {
+      soWords: await at('#lso', 0.57, 0.5), soMark: await at('#lso', 0.06, 0.5),
+      wsWords: await at('#lws', 0.7, 0.5), wsBlue: await at('#lws', 0.04, 0.5),
+      icon: await at('#lic', 0.5, 0.5), bbc: await at('#lbbc', 0.14, 0.5), solid: await at('#lsolid', 0.14, 0.5), menu: await at('#lmenu', 0.5, 0.2), pmenu: await at('#lpmenu', 0.5, 0.2),
+      bmenu: await at('#lbmenu', 0.5, 0.2), notionN: await at('#lnotion', 0.35, 0.5), notionTile: await at('#lnotion', 0.5, 0.15),
+      puWords: await at('#lpu', 0.6, 0.3), puGold: await at('#lpu', 0.08, 0.5),
+      badge: await at('#lbadge', 0.06, 0.5),
+    };
+    const L = (c) => lightness(c);
+    assert(L(seen.soWords) > 0.7, 'Stack Overflow’s words light: ' + JSON.stringify(seen));
+    assert(seen.soMark[0] > seen.soMark[2] + 60, 'its mark orange: ' + JSON.stringify(seen));
+    assert(L(seen.wsWords) > 0.7, 'Workspace’s gray words light: ' + JSON.stringify(seen));
+    assert(seen.wsBlue[2] > seen.wsBlue[0] + 60, 'Google’s blue kept: ' + JSON.stringify(seen));
+    assert(L(seen.icon) > 0.7 && L(seen.bbc) > 0.7 && L(seen.solid) > 0.7 && L(seen.menu) > 0.7 && L(seen.pmenu) > 0.7 && L(seen.bmenu) > 0.7, 'the icon, the white menu icons and both white logos light: ' + JSON.stringify(seen));
+    assert(L(seen.notionN) < 0.4 && L(seen.notionTile) > 0.8, 'Notion’s N dark on its white tile: ' + JSON.stringify(seen));
+    assert(L(seen.puWords) > 0.7 && seen.puGold[0] > seen.puGold[2] + 40, 'Purdue’s words light, its gold kept: ' + JSON.stringify(seen));
+    await set('webStyles.dark', false);
+    await until(async () => !Object.keys(await inkMarks(g.id)).length, 4000, 'nothing marked with dark mode off');
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+  });
+
+  await R.step('Catppuccin for every site, text over a light photo under a link laid over all of its tile (as Apple’s tiles are: it was turned light on the photo, the link on top) and on a light background picture: the page’s own colors, readable; a switch’s word on its own background over the photo, in a web component (Microsoft’s “Business”), turned as text on that (in its own dark blue, it was dark on the dark switch); Notion’s logo, a black N drawn on a white tile, not blended into the page (taken for an SVG in the page’s white, it went all base)', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    await sleep(300);
+    const g = await openTo('http://tiles.test/keep?ctp', 'http://tiles.test/keep?ctp');
+    await front(g.id);
+    const look = () => inTab(g.id, "JSON.stringify(['kt', 'kp'].map((id) => getComputedStyle(document.getElementById(id)).color))");
+    await until(async () => { const v = JSON.parse(await look()); return v[0] === 'rgb(29, 29, 31)' && v[1] === 'rgb(34, 34, 34)' ? v : null; }, 8000, 'the page’s own colors').catch(async (e) => { throw new Error(e.message + ' ' + (await look())); });
+    for (const id of ['kt', 'kp']) {
+      const c = await contrastOf(g.id, '#' + id);
+      assert(c.ratio >= 4.5 && !c.light, id + ' dark on the light picture: ' + JSON.stringify(c));
+    }
+    // (Notion's logo, a black N on a white tile: not blended into the page, as one drawn in the page's white is)
+    const lg = await openTo('http://tiles.test/logos?ctp', 'http://tiles.test/logos?ctp');
+    await front(lg.id);
+    await sleep(2500);
+    const nb = await inTab(lg.id, "document.getElementById('lnotion').getAttribute('data-bifrost-blend')");
+    const nbox = await inTab(lg.id, "(() => { const r = document.getElementById('lnotion').getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; })()");
+    const nN = await pixelAt(lg.id, Math.round(nbox[0] + nbox[2] * 0.35), Math.round(nbox[1] + nbox[3] * 0.5)), nT = await pixelAt(lg.id, Math.round(nbox[0] + nbox[2] * 0.5), Math.round(nbox[1] + nbox[3] * 0.15));
+    assert(!nb && Math.abs(lightness(nN) - lightness(nT)) > 0.3, 'Notion’s N shows on its tile: ' + JSON.stringify({ nb, nN, nT }));
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), lg.id);
+    await front(g.id);
+    // (the switch's word over the photo is on its own background: turned as text on that, not given its own color)
+    const kx = await inTab(g.id, "document.getElementById('kx').getAttribute('data-bifrost-pic')");
+    const cx = await contrastOf(g.id, '#kx');
+    assert(!kx && cx.ratio >= 4.5, 'the switch’s word turned, readable on its switch: ' + JSON.stringify({ kx, cx }));
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+  });
+
+  await R.step('a frame of the page’s own site that the page reaches into before it has loaded (as Docs’ “Open a file” picker: Chromium runs no script of Bifrost’s in it then) is in Catppuccin’s colors (it stayed white) and dark in dark mode', async () => {
+    const inside = (id) => t.main(async ({ webContents }, id) => { const w = webContents.fromId(id); const f = w.mainFrame.framesInSubtree.find((x) => x !== w.mainFrame && /^\/picker/.test(new URL(x.url).pathname)); return f ? f.executeJavaScript('getComputedStyle(document.body).backgroundColor') : null; }, id);
+    for (const recolor of [true, false]) {
+      await set('webStyles.dark', true);
+      await set('webStyles.recolor', recolor);
+      await sleep(300);
+      const g = await openTo('http://picker.test/?' + recolor, 'http://picker.test/?' + recolor);
+      await front(g.id);
+      await until(() => inside(g.id), 6000, 'the picker’s frame');
+      if (recolor) {
+        const bg = await until(async () => { const c = await inside(g.id); return c && lightness(c.match(/\d+/g).slice(0, 3).map(Number)) < 0.4 ? c : null; }, 8000, 'the picker’s page in Catppuccin’s colors').catch(async (e) => { throw new Error(e.message + ' ' + (await inside(g.id).catch((x) => 'ERR ' + x.message))); });
+        assert(bg !== 'rgb(233, 238, 246)', 'not its own: ' + bg);
+      }
+      const [x, y] = await centerOf(g.id, '#pk');
+      await until(async () => { const p = await pixelAt(g.id, x - 250, y + 150); return lightness(p) < 0.4 ? p : null; }, 6000, 'the picker dark on the screen').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify(await pixelAt(g.id, x - 250, y + 150))); });
+      await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    }
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+  });
+
+  await R.step('Catppuccin for every site: colors a page registers (@property) and uses as they start, never set (their initial-value), turned (a card in them stayed light)', async () => {
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    await sleep(300);
+    const g = await openTo('http://picker.test/prop', 'http://picker.test/prop');
+    const look = () => inTab(g.id, "JSON.stringify([getComputedStyle(document.getElementById('prop')).backgroundColor, getComputedStyle(document.getElementById('prop')).color])");
+    const v = await until(async () => { const [bg, fg] = JSON.parse(await look()); return lightness(bg.match(/\d+/g).slice(0, 3).map(Number)) < 0.4 && lightness(fg.match(/\d+/g).slice(0, 3).map(Number)) > 0.6 ? [bg, fg] : null; }, 8000, 'the card dark, its text light').catch(async (e) => { throw new Error(e.message + ' ' + (await look())); });
+    assert(v[0] !== 'rgb(241, 243, 244)', 'not its own: ' + v[0]);
     await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);
