@@ -710,9 +710,12 @@ function makeCore() {
     const vb = /\sviewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(root[0]);
     if (!(w > 0 && h > 0) && vb) { w = parseFloat(vb[1]); h = parseFloat(vb[2]); }
     if (!(w > 0 && h > 0) || Math.max(w, h) < 64 || Math.max(w, h) < Math.min(w, h) * 2) return null;
-    // (colors and none dark gray: a strip of a spinner's frames, Google's four: nothing to do)
+    // (colors and none dark gray: a strip of a spinner's frames, Google's four: nothing to do. A shape that says no
+    // color, nor has a class or a style that might, is drawn in black unless the <svg> says otherwise: Purdue's
+    // logo, its words so, its gold and gray by classes)
     const colors = svgColors(body);
-    if (colors.length && !colors.some(darkGray)) return null;
+    const bare = !/\sfill\s*=|fill\s*:/i.test(root[0]) && /<(?:path|rect|circle|ellipse|polygon|polyline|text)\b(?![^>]*\s(?:fill|class|style)\s*=)[^>]*>/i.test(body);
+    if (colors.length && !colors.some(darkGray) && !bare) return null;
     const around = (c) => { const y = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255; const v = Math.round(227 - 209 * y ** 1.5); return [v, v, v, c[3] == null ? 1 : c[3]]; };
     return svgTurn(body, (c) => (darkGray(c) ? around(c) : null), around([0, 0, 0, 1]));
   }
@@ -1204,9 +1207,12 @@ function pictureAt(win, core, el, x, y, pic) {
   let i = 0;
   while (i < stack.length && i < 8 && seeThrough(stack[i])) i++;
   const top = stack[i];
-  // (the text itself there, or what's in it; what it's in only when nothing was looked past: text the pointer
-  // goes through, under a link laid over it)
-  if (!top || !(top === el || holdsFlat(el, top) || (!i && holdsFlat(top, el)))) return false;
+  // (the text itself there, or what's in it; what it's in only when nothing was looked past. Text the pointer
+  // goes through — pointer-events: none, Apple's tiles' words, so their links get the clicks — isn't among what's
+  // at the point at all: then what's under it is looked at as it is)
+  const ghost = gcs(el).pointerEvents === 'none' && !stack.includes(el);
+  if (ghost) i = 0;
+  else if (!top || !(top === el || holdsFlat(el, top) || (!i && holdsFlat(top, el)))) return false;
   const opened = new Set();
   for (let j = i, depth = 0; j < stack.length; j++) {
     const e = stack[j];

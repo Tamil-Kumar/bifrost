@@ -170,7 +170,8 @@ const TEXTS = `JSON.stringify((() => {
       const stack = (root.elementsFromPoint ? root : document).elementsFromPoint(b.left + b.width / 2, b.top + b.height / 2);
       let i = 0; while (i < stack.length && i < 8 && see(stack[i], el)) i++;
       const at = stack[i];
-      if (!at || !(at === el || el.contains(at) || (!i && at.contains(el)))) continue;
+      const ghost = cs.pointerEvents === 'none' && !stack.includes(el);
+      if (!ghost && (!at || !(at === el || el.contains(at) || (!i && at.contains(el))))) continue;
       out.push([Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height), n.nodeValue.trim().slice(0, 30), cs.color, nm(el), stack.slice(0, 6).map(desc).join(' | ')]);
     }
   }
