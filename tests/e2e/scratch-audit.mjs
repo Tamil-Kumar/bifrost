@@ -299,6 +299,19 @@ const report = async (id, run, name, state) => {
   if (c && !c.error) log(run, name, state, `contrast ${c.n} texts, ${c.low.length} under 3:1`, c.low.length ? JSON.stringify(c.low.slice(0, 6)) : '');
   if (f.length) log(run, name, state, 'frames', JSON.stringify(f));
   if (m && m.dim && m.dim.length) log(run, name, state, `marks ${m.n}, ${m.dim.length} dim`, JSON.stringify(m.dim.slice(0, 6)));
+  if (process.env.PROBE_LOGO && state === 'load' && name === 'purdue') {
+    const got = await t.main(async ({ webContents }, id) => {
+      const w = webContents.fromId(id);
+      const info = await w.executeJavaScript("JSON.stringify([...document.querySelectorAll('img')].filter((e) => /\\.svg/.test(e.currentSrc || e.src)).slice(0, 4).map((e) => [e.currentSrc || e.src, e.getAttribute('data-bifrost-ink'), e.complete, Math.round(e.getBoundingClientRect().width), Math.round(e.getBoundingClientRect().height)]))");
+      const list = JSON.parse(info);
+      const out = [];
+      for (const [src] of list.slice(0, 1)) {
+        try { const r = await w.session.fetch(src); const b = await r.text(); out.push([r.status, r.headers.get('content-type'), b.length, Buffer.from(b.slice(0, 30000)).toString('base64')]); } catch (e) { out.push(['ERR', e.message]); }
+      }
+      return JSON.stringify({ list, out });
+    }, id).catch((e) => 'ERR ' + e.message);
+    log(run, name, state, 'logo', got);
+  }
   if (process.env.PROBE_SVG && state === 'load') {
     const svgs = await js(id, `JSON.stringify([...document.querySelectorAll('svg')].filter((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.top < 90 && r.width >= 16 && r.width <= 80 && r.height >= 12 && r.height <= 80; }).slice(0, 6).map((e) => { const all = [e, ...e.querySelectorAll('*')].slice(0, 20).map((x) => x.localName + ' fill=' + getComputedStyle(x).fill + ' stroke=' + getComputedStyle(x).stroke + ' color=' + getComputedStyle(x).color + (x.getAttribute('class') ? ' class=' + x.getAttribute('class') : '') + (x.getAttribute('data-bifrost-duo') !== null ? ' DUO' : '') + (x.getAttribute('data-bifrost-art') !== null ? ' ART' : '') + (x.getAttribute('data-bifrost-blend') ? ' BLEND' : '')); return e.outerHTML.replace(/\\s+/g, ' ').slice(0, 2500) + ' ||| ' + all.join(' ; '); }))`).catch((e) => 'ERR ' + e.message);
     log(run, name, state, 'svgs', svgs);
