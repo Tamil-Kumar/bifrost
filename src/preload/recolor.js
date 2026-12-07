@@ -1165,9 +1165,12 @@ function startEngine() {
   }
 }
 
+// (Below this point, functions only: the engine starts above, as this file is read, before a const here would be.)
+// White, as an SVG two-tone with it gives it (data-bifrost-duo: it goes to base).
+function duoWhite() { return '[fill="#fff" i],[fill="#ffffff" i],[fill="white" i],[fill="#fafafa" i],[fill="#fefefe" i]'; }
 // The node a node is drawn in: the slot it's shown in, for a web component's light DOM; its parent; a shadow
 // root's host.
-const flatUp = (n) => n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.host) || null;
+function flatUp(n) { return n.assignedSlot || n.parentElement || (n.parentNode && n.parentNode.host) || null; }
 // a is p or has it in it, drawn so (in a web component's shadow root, or shown in one's slot).
 function holdsFlat(a, p) { for (let q = p, k = 0; q && k < 400; q = flatUp(q), k++) if (q === a) return true; return false; }
 // The first element up from a node, in the tree it's drawn in, with a background of its own (mostly opaque, or a
@@ -3365,7 +3368,7 @@ function makeEngine(core, win, env) {
     // doesn't now gets base's color or text's (data-bifrost-fg).
     if (svgs.length) {
       let cur = null;
-      const was = [];
+      const was = [], duos = [];
       try {
         // (a copy, as in pictureText)
         cur = [...document.adoptedStyleSheets];
@@ -3373,13 +3376,23 @@ function makeEngine(core, win, env) {
         for (const [svg] of svgs) {
           // (in one color as the page has it, too: one in two, turned to one, isn't one to blend in)
           let own = '', oneOwn = true;
+          const paints = [];
           for (const e of svg.querySelectorAll('path,circle,rect,polygon,ellipse,polyline,line,use,text')) {
             const st = getComputedStyle(e);
             for (const [f, op] of [[st.fill, st.fillOpacity], [st.stroke, st.strokeOpacity]]) {
               if (!f || f === 'none' || parseFloat(op) === 0) continue;
               if (own && f !== own) oneOwn = false;
               own = f;
+              if (paints.length < 40) paints.push(f);
             }
+          }
+          // (white drawn with a dark color, the white given as fill="#fff" and the dark another way — Notion's logo,
+          // its N in currentColor: both went to text's color, one flat tile — is two-tone, as artIn finds by its
+          // attributes: its white to base)
+          if (!oneOwn && !svg.hasAttribute('data-bifrost-duo') && svg.querySelector(duoWhite())) {
+            const ps = paints.map((f) => core.parse(f)).filter((c) => c && c[3] >= 0.5);
+            const white = (c) => core.hueOf(c).L > 0.95 && core.hueOf(c).C < 0.02;
+            if (ps.some(white) && ps.some((c) => !white(c) && core.hueOf(c).L < 0.6)) duos.push(svg);
           }
           const shape = svg.querySelector('path,circle,rect,polygon,ellipse');
           const fg = oneOwn && shape && core.parse(getComputedStyle(shape).fill);
@@ -3391,6 +3404,7 @@ function makeEngine(core, win, env) {
           was.push(fg && fg[3] >= 0.5 ? core.ratio(core.lum(fg), core.lum(bg)) : null);
         }
       } catch { /* fine */ } finally { if (cur) try { document.adoptedStyleSheets = cur; } catch { /* fine */ } }
+      for (const d of duos) d.setAttribute('data-bifrost-duo', '');
       let added = false;
       svgs.forEach(([svg, fg, bg], i) => {
         const r = was[i];
@@ -3571,7 +3585,7 @@ function makeEngine(core, win, env) {
     if (doc) for (const r of S.picColors.values()) s += r;
     if (doc) for (const r of S.iconVars.values()) s += r;
     // (white on an icon's one color: base; and what still didn't read, contrastPass)
-    s += `:where([data-bifrost-duo]) :is([fill="#fff" i],[fill="#ffffff" i],[fill="white" i],[fill="#fafafa" i],[fill="#fefefe" i]){fill:${c('base')}}`;
+    s += `:where([data-bifrost-duo]) :is(${duoWhite()}){fill:${c('base')}}`;
     for (const k of ['base', 'text']) s += `:where([data-bifrost-fg="${k}"]){color:${c(k)}!important}:where(svg[data-bifrost-fg="${k}"] :is(path,circle,rect,polygon,ellipse,use,text):not([fill="none" i])){fill:${c(k)}!important}`;
     return s;
   }
