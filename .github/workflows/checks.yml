@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [here]
+        variant: [v0480, here]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +42,7 @@ jobs:
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
           VARIANT: ${{ matrix.variant }}
-          RUNS: 'every'
+          RUNS: 'dark,every'
           REPS: '2'
           ONLY_SITES: 'docs,sheets,github,amazon'
         run: |

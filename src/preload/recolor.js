@@ -2662,7 +2662,8 @@ function makeEngine(core, win, env) {
     ours: new WeakSet(),          // Bifrost's own stylesheets (never read as the page's)
     codes: new Map(),             // '--name' -> Set of what it's used as ('b', 't', 'd', 's'; 'br': rgb numbers…)
     defSources: new Map(),        // '--name' -> Set of sources that set it
-    dirty: new Set(),             // sources whose stylesheet is to be written again
+    dirty: new Set(),             // sources whose stylesheets are to be written again
+    twinDirty: new Set(),         // …whose variables' twins are (a variable found used for something new)
     seen: new WeakMap(),          // element -> its style="" as last seen (after Bifrost's own changes)
     applied: new WeakMap(),       // element -> Map of the properties Bifrost set in its style=""
     attrRules: new Map(),         // 'bgcolor\u0001#f60' -> the rule for it ('' when it isn't a color)
@@ -2922,7 +2923,7 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', defs: new Map(), added: null };
+      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null };
       S.sources.set(sheet, src);
     }
     return src;
@@ -2978,7 +2979,7 @@ function makeEngine(core, win, env) {
     if (set.has(code)) return;
     set.add(code);
     const ds = S.defSources.get(name);
-    if (ds) for (const src of ds) { S.dirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
+    if (ds) for (const src of ds) { S.twinDirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
     S.inlineAgain = true;
   }
   function follow(value, code) {
@@ -3036,9 +3037,18 @@ function makeEngine(core, win, env) {
   // (a text caret's rule: its lines and background are text's, core.caretSel)
   const BG = new Set(['background', 'background-color', 'background-image']);
   const caretRole = (role, p) => (role === 'd' || BG.has(p) ? 't' : role);
-  function emitDecls(decls, base, sel) {
+  // twins: the variables' twins alone (src.twins), or all but them (src.chunk).
+  function emitDecls(decls, base, sel, twins = false) {
     let s = '';
     const P = S.P;
+    if (twins) {
+      for (const d of decls) {
+        if (!isCustom(d[0])) continue;
+        const codes = S.codes.get(d[0]);
+        if (codes) for (const c of codes) s += core.twin(d[0], c) + ':' + core.cached(P, 't', d[1], c, { base }) + (d[2] ? '!important' : '') + ';';
+      }
+      return s;
+    }
     // (a gradient drawn on letters: background-clip: text — its colors are text's; and an icon drawn as a mask
     // over its background-color: that's its color, text's too; and a caret's)
     let letters = false;
@@ -3057,21 +3067,18 @@ function makeEngine(core, win, env) {
       // (a picture drawn as what's there, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
       // icons so, each an element as big as the sheet, in a box an icon's size)
       if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
-      if (isCustom(p)) {
-        const codes = S.codes.get(p);
-        if (codes) for (const c of codes) s += core.twin(p, c) + ':' + core.cached(P, 't', v, c, { base }) + bang + ';';
-        continue;
-      }
+      if (isCustom(p)) continue;
       if (p === 'color-scheme') { s += 'color-scheme:' + (P.dark ? 'dark' : 'light') + bang + ';'; continue; }
       if (p === 'scrollbar-color') { s += p + ':' + core.scrollbar(P, v, { base }) + bang + ';'; continue; }
       s += p + ':' + core.cached(P, kind, v, core.ROLE.get(p), { base }) + bang + ';';
     }
     return s;
   }
-  function emitNodes(nodes, base) {
+  function emitNodes(nodes, base, twins = false) {
     let s = '';
     for (const n of nodes) {
       if (n.frames) {
+        if (twins) continue;
         let body = '';
         for (const f of n.frames) {
           let b = '';
@@ -3080,20 +3087,21 @@ function makeEngine(core, win, env) {
         }
         s += n.head + '{' + body + '}';
       } else if (n.sel !== undefined) {
-        let body = emitDecls(n.decls, base, n.sel);
-        if (n.kids) body += emitNodes(n.kids, base);
+        let body = emitDecls(n.decls, base, n.sel, twins);
+        if (n.kids) body += emitNodes(n.kids, base, twins);
         if (body) s += n.sel + '{' + body + '}';
       } else if (n.head !== undefined) {
-        const inner = emitNodes(n.kids, n.base || base);
+        const inner = emitNodes(n.kids, n.base || base, twins);
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
       } else if (n.property) {
+        if (!twins) continue;
         const codes = S.codes.get(n.property);
         // (a color's pictures: none)
         if (codes) for (const c of codes) {
           if (c.length === 1 || c[1] === 'p') s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
           else if (c[1] === 'i') s += `@property ${core.twin(n.property, c)}{syntax:'*';inherits:${n.inherits};initial-value:none}`;
         }
-      } else if (n.decls) s += emitDecls(n.decls, base);
+      } else if (n.decls) s += emitDecls(n.decls, base, undefined, twins);
     }
     return s;
   }
@@ -3119,17 +3127,31 @@ function makeEngine(core, win, env) {
     return out.length ? out.join(', ') : 'not all';
   }
   function mediaOf(sheet) { try { return sheet.media ? sheet.media.mediaText : ''; } catch { return ''; } }
+  // A source's stylesheets, Bifrost's: its rules' colors (src.chunk) and its variables' twins (src.twins), apart:
+  // a variable found used for something new, in a stylesheet read later, has its twins written again, not all
+  // of the rules where it's set (Google's, a few megabytes of CSS, were written again five times and more as
+  // Sheets loaded, each read again and the page's styles worked out again).
   function write(src) {
     const text = src.ir ? emitNodes(src.ir, src.base) : '';
     S.stats.chars += text.length;
     S.stats.writes = (S.stats.writes || 0) + 1;
     if (text.length > (S.stats.biggest || 0)) S.stats.biggest = text.length;
     src.added = null;
+    writeTwins(src);
     if (!text) { if (src.chunk) { try { src.chunk.replaceSync(''); } catch { /* gone */ } } src.text = ''; return; }
     if (text === src.text && src.chunk) return;
     if (!src.chunk) { src.chunk = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.chunk); }
     try { src.chunk.replaceSync(text); } catch { /* left as it was */ }
     src.text = text;
+  }
+  function writeTwins(src) {
+    const text = src.ir && src.defs.size ? emitNodes(src.ir, src.base, true) : '';
+    S.stats.chars += text.length;
+    if (!text) { if (src.twins) { try { src.twins.replaceSync(''); } catch { /* gone */ } } src.twinText = ''; return; }
+    if (text === src.twinText && src.twins) return;
+    if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); }
+    try { src.twins.replaceSync(text); } catch { /* left as it was */ }
+    src.twinText = text;
   }
   // Rules added at the end of one already written (CSS-in-JS): just those, added at the end of Bifrost's.
   function append(src) {
@@ -3138,8 +3160,11 @@ function makeEngine(core, win, env) {
     if (!src.chunk) { write(src); return; }
     for (const n of nodes) {
       const t = emitNodes([n], src.base);
-      if (!t) continue;
-      try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      if (t) try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      const w = src.defs.size ? emitNodes([n], src.base, true) : '';
+      if (!w) continue;
+      if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); src.twinText = ''; }
+      try { src.twins.insertRule(w, src.twins.cssRules.length); src.twinText += w; } catch { /* a rule this Chromium can't read back */ }
     }
   }
 
@@ -3191,10 +3216,11 @@ function makeEngine(core, win, env) {
         if (src.added) { analyze(src, src.added, false); if (!S.dirty.has(src)) append(src); }
         else { analyze(src, src.ir, true); S.dirty.add(src); }
       }
-      if (src.chunk) {
-        try { if (src.chunk.disabled !== sh.disabled) src.chunk.disabled = sh.disabled; } catch { /* fine */ }
+      for (const own of [src.chunk, src.twins]) {
+        if (!own) continue;
+        try { if (own.disabled !== sh.disabled) own.disabled = sh.disabled; } catch { /* fine */ }
         const m = screenOnly(mediaOf(sh));
-        try { if (src.chunk.media.mediaText !== m) src.chunk.media.mediaText = m; } catch { /* fine */ }
+        try { if (own.media.mediaText !== m) own.media.mediaText = m; } catch { /* fine */ }
       }
     }
   }
@@ -3228,9 +3254,14 @@ function makeEngine(core, win, env) {
   // (the cover while the page loads, the base, one for each of the page's in its order), then your styles for
   // the site (tab.js's), last.
   function flush() {
-    for (const src of S.dirty) write(src);
-    S.dirty.clear();
-    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); for (const src of S.dirty) write(src); S.dirty.clear(); }
+    const writeAll = () => {
+      for (const src of S.dirty) { write(src); S.twinDirty.delete(src); }
+      S.dirty.clear();
+      for (const src of S.twinDirty) writeTwins(src);
+      S.twinDirty.clear();
+    };
+    writeAll();
+    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); writeAll(); }
     eachScope(arrange);
   }
   function arrange(sc) {
@@ -3242,7 +3273,12 @@ function makeEngine(core, win, env) {
     for (const sh of cur) if (!S.ours.has(sh) && sh !== site) want.push(sh);
     if (sc.doc && S.cover) want.push(S.cover);
     want.push(sc.base);
-    for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.chunk && src.text) want.push(src.chunk); }
+    for (const sh of sc.list) {
+      const src = S.sources.get(sh);
+      if (!src) continue;
+      if (src.chunk && src.text) want.push(src.chunk);
+      if (src.twins && src.twinText) want.push(src.twins);
+    }
     if (site && cur.includes(site)) want.push(site);
     if (want.length === cur.length && want.every((x, i) => x === cur[i])) return;
     try { root.adoptedStyleSheets = want; } catch { /* a document that's gone */ }
@@ -4058,7 +4094,7 @@ function makeEngine(core, win, env) {
     });
     Object.assign(S, {
       cfg: null, P: null, roots: [], scopes: new WeakMap(), sources: new WeakMap(), live: new Set(), codes: new Map(), defSources: new Map(),
-      dirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
+      dirty: new Set(), twinDirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
       icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(),
       picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(), overDone: new WeakSet(), overPending: false,
     });
