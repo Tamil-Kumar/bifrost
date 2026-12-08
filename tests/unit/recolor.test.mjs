@@ -171,6 +171,15 @@ const T444 = R.format(R.mapColor(mocha, R.parse('#444746'), 't'));
   const s = sheet();
   check('a sheet of icons in PNG, gray glyphs and some in colors: its grays in text’s colors, its colors kept; on Latte left',
     [R.recolorIcon(mocha, s, 48, 24), R.ratio(R.lum(at(s, 48, 10, 10)), R.lum([30, 30, 46])) >= 4.5, at(s, 48, 33, 10), R.recolorIcon(latte, sheet(), 48, 24)], [true, true, [234, 67, 53, 255], false]);
+  // Gmail's input tools': a gray keyboard (keys apart: patches of their own) among icons mostly in colors, a photo
+  const keys = (x, y) => (x >= 4 && x < 28 && y >= 6 && y < 22 && !(y >= 9 && y < 19 && x >= 7 && x < 25 && (x - 7) % 4 === 3) && !(y >= 12 && y < 14) && !(y >= 16 && y < 17) ? [68, 71, 70, 255] : null);
+  const mixed = () => picture(160, 64, (x, y) => keys(x, y) || (x >= 36 && x < 60 && y >= 4 && y < 28 ? [66, 133, 244, 255] : x >= 64 && x < 88 && y >= 4 && y < 28 ? [(x * 9) % 256, 200, 80, 255] : x >= 96 && y < 64 ? [(x * 7 + y * 3) % 256, (x * 3 + y * 11) % 256, (x + y * 5) % 256, 255] : [0, 0, 0, 0]));
+  const mx = mixed();
+  check('…one mostly in colors (Gmail’s input tools’): each icon alone — its gray keyboard (keys apart) in text’s colors, the colored ones and a photo kept; on Latte left',
+    [R.recolorIcon(mocha, mx, 160, 64), R.ratio(R.lum(at(mx, 160, 5, 7)), R.lum([30, 30, 46])) >= 4.5, at(mx, 160, 40, 10), at(mx, 160, 70, 10), at(mx, 160, 120, 30), R.recolorIcon(latte, mixed(), 160, 64)],
+    [true, true, [66, 133, 244, 255], [(70 * 9) % 256, 200, 80, 255], [(120 * 7 + 30 * 3) % 256, (120 * 3 + 30 * 11) % 256, (120 + 30 * 5) % 256, 255], false]);
+  // (and a sheet of photos in grays, opaque: no icon in it)
+  check('…a photo in grays, opaque, among see-through space: kept', R.recolorIcon(mocha, picture(200, 100, (x, y) => (x < 90 ? [(x + y) % 50 + 10, (x + y) % 50 + 10, (x + y) % 50 + 10, 255] : [0, 0, 0, 0])), 200, 100), false);
 }
 // A text caret the page draws: its border or background is text's (a class that is, or ends in, cursor or caret).
 check('a caret by its class (Docs’, CodeMirror’s, Ace’s, Monaco’s), not a utility (cursor-pointer, caret-blue-500)',

@@ -913,6 +913,16 @@ function makeCore() {
   // light one) turned whole; one with dark grays and a little color (a dark palette's) its dark grays turned; a
   // colored one kept, and a photo (opaque, bigger than an icon) and anything bigger than 128 pixels. A mask of
   // what to turn (1: all of it; 2: its dark grays), or null when nothing is.
+  // Whether what's drawn is flat, as a glyph is (one color, its edges aside), not a photo, whose pixels each differ
+  // from the next: of pairs of opaque pixels side by side (flat: [pairs, how many differ], steps counts pixel i
+  // and the next), under three in ten differ.
+  function steps(px, i, flat) {
+    const o = i * 4;
+    if (px[o + 7] !== 255) return;
+    flat[0]++;
+    if (px[o] !== px[o + 4] || px[o + 1] !== px[o + 5] || px[o + 2] !== px[o + 6]) flat[1]++;
+  }
+  const glyphy = (flat) => flat[0] < 50 || flat[1] <= flat[0] * 0.3;
   function iconParts(P, px, w, h) {
     const n = w * h;
     if (n > 1200000) return null;
@@ -923,6 +933,7 @@ function makeCore() {
     for (let s = 0; s < n; s++) {
       if (id[s] !== -1 || !px[s * 4 + 3]) continue;
       const me = parts.length;
+      const flat = [0, 0];
       let x0 = w, y0 = h, x1 = 0, y1 = 0, count = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0, sp = 0;
       stack[sp++] = s;
       id[s] = me;
@@ -941,6 +952,7 @@ function makeCore() {
           const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
           let lab = memo.get(key);
           if (!lab) { lab = toLab(r, g, b); memo.set(key, lab); }
+          if (a === 255 && x + 1 < w) steps(px, i, flat);
           seen++;
           if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
           sumL += lab[0];
@@ -959,7 +971,7 @@ function makeCore() {
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = Math.max(bw, bh);
       let turn = 0;
       if (seen >= 4 && side <= 128 && !(side > 48 && count > bw * bh * 0.92)) {
-        if (neutral >= seen * 0.9) { const L = sumL / seen; if (P.dark ? L < 0.62 : L > 0.6) turn = 1; }
+        if (neutral >= seen * 0.9) { const L = sumL / seen; if ((P.dark ? L < 0.62 : L > 0.6) && glyphy(flat)) turn = 1; }
         else if (P.dark && neutral >= seen * 0.4 && darkN >= neutral * 0.75) turn = 2;
       }
       parts.push(turn);
@@ -983,6 +995,7 @@ function makeCore() {
     if (!n || px.length < n * 4) return false;
     const step = n > 250000 ? Math.ceil(n / 250000) : 1;
     let clear = 0, looked = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0;
+    const flat = [0, 0];
     for (let i = 0; i < n; i += step) {
       looked++;
       const a = px[i * 4 + 3];
@@ -993,6 +1006,7 @@ function makeCore() {
       seen++;
       if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
       sumL += lab[0];
+      if (a === 255 && (i + 1) % w) steps(px, i, flat);
     }
     if (seen < 6 || clear < looked * 0.2) return false;
     let only = false, mask = null;
@@ -1002,6 +1016,8 @@ function makeCore() {
     } else {
       const L = sumL / seen;
       if (P.dark ? L >= 0.62 : L <= 0.6) return false;
+      // (a glyph is flat; a photo in grays, a round one with see-through corners, isn't: not turned)
+      if (!glyphy(flat)) return false;
     }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
