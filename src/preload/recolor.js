@@ -3122,6 +3122,8 @@ function makeEngine(core, win, env) {
   function write(src) {
     const text = src.ir ? emitNodes(src.ir, src.base) : '';
     S.stats.chars += text.length;
+    S.stats.writes = (S.stats.writes || 0) + 1;
+    if (text.length > (S.stats.biggest || 0)) S.stats.biggest = text.length;
     src.added = null;
     if (!text) { if (src.chunk) { try { src.chunk.replaceSync(''); } catch { /* gone */ } } src.text = ''; return; }
     if (text === src.text && src.chunk) return;
@@ -3461,11 +3463,15 @@ function makeEngine(core, win, env) {
       try { els = document.querySelectorAll(sel); } catch { S.picSels.delete(sel); continue; }
       for (const el of els) {
         if (S.picDone.has(el)) continue;
-        S.picDone.add(el);
-        const cs = getComputedStyle(el);
-        if (!/url\(/i.test(cs.backgroundImage)) continue;
+        // (its box first: what isn't shown has its styles worked out afresh each time they're asked for — Sheets'
+        // hidden menus are full of its sheet of icons' rules: a quarter of a second of its first load. Looked at
+        // again by the next look, once it's shown)
         const r = el.getBoundingClientRect();
-        if (r.width < 120 || r.height < 40 || backdrop(cs, r) !== true) continue;
+        if (!r.width) continue;
+        S.picDone.add(el);
+        if (r.width < 120 || r.height < 40) continue;
+        const cs = getComputedStyle(el);
+        if (!/url\(/i.test(cs.backgroundImage) || backdrop(cs, r) !== true) continue;
         const walk = document.createTreeWalker(el, 4);
         const seen = new Set();
         for (let t = walk.nextNode(), k = 0; t && k < 300; t = walk.nextNode(), k++) {
