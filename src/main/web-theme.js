@@ -181,9 +181,12 @@ function needKids(want) {
 }
 
 // What one session is told (the page's, or a frame's from another site), as it changes from was to want.
-async function tell(dbg, want, was, sessionId) {
-  if (want.scheme !== was.scheme) await dbg.sendCommand('Emulation.setEmulatedMedia', { features: want.scheme ? [{ name: 'prefers-color-scheme', value: want.scheme }] : [] }, sessionId);
-  if (want.dark !== was.dark) await dbg.sendCommand('Emulation.setAutoDarkModeOverride', want.dark ? { enabled: true } : {}, sessionId);
+// (now: both sent at once, not one after the other's answer)
+async function tell(dbg, want, was, sessionId, now = false) {
+  const a = want.scheme !== was.scheme ? dbg.sendCommand('Emulation.setEmulatedMedia', { features: want.scheme ? [{ name: 'prefers-color-scheme', value: want.scheme }] : [] }, sessionId) : null;
+  if (a && !now) await a;
+  const b = want.dark !== was.dark ? dbg.sendCommand('Emulation.setAutoDarkModeOverride', want.dark ? { enabled: true } : {}, sessionId) : null;
+  await Promise.all([a, b].filter(Boolean));
 }
 
 // A frame from another site runs in a process of its own (Chromium's site isolation), which what the page's
@@ -202,17 +205,15 @@ function watchKids(wc) {
       const dbg = wc.debugger;
       const frame = params.targetInfo && params.targetInfo.type === 'iframe';
       if (frame) kids.get(wc).add(id);
-      (async () => {
-        try {
-          if (frame) {
-            await dbg.sendCommand('Target.setAutoAttach', AUTO, id);
-            await tell(dbg, state.get(wc) || NONE, NONE, id);
-          }
-        } catch { /* gone already */ } finally {
-          // (always let it go on: a frame held is a frame that never shows)
-          dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, id).catch(() => {});
-        }
-      })();
+      // (all said at once, and let go on right after: the frame does them in order, so it's told before anything
+      // of it runs, without waiting on each answer — while the main process is busy, a frame held for three round
+      // trips held its page's frames up, and a page that waits for one of them)
+      if (frame) {
+        dbg.sendCommand('Target.setAutoAttach', AUTO, id).catch(() => {});
+        tell(dbg, state.get(wc) || NONE, NONE, id, true).catch(() => {});
+      }
+      // (always let it go on: a frame held is a frame that never shows)
+      dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, id).catch(() => {});
     } else if (method === 'Target.detachedFromTarget' && params && params.sessionId) {
       const set = kids.get(wc);
       if (set) set.delete(params.sessionId);
