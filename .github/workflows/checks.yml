@@ -1,0 +1,50 @@
+# Scratch (this branch only, not for main): how long real pages take to be ready in Bifrost on Linux, with web
+# styles off, in dark mode and in Catppuccin for every site, for Bifrost as it was at a few versions and as it is
+# here; PERF lines in the log.
+name: Checks
+
+on:
+  push:
+    branches: ['checks/**']
+  workflow_dispatch:
+
+jobs:
+  claude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [v0464, v0471, v0480, here]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bifrost as it was
+        if: matrix.variant != 'here'
+        run: |
+          case "${{ matrix.variant }}" in v0464) c=4623c49;; v0471) c=d889964;; v0480) c=e84bfbe;; esac
+          git checkout "$c" -- src && git log -1 --format='%h %s' "$c"
+      - name: Electron (castlabs) and Playwright
+        run: |
+          mkdir -p ~/cache && cd ~/cache
+          curl -sSfL -o e.zip 'https://github.com/castlabs/electron-releases/releases/download/v44.9.3%2Bwvcus/electron-v44.9.3+wvcus-linux-x64.zip'
+          mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head -3
+          cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
+          sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
+      - name: The pages
+        working-directory: tests/e2e
+        env:
+          ELECTRON: /home/runner/cache/electron-linux/electron
+          OUT: /home/runner/bf-test/shots
+          PROFILES: /home/runner/bf-test/profiles
+          VARIANT: ${{ matrix.variant }}
+          RUNS: 'off,dark,every'
+          REPS: '2'
+          ONLY_SITES: 'docs,sheets,youtube,github,wikipedia,amazon,reddit'
+        run: |
+          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
+          nproc; timeout 4200 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-perf.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-3000

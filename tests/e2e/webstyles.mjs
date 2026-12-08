@@ -356,6 +356,38 @@ const PROP = `<!doctype html><html><head><meta charset=utf-8><title>Registered</
 body{margin:0;background:#fff;color:#202124;font:16px sans-serif}
 #prop{background:var(--card);color:var(--ink);width:400px;height:120px;margin:20px;padding:10px}
 </style></head><body><div id=prop>Registered colors</div></body></html>`;
+// Rules a later rule of the same weight partly undoes (a border's width or style, a sprite's offset, an outline's
+// or underline's line), some with variables in them, one in style="": Bifrost's copy of the earlier shorthand,
+// after the page's stylesheets, set them back (Gmail's toolbar buttons got borders in the text's color).
+const CASC = `<!doctype html><html><head><meta charset=utf-8><title>Cascade</title><style>
+:root{--line:#dadce0;--bw:1px;--bc:#d0d7de;--spr:url(http://gstatic.test/icon.png);--card:#ffffff}
+body{margin:20px;background:#fff;color:#202124;font:16px sans-serif}
+.btn{border:1px solid;border-radius:2px;color:#444;padding:6px;display:inline-block;margin:6px}
+.btn{border-width:0}
+.btn2{border:2px solid #dadce0;display:inline-block;padding:6px;margin:6px}
+.btn2{border-style:none}
+.ic{width:20px;height:20px;display:inline-block;background:url(http://gstatic.test/icon.png) no-repeat;margin:6px}
+.ic{background-position:-20px 0}
+.ol{outline:2px solid #444;display:inline-block;padding:6px;margin:6px}
+.ol{outline-style:none}
+.ul{text-decoration:underline solid #444;display:inline-block;margin:6px}
+.ul{text-decoration-line:none}
+.btn3{border:1px solid var(--line);display:inline-block;padding:6px;margin:6px}
+.btn3{border-width:0}
+.btn4{border:1px solid #dadce0;display:inline-block;padding:6px;margin:6px}
+.off{border:none}
+.btn5{border:var(--bw) solid var(--bc);display:inline-block;padding:6px;margin:6px}
+.inv{border:0}
+.btn6{border:1px solid var(--bc);display:inline-block;padding:6px;margin:6px}
+.ic2{width:20px;height:20px;display:inline-block;background:var(--spr) no-repeat;margin:6px}
+.ic2{background-position:-20px 0}
+.card{background:var(--card);padding:6px;margin:6px;display:inline-block}
+</style></head><body>
+<div class=btn id=b1>One</div><div class=btn2 id=b2>Two</div><span class=ic id=i1></span><div class=ol id=o1>Outlined</div><div class=ul id=u1>Underlined</div>
+<div class=btn3 id=b3>Three</div><div class="btn4 off" id=b4>Four</div><div class="btn5 inv" id=b5>Five</div><div class=btn6 id=b6>Six</div>
+<span class=ic2 id=i2></span><div class=card id=c1>Card</div>
+<div id=n1 style="border:1px solid var(--bc);display:inline-block;padding:6px">Inline</div>
+</body></html>`;
 // As Google's "unusual traffic" page: its text in the page's own black, and a Catppuccin style for the site that
 // sets its background and not its text (SORRY_CTP).
 const SORRY = `<!doctype html><html><head><meta charset=utf-8><title>Unusual traffic</title><style>body{background:#fff;color:#222;font:16px sans-serif;margin:24px} a{color:#1a0dab}</style></head>
@@ -594,7 +626,7 @@ const server = http.createServer((req, res) => {
   if (host === 'tiles.test' && req.url.startsWith('/pulogo.svg')) return send('image/svg+xml', PULOGO);
   if (host === 'tiles.test' && req.url.startsWith('/logos')) return send('text/html', LOGOS);
   if (host === 'tiles.test' && !PICS[req.url.split('?')[0]]) return send('text/html', req.url.startsWith('/keep-only') ? KEEP.replace('<meta charset=utf-8>', '<meta charset=utf-8><meta name="color-scheme" content="only light">') : req.url.startsWith('/keep') ? KEEP : TILES);
-  if (host === 'picker.test') return send('text/html', req.url.startsWith('/picker') ? PICKER : req.url.startsWith('/prop') ? PROP : PICKER_DOC);
+  if (host === 'picker.test') return send('text/html', req.url.startsWith('/picker') ? PICKER : req.url.startsWith('/prop') ? PROP : req.url.startsWith('/casc') ? CASC : PICKER_DOC);
   if (host === 'ytlike.test') return send('text/html', YTLIKE);
   if (req.url.startsWith('/frames-styled')) return send('text/html', page('With a styled frame', '', '<iframe id=f src="http://styled.test/?framed=1" style="width:300px;height:150px;border:0"></iframe>'));
   if (req.url.startsWith('/framed')) return send('text/html', page('With a frame', '', '<iframe id=f src="http://other.test/" style="width:300px;height:150px;border:0"></iframe>'));
@@ -1773,6 +1805,32 @@ try {
     const look = () => inTab(g.id, "JSON.stringify([getComputedStyle(document.getElementById('prop')).backgroundColor, getComputedStyle(document.getElementById('prop')).color])");
     const v = await until(async () => { const [bg, fg] = JSON.parse(await look()); return lightness(bg.match(/\d+/g).slice(0, 3).map(Number)) < 0.4 && lightness(fg.match(/\d+/g).slice(0, 3).map(Number)) > 0.6 ? [bg, fg] : null; }, 8000, 'the card dark, its text light').catch(async (e) => { throw new Error(e.message + ' ' + (await look())); });
     assert(v[0] !== 'rgb(241, 243, 244)', 'not its own: ' + v[0]);
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+  });
+
+  await R.step('Catppuccin for every site: what a later rule of the page changes of a shorthand stays changed — a border’s width or style taken away, a sprite’s offset, an outline’s or underline’s line, with variables in them and in style="" too (Bifrost’s copy of the shorthand set them all again: Gmail’s toolbar buttons got borders in the text’s color) — and their colors are turned', async () => {
+    const LOOK = `(() => { const g = (id) => getComputedStyle(document.getElementById(id)); const b = (id) => [g(id).borderTopWidth, g(id).borderTopStyle];
+      return JSON.stringify({ b1: b('b1'), b2: b('b2'), b3: b('b3'), b4: b('b4'), b5: b('b5'), b6: b('b6'), n1: b('n1'),
+        i1: [g('i1').backgroundPosition, g('i1').backgroundRepeat, g('i1').backgroundImage !== 'none'], i2: [g('i2').backgroundPosition, g('i2').backgroundRepeat, g('i2').backgroundImage !== 'none'],
+        o1: g('o1').outlineStyle, u1: g('u1').textDecorationLine, colors: [g('b6').borderTopColor, g('n1').borderTopColor, g('c1').backgroundColor], ours: document.adoptedStyleSheets.length }); })()`;
+    await set('webStyles.recolor', false);
+    await set('webStyles.dark', false);
+    await sleep(300);
+    const a = await openTo('http://picker.test/casc?plain', 'http://picker.test/casc?plain');
+    const own = JSON.parse(await inTab(a.id, LOOK));
+    await t.main(({ webContents }, id) => webContents.fromId(id).close(), a.id);
+    assert(own.b1[0] === '0px' && own.b4[1] === 'none' && own.i1[0] === '-20px 0px' && own.o1 === 'none' && own.u1 === 'none' && own.b6[0] === '1px', 'the page as it is: ' + JSON.stringify(own));
+    await set('webStyles.dark', true);
+    await set('webStyles.recolor', true);
+    await sleep(300);
+    const g = await openTo('http://picker.test/casc?every', 'http://picker.test/casc?every');
+    const v = await until(async () => { const x = JSON.parse(await inTab(g.id, LOOK)); return x.ours && x.colors[2] !== own.colors[2] ? x : null; }, 8000, 'Catppuccin’s colors').catch(async (e) => { throw new Error(e.message + ' ' + (await inTab(g.id, LOOK))); });
+    for (const k of ['b1', 'b2', 'b3', 'b4', 'b5', 'b6', 'n1', 'i1', 'i2', 'o1', 'u1']) assert(JSON.stringify(v[k]) === JSON.stringify(own[k]), k + ' as the page has it: ' + JSON.stringify(v[k]) + ' (the page: ' + JSON.stringify(own[k]) + ')');
+    // (the colors in them, variables' too, turned: a border's light gray dark, the card's white base)
+    const L = (c) => lightness(c.match(/\d+/g).slice(0, 3).map(Number));
+    assert(L(v.colors[0]) < 0.4 && L(v.colors[1]) < 0.4 && L(v.colors[2]) < 0.3, 'their colors turned: ' + JSON.stringify(v.colors));
     await t.main(({ webContents }, id) => webContents.fromId(id).close(), g.id);
     await set('webStyles.recolor', false);
     await set('webStyles.dark', false);

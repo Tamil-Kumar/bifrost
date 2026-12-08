@@ -117,8 +117,8 @@ check('a picture from elsewhere that\'s an icon: the one in text\'s colors once 
   [rw('url(img/menu.png) no-repeat', 'b', { icon: (u) => (u === 'https://site.test/css/img/menu.png' ? 'url("data:image/png;base64,AAAA")' : null) })[0], rw('#fff url(img/sheet.svg) no-repeat 0 -24px', 'b', { icon: () => 'var(--bifrost-icon-1)' })[0], rw('url(img/menu.png)', 'b', { icon: () => null })[0]],
   ['url("data:image/png;base64,AAAA") no-repeat', '#1e1e2e var(--bifrost-icon-1) no-repeat 0 -24px', 'url("https://site.test/css/img/menu.png")']);
 check('an icon drawn as a mask over its background-color (Google\'s): the rule says so, for that color to be text\'s',
-  [R.declarations('-webkit-mask: url(i.svg) center / 20px no-repeat; background-color: #444746', false), R.declarations('-webkit-mask-image: linear-gradient(#000, transparent); background: #fff', false).length],
-  [[['background-color', '#444746', false], ['-bifrost-masked', '', false]], 1]);
+  [R.declarations('-webkit-mask: url(i.svg) center / 20px no-repeat; background-color: #444746', false), R.declarations('-webkit-mask-image: linear-gradient(#000, transparent); background: #fff', false).some((d) => d[0] === '-bifrost-masked')],
+  [[['background-color', '#444746', false], ['-bifrost-masked', '', false]], false]);
 // (a picture, as Chromium keeps one: BGRA, alpha premultiplied)
 const picture = (w, h, fn) => { const px = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const [r, g, b, a] = fn(x, y); const o = (y * w + x) * 4; px[o] = b * a / 255; px[o + 1] = g * a / 255; px[o + 2] = r * a / 255; px[o + 3] = a; } return px; };
 const glyph = () => picture(24, 24, (x, y) => (y > 5 && y < 9 || y > 11 && y < 14 ? [68, 71, 70, 255] : [0, 0, 0, 0]));
@@ -184,7 +184,53 @@ const matrix = decodeURIComponent(R.inkFilter([30, 30, 46], [205, 214, 244])).ma
 const apply = (c) => [0, 1, 2].map((i) => Math.round(255 * Math.max(0, Math.min(1, matrix[i * 5] * c[0] / 255 + matrix[i * 5 + 1] * c[1] / 255 + matrix[i * 5 + 2] * c[2] / 255 + matrix[i * 5 + 4]))));
 check('a canvas page\'s colors turned around: white to base, black to text, a link\'s blue still blue and readable on base',
   [apply([255, 255, 255]), apply([0, 0, 0]), (() => { const b = apply([17, 85, 204]); return b[2] > b[0] && R.ratio(R.lum(b), R.lum([30, 30, 46])) >= 4.5; })()], [[30, 30, 46], [205, 214, 244], true]);
-check('a gradient on letters (background-clip: text) kept with the rule’s colors, so its background can be text’s', R.declarations('background: linear-gradient(90deg, #ff0080, #7928ca); -webkit-background-clip: text; padding: 0', false).map((d) => d[0]), ['background', '-webkit-background-clip']);
+check('a gradient on letters (background-clip: text) kept with the rule’s colors, so its background can be text’s', R.declarations('background: linear-gradient(90deg, #ff0080, #7928ca); -webkit-background-clip: text; padding: 0', false).map((d) => d[0]), ['background-color', 'background-image', '-webkit-background-clip']);
+// (Bifrost's copy of a rule comes after the page's: a whole shorthand in it would set a border's width and style
+// again over the page's later rules that take them away — Gmail's toolbar buttons got borders so)
+check('shorthands as their color longhands alone, as Chromium writes them back (a border with no color: currentcolor; a background: its color and pictures, not where they go)', [
+  'border: 1px solid; border-radius: 2px; color: rgb(68, 68, 68)',
+  'background: url("x.png") 0px 0px / 10px 10px no-repeat red',
+  'background: url("a.png") no-repeat, linear-gradient(red, blue) rgb(1, 2, 3)',
+  'outline: rgb(68, 68, 68) solid 2px; text-decoration: underline',
+  'border-top: 2px dashed rgba(0, 0, 0, 0.2) !important; border-block: 1px solid green; -webkit-text-stroke: 1px red',
+  'background: none; border: inherit; column-rule: 1px solid blue; text-emphasis: filled red',
+  'outline: -webkit-focus-ring-color auto 1px; border-color: red blue',
+].map((s) => R.declarations(s, false)), [
+  [['border-color', 'currentcolor', false], ['color', 'rgb(68, 68, 68)', false]],
+  [['background-color', 'red', false], ['background-image', 'url("x.png")', false]],
+  [['background-color', 'rgb(1, 2, 3)', false], ['background-image', 'url("a.png"), linear-gradient(red, blue)', false]],
+  [['outline-color', 'rgb(68, 68, 68)', false], ['text-decoration-color', 'currentcolor', false]],
+  [['border-top-color', 'rgba(0, 0, 0, 0.2)', true], ['border-block-color', 'green', false], ['-webkit-text-stroke-color', 'red', false]],
+  [['background-color', 'transparent', false], ['background-image', 'none', false], ['border-color', 'inherit', false], ['column-rule-color', 'blue', false], ['text-emphasis-color', 'red', false]],
+  [['outline-color', '-webkit-focus-ring-color', false], ['border-color', 'red blue', false]],
+]);
+check('…one with a variable in it: the shorthand’s value, for the color in it (rgb(var(--x)) is a color as it is)', [
+  'border: 1px solid var(--c)', 'border: 1px solid rgb(var(--x))', 'background: var(--bg)', 'background: var(--bg) url("i.png") no-repeat', 'background: rgb(255, 255, 255) var(--img)',
+].map((s) => R.declarations(s, false)), [
+  [['border-color', '1px solid var(--c)', false, 'p']],
+  [['border-color', 'rgb(var(--x))', false]],
+  [['background-color', 'var(--bg)', false, 'q'], ['background-image', 'var(--bg)', false, 'i']],
+  [['background-color', 'var(--bg) url("i.png") no-repeat', false, 'q'], ['background-image', 'var(--bg) url("i.png") no-repeat', false, 'i']],
+  [['background-color', 'rgb(255, 255, 255)', false], ['background-image', 'rgb(255, 255, 255) var(--img)', false, 'i']],
+]);
+{
+  const used = [];
+  const got = [
+    R.cached(mocha, 'p', '1px solid var(--c)', 'd', { uses: used }),
+    R.cached(mocha, 'p', 'var(--w) solid var(--c, #ffffff)', 'd', { uses: used }),
+    R.cached(mocha, 'p', '1px solid', 'd', {}),
+    R.cached(mocha, 'q', 'var(--bg)', 'b', { uses: used }),
+    R.cached(mocha, 'i', 'var(--bg) url(i.png) no-repeat', 'b', { base: 'https://site.test/css/' }),
+    R.cached(mocha, 'i', 'var(--bg)', 'b', {}),
+  ];
+  check('…the color in it: its variables’ color parts (twins, the first that has one), else the last one as it is', [got, used], [[
+    'var(--bfdp-c, var(--c))', 'var(--bfdp-w, var(--bfdp-c, #1e1e2e))', 'currentcolor', 'var(--bfbp-bg, var(--bg))', 'url("https://site.test/css/i.png")', 'var(--bfbi-bg, var(--bg))',
+  ], [['--c', 'dp'], ['--c', 'dp'], ['--w', 'dp'], ['--bg', 'bp']]]);
+}
+check('…a variable’s color part (its twin): the color in its value, a variable’s part, or nothing (initial: the next one’s is used)', [
+  R.twinValue(mocha, '1px solid #ffffff', 'dp'), R.twinValue(mocha, '1px', 'dp'), R.twinValue(mocha, 'var(--x)', 'dp'), R.twinValue(mocha, 'inherit', 'dp'),
+  R.twinValue(mocha, '#ffffff', 'bp'), R.twinValue(mocha, '#ffffff', 'bi'), R.twinValue(mocha, 'linear-gradient(#fff, #000)', 'bi'), R.twinValue(mocha, 'url(x.png) no-repeat', 'bp'),
+], [R.cached(mocha, 'v', '#ffffff', 'd'), 'initial', 'var(--bfdp-x)', 'inherit', '#1e1e2e', 'none', 'linear-gradient(#1e1e2e, #11111b)', 'initial']);
 check('…and as CSSOM writes it, inside the background shorthand ("… text"), not a "text" in a function or a string', [
   'background: linear-gradient(90deg, rgb(255, 0, 128), rgb(121, 40, 202)) text; color: transparent',
   'background: linear-gradient(red, blue) padding-box text, rgb(0, 0, 0)',
