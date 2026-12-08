@@ -642,15 +642,19 @@ function makeCore() {
     }
     return out;
   }
-  // A background's pictures where a variable may hold them: each layer's, as colorPart finds its color.
+  // A background's pictures where a variable may hold them: each layer's, as colorPart finds its color. (Where
+  // Bifrost knows none of a layer's variables, the last one's own value: but not for the last of several layers,
+  // which is nearly always the background's color, a variable's, and a color there makes the whole list wrong,
+  // taking every layer's picture away: Docs' share button lost its own so. That one's none.)
   function imagePart(P, value, role, o, def) {
     const layers = topParts(value, true);
     if (def && layers.length === 1 && WIDE.has(layers[0].toLowerCase())) return layers[0];
     const out = [];
-    for (const l of layers) {
+    layers.forEach((l, i) => {
       const words = topParts(l, false);
-      out.push(imageChain(P, words, role, o, def ? '' : words.filter(isVarWord).pop() || '') || 'none');
-    }
+      const tail = def ? '' : layers.length > 1 && i === layers.length - 1 ? 'none' : words.filter(isVarWord).pop() || '';
+      out.push(imageChain(P, words, role, o, tail) || 'none');
+    });
     return out.join(', ');
   }
   function imageChain(P, words, role, o, tail) {
@@ -913,6 +917,16 @@ function makeCore() {
   // light one) turned whole; one with dark grays and a little color (a dark palette's) its dark grays turned; a
   // colored one kept, and a photo (opaque, bigger than an icon) and anything bigger than 128 pixels. A mask of
   // what to turn (1: all of it; 2: its dark grays), or null when nothing is.
+  // Whether what's drawn is flat, as a glyph is (one color, its edges aside), not a photo, whose pixels each differ
+  // from the next: of pairs of opaque pixels side by side (flat: [pairs, how many differ], steps counts pixel i
+  // and the next), under three in ten differ.
+  function steps(px, i, flat) {
+    const o = i * 4;
+    if (px[o + 7] !== 255) return;
+    flat[0]++;
+    if (px[o] !== px[o + 4] || px[o + 1] !== px[o + 5] || px[o + 2] !== px[o + 6]) flat[1]++;
+  }
+  const glyphy = (flat) => flat[0] < 50 || flat[1] <= flat[0] * 0.3;
   function iconParts(P, px, w, h) {
     const n = w * h;
     if (n > 1200000) return null;
@@ -923,6 +937,7 @@ function makeCore() {
     for (let s = 0; s < n; s++) {
       if (id[s] !== -1 || !px[s * 4 + 3]) continue;
       const me = parts.length;
+      const flat = [0, 0];
       let x0 = w, y0 = h, x1 = 0, y1 = 0, count = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0, sp = 0;
       stack[sp++] = s;
       id[s] = me;
@@ -941,6 +956,7 @@ function makeCore() {
           const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
           let lab = memo.get(key);
           if (!lab) { lab = toLab(r, g, b); memo.set(key, lab); }
+          if (a === 255 && x + 1 < w) steps(px, i, flat);
           seen++;
           if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
           sumL += lab[0];
@@ -959,7 +975,7 @@ function makeCore() {
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = Math.max(bw, bh);
       let turn = 0;
       if (seen >= 4 && side <= 128 && !(side > 48 && count > bw * bh * 0.92)) {
-        if (neutral >= seen * 0.9) { const L = sumL / seen; if (P.dark ? L < 0.62 : L > 0.6) turn = 1; }
+        if (neutral >= seen * 0.9) { const L = sumL / seen; if ((P.dark ? L < 0.62 : L > 0.6) && glyphy(flat)) turn = 1; }
         else if (P.dark && neutral >= seen * 0.4 && darkN >= neutral * 0.75) turn = 2;
       }
       parts.push(turn);
@@ -983,6 +999,7 @@ function makeCore() {
     if (!n || px.length < n * 4) return false;
     const step = n > 250000 ? Math.ceil(n / 250000) : 1;
     let clear = 0, looked = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0;
+    const flat = [0, 0];
     for (let i = 0; i < n; i += step) {
       looked++;
       const a = px[i * 4 + 3];
@@ -993,6 +1010,7 @@ function makeCore() {
       seen++;
       if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
       sumL += lab[0];
+      if (a === 255 && (i + 1) % w) steps(px, i, flat);
     }
     if (seen < 6 || clear < looked * 0.2) return false;
     let only = false, mask = null;
@@ -1002,6 +1020,8 @@ function makeCore() {
     } else {
       const L = sumL / seen;
       if (P.dark ? L >= 0.62 : L <= 0.6) return false;
+      // (a glyph is flat; a photo in grays, a round one with see-through corners, isn't: not turned)
+      if (!glyphy(flat)) return false;
     }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
@@ -1295,8 +1315,10 @@ function startEngine() {
     cssNow: (url) => { try { return ipcRenderer.sendSync('recolor:css-now', url); } catch { return null; } },
     css: (url) => ipcRenderer.invoke('recolor:css', url).catch(() => null),
     // what was read of a big stylesheet on an earlier page of this site (irOf's nodes), and keeping it for the next
-    irGet: (key) => { try { return ipcRenderer.sendSync('recolor:ir-get', key); } catch { return null; } },
-    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, nodes); } catch { /* too big to send */ } },
+    // (as JSON: the main process keeps and gives back text, which costs it nothing to pass on, where nodes by
+    // the hundred thousand cost it a copy each way, and the page waits for the one back)
+    irGet: (key) => { try { const t = ipcRenderer.sendSync('recolor:ir-get', key); return typeof t === 'string' ? JSON.parse(t) : null; } catch { return null; } },
+    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, JSON.stringify(nodes)); } catch { /* too big to send */ } },
     // a picture that may be an icon: it in text's colors (a data: address), or null
     icon: (url) => ipcRenderer.invoke('recolor:icon', url).catch(() => null),
     pageWorld: (func) => contextBridge.executeInMainWorld({ func }),
@@ -1853,6 +1875,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const document = win.document;
   const getComputedStyle = (el) => win.getComputedStyle(el);
   const ATTR = 'data-bifrost-ink';
+  let batch = null;   // (setMark: the marks a look makes, element -> its mark, set once it's done)
   // (an icon's element: nothing in it but, as Google writes theirs, a space: &nbsp;)
   const MASKS = 'div,span,i,a,b,em,button,li,label';
   const blank = (el) => el.childElementCount === 0 && !el.textContent.trim();
@@ -1976,7 +1999,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   function watch(el, what) {
     if (watched.get(el) === what) return;
     if (!io) {
-      io = new win.IntersectionObserver((entries) => {
+      io = new win.IntersectionObserver((entries) => looking(() => {
         for (const e of entries) {
           const what = watched.get(e.target);
           if (!what || !mode) continue;
@@ -1989,17 +2012,16 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
             onScreen(e.target);
           }
         }
-      }, { threshold: [0, 0.9, 1] });
+      }), { threshold: [0, 0.9, 1] });
     }
     watched.set(el, what);
     io.observe(el);
   }
   // An icon drawn as a mask (a small element with nothing in it, a mask-image, a background-color) that doesn't
   // show on the page as it is.
-  function maskOne(el, again) {
-    const had = el.getAttribute(ATTR) === 'mask';
-    if (el.hasAttribute(ATTR) && !had) return;
-    if (had) { if (!again) return; el.removeAttribute(ATTR); }
+  function maskOne(el, again, had = el.getAttribute(ATTR) === 'mask') {
+    if (marked(el) && !had) return;
+    if (had && !again) return;
     const cs = getComputedStyle(el);
     const m = cs.webkitMaskImage || cs.maskImage;
     if (!m || m === 'none' || !/url\(|image-set\(/i.test(m)) return;
@@ -2012,7 +2034,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     let hide;
     if (mode.chromium) hide = core.toLab(c[0], c[1], c[2])[0] < 0.55 && core.hueOf(c).colorful < 0.5;
     else hide = core.ratio(core.lum(c), core.lum(rgb(mode.palette.base))) < 2.6;
-    if (hide) { el.setAttribute(ATTR, 'mask'); if (!had) stats.masks++; }
+    if (hide) { setMark(el, 'mask'); if (!had) stats.masks++; }
   }
   // An icon drawn from a sheet of icons in SVG, in Chromium's dark mode: given the sheet with its dark grays light,
   // once the main process has made it (each sheet once a page: a variable on the root that has it, and a rule for
@@ -2029,7 +2051,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // (an element an icon's size, or in one: Docs' is as big as the sheet, its box 20x20; or not laid out yet)
   const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
   function spriteOne(el, cs) {
-    if (!sprite || el.hasAttribute(ATTR)) return;
+    if (!sprite || marked(el)) return;
     let sized = null;
     for (const where of ['', 'before', 'after']) {
       if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
@@ -2064,13 +2086,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       }, () => { e.data = null; });
     }
     if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
-    if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); adoptIn(el); stats.sprites++; }
+    if (e.data) { setMark(el, mark.replace('%', e.n)); stats.sprites++; }
   }
   // A text caret the page draws (a bar with nothing in it, core.caretClass, drawn as a border or a background):
   // turned around once Chromium has drawn it. (Chromium's dark mode draws a line of any color dim: black and white
   // both #575757, a blue a dark blue; turned around, each is light)
   function caretOne(el, cs) {
-    if (el.hasAttribute(ATTR)) return;
+    if (marked(el)) return;
     const cls = el.getAttribute('class');
     if (!cls || !/cursor|caret/i.test(cls) || !cls.split(/\s+/).some(core.caretClass)) return;
     cs = cs || getComputedStyle(el);
@@ -2078,7 +2100,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const side of ['Left', 'Right']) if (!c && parseFloat(cs['border' + side + 'Width']) > 0 && cs['border' + side + 'Style'] !== 'none') c = core.parse(cs['border' + side + 'Color']);
     if (!c || c[3] < 0.5) c = core.parse(cs.backgroundColor);
     if (!c || c[3] < 0.5) return;
-    el.setAttribute(ATTR, 'caret');
+    setMark(el, 'caret');
     stats.carets++;
   }
   // What's behind an element, as the page has it: light (true), dark or a picture (false).
@@ -2099,7 +2121,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,text,use';
   const SEEN_ICON = 'button,a[href],[role="button"],[role="link"],[role="menuitem"],[role="tab"],summary';
   function svgOne(svg) {
-    if (svgSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
+    if (svgSeen.has(svg) || marked(svg) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     svgSeen.add(svg);
@@ -2125,14 +2147,14 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         else return;
       }
     }
-    if (light && dark) { svg.setAttribute(ATTR, 'keep'); adoptIn(svg); stats.svgs++; return; }
+    if (light && dark) { setMark(svg, 'keep'); stats.svgs++; return; }
     if (!light || svg.closest(SEEN_ICON) || (hostOfNode(svg) && hostOfNode(svg).closest(SEEN_ICON))) return;
     // (what it's in light, and what's drawn under it there too, as the page has it: a bar's background is often an
     // element of its own laid under its icons, or its ::before)
     if (!lightBehind(svg)) return;
     const b = backdropAt(svg, r);
     if (b !== undefined && (b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75))) return;
-    svg.setAttribute(ATTR, 'svg');
+    setMark(svg, 'svg');
     stats.svgs++;
   }
   const hostOfNode = (n) => { const r = n.getRootNode && n.getRootNode(); return r && r.host ? r.host : null; };
@@ -2228,9 +2250,28 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     return null;
   }
   function keepMark(el) {
-    el.setAttribute(ATTR, 'keep');
+    setMark(el, 'keep');
     stats.kept++;
+  }
+  // A look over the page (scan's, keepAgain's) reads all it decides by first and marks after, all at once: a mark
+  // changes what the page's styles say, and each read after one worked them all out again, over every stylesheet
+  // (Docs' toolbar has hundreds of icons drawn as masks, each marked between two reads: two seconds and more of
+  // its first ones in Catppuccin's colors, more on a bigger document). batch: element -> its mark, while one is on.
+  function setMark(el, v) {
+    if (batch) { batch.set(el, v); return; }
+    el.setAttribute(ATTR, v);
     adoptIn(el);
+  }
+  const marked = (el) => el.hasAttribute(ATTR) || (!!batch && batch.has(el));
+  function looking(fn) {
+    if (batch) { fn(); return; }
+    batch = new Map();
+    try { fn(); } finally {
+      const b = batch;
+      batch = null;
+      for (const [el, v] of b) if (el.isConnected && el.getAttribute(ATTR) !== v) el.setAttribute(ATTR, v);
+      for (const el of b.keys()) if (el.isConnected) adoptIn(el);
+    }
   }
   // (an element in a shadow root: the stylesheet there too)
   function adoptIn(el) {
@@ -2260,7 +2301,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (!n.nodeValue.trim()) continue;
         // (the element its text takes its color from: the slot it's shown in, for a web component's)
         const el = flatUp(n);
-        if (!el || els.has(el) || keepDone.has(el) || el.hasAttribute(ATTR) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
+        if (!el || els.has(el) || keepDone.has(el) || marked(el) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
         els.add(el);
         if (texts.length < 4000) texts.push([n, el]);
       }
@@ -2324,7 +2365,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     keepTimer = setTimeout(() => {
       keepTimer = 0;
       keepPending = false;
-      try { if (mode && mode.chromium && dark()) { keepScan(document); bigScan(document); } } catch { /* fine */ }
+      try { if (mode && mode.chromium && dark()) looking(() => { keepScan(document); bigScan(document); }); } catch { /* fine */ }
     }, pending ? 400 : 350);
   };
   const keepScrolled = () => keepAgain(true);
@@ -2341,7 +2382,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const SHAPES_ALL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,tspan';
   let bigSeen = new WeakSet();
   function bigSvgOne(svg) {
-    if (bigSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
+    if (bigSeen.has(svg) || marked(svg) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     if (r.width <= 64 && r.height <= 64) { bigSeen.add(svg); return; }
@@ -2369,12 +2410,11 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }
     // (dark grays only, with colors or not, on what Chromium darkens)
     if (!dark || light || (back && bright(back) <= 205)) return;
-    svg.setAttribute(ATTR, 'svgturn');
-    adoptIn(svg);
+    setMark(svg, 'svgturn');
     stats.svgs++;
   }
   function bigImgOne(img) {
-    if (!sprite || bigSeen.has(img) || img.hasAttribute(ATTR)) return;
+    if (!sprite || bigSeen.has(img) || marked(img)) return;
     if (!img.complete) { img.addEventListener('load', () => { if (mode && mode.chromium) bigImgOne(img); }, { once: true }); return; }
     const r = img.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -2406,7 +2446,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // A picture that may be a preview of a document (Google's apps for documents only), 90x60 or bigger: an <img>,
   // or an element with nothing in it whose background picture covers it. Read here when it can be; looked at on the screen when it can't.
   function picOne(el, cs) {
-    if (!google || !dark() || el.hasAttribute(ATTR) || picSeen.has(el)) return;
+    if (!google || !dark() || marked(el) || picSeen.has(el)) return;
     const r = el.getBoundingClientRect();
     // (Classroom's attachments are about 120x80)
     if (r.width < 90 || r.height < 60 || r.width * r.height < 6000 || r.width / r.height > 2.1 || r.height / r.width > 2.1) return;
@@ -2418,7 +2458,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         probe.drawImage(el, 0, 0, 40, 40);
         const d = probe.getImageData(0, 0, 40, 40).data;
         picSeen.set(el, 9);
-        if (core.paperOf(d, r.width, r.height, false)) { el.setAttribute(ATTR, 'paper'); stats.pictures++; }
+        if (core.paperOf(d, r.width, r.height, false)) { setMark(el, 'paper'); stats.pictures++; }
         return;
       } catch { /* from another site: on the screen */ }
     } else {
@@ -2473,30 +2513,36 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (!mode) return;
     const t0 = performance.now();
     try {
-      const canvases = root.localName === 'canvas' ? [root] : root.querySelectorAll ? root.querySelectorAll('canvas') : [];
-      for (const cv of canvases) { stats.canvases++; canvasOne(cv); }
-      if (masks && dark() && root.querySelectorAll) {
-        const els = root.matches && root.matches(MASKS) && blank(root) ? [root] : [];
-        let k = 0;
-        for (const el of root.querySelectorAll(MASKS)) { if (++k > 20000) break; if (blank(el)) els.push(el); }
-        for (const el of els.slice(0, 4000)) {
-          maskOne(el, again);
-          if (mode.chromium && !el.hasAttribute(ATTR)) { caretOne(el); spriteOne(el); }
-          if (google && el.localName === 'div' && !el.hasAttribute(ATTR)) picOne(el);
+      looking(() => {
+        const canvases = root.localName === 'canvas' ? [root] : root.querySelectorAll ? root.querySelectorAll('canvas') : [];
+        for (const cv of canvases) { stats.canvases++; canvasOne(cv); }
+        if (masks && dark() && root.querySelectorAll) {
+          const els = root.matches && root.matches(MASKS) && blank(root) ? [root] : [];
+          let k = 0;
+          for (const el of root.querySelectorAll(MASKS)) { if (++k > 20000) break; if (blank(el)) els.push(el); }
+          const list = els.slice(0, 4000);
+          // (looked at again as they are without Bifrost's mark, which changes their color: all unmarked first)
+          const had = again ? new Set(list.filter((el) => el.getAttribute(ATTR) === 'mask')) : null;
+          if (had) for (const el of had) el.removeAttribute(ATTR);
+          for (const el of list) {
+            maskOne(el, again, !!had && had.has(el));
+            if (mode.chromium && !marked(el)) { caretOne(el); spriteOne(el); }
+            if (google && el.localName === 'div' && !marked(el)) picOne(el);
+          }
         }
-      }
-      if (dark() && root.querySelectorAll) {
-        if (google) {
-          const imgs = root.localName === 'img' ? [root] : root.querySelectorAll('img');
-          for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
+        if (dark() && root.querySelectorAll) {
+          if (google) {
+            const imgs = root.localName === 'img' ? [root] : root.querySelectorAll('img');
+            for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
+          }
+          if (mode.chromium) {
+            const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
+            for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
+            keepScan(root);
+            bigScan(root);
+          }
         }
-        if (mode.chromium) {
-          const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
-          for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
-          keepScan(root);
-          bigScan(root);
-        }
-      }
+      });
     } catch { /* gone */ }
     stats.ms += performance.now() - t0;
   }
@@ -3029,7 +3075,11 @@ function makeEngine(core, win, env) {
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
       } else if (n.property) {
         const codes = S.codes.get(n.property);
-        if (codes) for (const c of codes) if (c.length === 1 || c[1] === 'p') s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
+        // (a color's pictures: none)
+        if (codes) for (const c of codes) {
+          if (c.length === 1 || c[1] === 'p') s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
+          else if (c[1] === 'i') s += `@property ${core.twin(n.property, c)}{syntax:'*';inherits:${n.inherits};initial-value:none}`;
+        }
       } else if (n.decls) s += emitDecls(n.decls, base);
     }
     return s;
@@ -3552,9 +3602,11 @@ function makeEngine(core, win, env) {
       if (Math.max(rb, rt) < now + 1.5) return null;
       return rb > rt ? 'base' : 'text';
     };
+    // (marked once all's read: a mark between two reads had the page's styles worked out again for the second)
+    const fixes = [];
     const fix = (el, fg, bg) => {
       const k = low(fg, bg);
-      if (k && el.getAttribute('data-bifrost-fg') !== k) el.setAttribute('data-bifrost-fg', k);
+      if (k && el.getAttribute('data-bifrost-fg') !== k) fixes.push([el, k]);
     };
     let n = 0;
     const walk = document.createTreeWalker(document.body, 4);
@@ -3569,6 +3621,7 @@ function makeEngine(core, win, env) {
       const bg = fg && behind(el);
       if (bg) fix(el, fg, bg);
     }
+    for (const [el, k] of fixes) el.setAttribute('data-bifrost-fg', k);
     const svgs = [];
     for (const svg of document.querySelectorAll('svg')) {
       if (n >= FG_MAX || svgs.length >= 400) break;
