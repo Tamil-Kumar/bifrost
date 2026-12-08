@@ -1019,9 +1019,10 @@ function makeCore() {
       else if (!(mask = iconParts(P, px, w, h))) return false;
     } else {
       const L = sumL / seen;
-      if (P.dark ? L >= 0.62 : L <= 0.6) return false;
-      // (a glyph is flat; a photo in grays, a round one with see-through corners, isn't: not turned)
-      if (!glyphy(flat)) return false;
+      // (all grays, but not a sheet of glyphs that wouldn't show, taken whole: lighter on the whole — Gmail's input
+      // tools', black glyphs beside light keys, stayed black — or not flat, as a glyph is (a photo in grays, a
+      // round one with see-through corners): each icon on it alone)
+      if ((P.dark ? L >= 0.62 : L <= 0.6) || !glyphy(flat)) { if (!(mask = iconParts(P, px, w, h))) return false; }
     }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
@@ -2003,7 +2004,12 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         for (const e of entries) {
           const what = watched.get(e.target);
           if (!what || !mode) continue;
-          if (what === 'mask' && e.boundingClientRect.width > 0) { io.unobserve(e.target); watched.delete(e.target); maskOne(e.target, false); }
+          // (an icon not shown before, a menu's: as scan looks at one)
+          if (what === 'icon' && e.boundingClientRect.width > 0) {
+            io.unobserve(e.target); watched.delete(e.target);
+            maskOne(e.target, false);
+            if (mode.chromium && !marked(e.target)) { caretOne(e.target); spriteOne(e.target); }
+          }
           else if (what === 'pic' && e.intersectionRatio >= 0.9) {
             io.unobserve(e.target); watched.delete(e.target);
             // (the part of it that shows: a preview in a card with rounded corners is cut a little)
@@ -2022,15 +2028,17 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   function maskOne(el, again, had = el.getAttribute(ATTR) === 'mask') {
     if (marked(el) && !had) return;
     if (had && !again) return;
+    // (not laid out yet, or not shown — a menu's — looked at once it is: its box first. What isn't shown has no
+    // styles kept, and asking for them has them worked out afresh, over every stylesheet, each time: Docs' hidden
+    // menus have thousands of these, and looking at them took two seconds of each of its first loads and more)
+    const r = el.getBoundingClientRect();
+    if (!r.width) { watch(el, 'icon'); return; }
+    if (r.width > 96 || r.height > 96) return;
     const cs = getComputedStyle(el);
     const m = cs.webkitMaskImage || cs.maskImage;
     if (!m || m === 'none' || !/url\(|image-set\(/i.test(m)) return;
     const c = core.parse(cs.backgroundColor);
     if (!c || c[3] < 0.3) return;
-    const r = el.getBoundingClientRect();
-    // (not laid out yet: looked at once it is)
-    if (!r.width && cs.display !== 'contents') { watch(el, 'mask'); return; }
-    if (r.width > 96 || r.height > 96) return;
     let hide;
     if (mode.chromium) hide = core.toLab(c[0], c[1], c[2])[0] < 0.55 && core.hueOf(c).colorful < 0.5;
     else hide = core.ratio(core.lum(c), core.lum(rgb(mode.palette.base))) < 2.6;
@@ -2052,6 +2060,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
   function spriteOne(el, cs) {
     if (!sprite || marked(el)) return;
+    // (not shown yet, a menu's: looked at once it is, its styles not worked out afresh till then, maskOne)
+    if (!cs && !el.getClientRects().length) { watch(el, 'icon'); return; }
     let sized = null;
     for (const where of ['', 'before', 'after']) {
       if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
@@ -2322,8 +2332,11 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     const W = win.innerWidth, H = win.innerHeight;
     let tests = 0;
     for (const [n, el] of texts) {
+      // (not shown, a menu's: looked at again later, once it may be — its box first, maskOne: what isn't shown has
+      // its styles worked out afresh each time they're asked for. One with no box of its own whose text is laid
+      // out in what it's in, display: contents, is shown)
+      if (!el.getClientRects().length && el.localName !== 'slot' && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       const cs = getComputedStyle(el);
-      // (not shown: looked at again later, once it may be)
       if (cs.display === 'none' && el.localName !== 'slot') continue;
       const fg = core.parse(cs.color);
       // (text Chromium leaves as it is: light already, or see-through)
@@ -3614,6 +3627,8 @@ function makeEngine(core, win, env) {
     for (let t = walk.nextNode(); t && n < FG_MAX; t = walk.nextNode()) {
       const el = t.parentElement;
       if (!el || done.has(el) || !t.nodeValue.trim()) continue;
+      // (not shown, a menu's: looked at once it is — what isn't shown has its styles worked out afresh each time)
+      if (!el.getClientRects().length && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       done.add(el);
       n++;
       if (el.closest('[data-bifrost-pic],[data-bifrost-art]')) continue;
@@ -3626,6 +3641,7 @@ function makeEngine(core, win, env) {
     for (const svg of document.querySelectorAll('svg')) {
       if (n >= FG_MAX || svgs.length >= 400) break;
       if (done.has(svg) || svg.hasAttribute('data-bifrost-art')) continue;
+      if (!svg.getClientRects().length) continue;
       done.add(svg);
       n++;
       // (an icon drawn in one color: every shape the same fill, and no stroke or <use> or text in another: Notion's
@@ -3964,6 +3980,8 @@ function makeEngine(core, win, env) {
       if (t.localName === 'img' && t.naturalWidth >= 200) { S.overDone = new WeakSet(); overSoon(150); }
     }, true);
     win.addEventListener('scroll', () => { if (S.on && S.overPending) overSoon(250); }, { capture: true, passive: true });
+    // (a click may show what wasn't, a menu: its text looked at, contrastPass, which leaves what isn't shown)
+    win.addEventListener('pointerup', () => { if (S.on && S.domReady) fgSoon(450); }, { capture: true, passive: true });
     const ready = () => {
       S.domReady = true;
       if (!S.on) return;
