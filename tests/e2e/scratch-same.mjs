@@ -86,13 +86,34 @@ try {
       const a2 = await look(id);
       // (what changes by itself, a carousel, a clock: not counted)
       const moving = new Set(diff(a1, a2).out.map(([k]) => k));
+      const results = [];
       for (const [mode, dark, recolor] of [['every', true, true], ['dark', true, false]]) {
         await set('webStyles.dark', dark);
         await set('webStyles.recolor', recolor);
         await sleep(5000);
         const b = await look(id);
+        if (mode === 'every') {
+          // (what the rules say, for what lost its picture or had its border change)
+          const keys = diff(a2, b).out.filter(([, w]) => /background-image: img -> noimg|border-top-width/.test(w)).map(([k]) => k).slice(0, 3);
+          if (keys.length) log(name, mode, 'RULES', JSON.stringify(await t.main(async ({ webContents }, [id, keys]) => webContents.fromId(id).executeJavaScript(`(() => {
+            const out = [];
+            const all = []; const walk = (root) => { for (const e of root.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } }; walk(document);
+            const pathOf = (e) => { let p = ''; for (let x = e, k = 0; x && x.nodeType === 1 && k < 12; x = x.parentElement || (x.parentNode && x.parentNode.host) || null, k++) { const par = x.parentElement; const i = par ? [...par.children].indexOf(x) : 0; p = x.localName + (x.id ? '#' + x.id : '') + ':' + i + '>' + p; } return p; };
+            for (const want of ${JSON.stringify(keys)}) {
+              const el = all.find((e) => pathOf(e).endsWith(want.replace(/::(before|after)$/, '')));
+              if (!el) { out.push([want, 'gone']); continue; }
+              const rules = [];
+              const visit = (list) => { for (const r of list) { if (r.cssRules && !r.selectorText) { try { visit(r.cssRules); } catch {} continue; } try { if (r.selectorText && el.matches(r.selectorText) && /background|border/.test(r.style.cssText)) rules.push(r.selectorText.slice(0, 80) + ' { ' + r.style.cssText.slice(0, 300) + ' }'); } catch {} } };
+              for (const sh of [...document.styleSheets, ...document.adoptedStyleSheets]) { try { visit(sh.cssRules); } catch {} }
+              const cs = getComputedStyle(el);
+              out.push([want.slice(-60), el.getAttribute('class'), cs.backgroundImage.slice(0, 200), cs.borderTopWidth, rules.slice(-12)]);
+            }
+            return out;
+          })()`), [id, keys])).slice(0, 6000));
+        }
         const d = diff(a2, b);
         const real = d.out.filter(([k]) => !moving.has(k));
+        results.push([mode, real]);
         log(name, mode, 'elements', d.common, 'changed', real.length, 'moving', moving.size);
         const byWhat = new Map();
         for (const [k, w] of real) { for (const part of w.split('; ')) { const p = part.split(':')[0]; if (!byWhat.has(p)) byWhat.set(p, []); byWhat.get(p).push(k + ' ' + part); } }
@@ -101,6 +122,11 @@ try {
         await set('webStyles.recolor', false);
         await sleep(2500);
       }
+      // (and as it is with both off again: what's changed then too is the page's own doing)
+      await sleep(2500);
+      const c = await look(id);
+      const own = new Set(diff(a2, c).out.map(([k]) => k));
+      for (const [mode, real] of results) log(name, mode, 'BIFROST', real.filter(([k]) => !own.has(k)).length, JSON.stringify(real.filter(([k]) => !own.has(k)).slice(0, 8)));
       await t.main(({ webContents }, id) => { const w = webContents.fromId(id); if (w) w.close(); }, id);
       await sleep(500);
     } catch (e) { log(name, 'FAILED', (e.stack || e.message).slice(0, 300)); }

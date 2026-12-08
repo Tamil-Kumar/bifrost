@@ -1311,8 +1311,10 @@ function startEngine() {
     cssNow: (url) => { try { return ipcRenderer.sendSync('recolor:css-now', url); } catch { return null; } },
     css: (url) => ipcRenderer.invoke('recolor:css', url).catch(() => null),
     // what was read of a big stylesheet on an earlier page of this site (irOf's nodes), and keeping it for the next
-    irGet: (key) => { try { return ipcRenderer.sendSync('recolor:ir-get', key); } catch { return null; } },
-    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, nodes); } catch { /* too big to send */ } },
+    // (as JSON: the main process keeps and gives back text, which costs it nothing to pass on, where nodes by
+    // the hundred thousand cost it a copy each way, and the page waits for the one back)
+    irGet: (key) => { try { const t = ipcRenderer.sendSync('recolor:ir-get', key); return typeof t === 'string' ? JSON.parse(t) : null; } catch { return null; } },
+    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, JSON.stringify(nodes)); } catch { /* too big to send */ } },
     // a picture that may be an icon: it in text's colors (a data: address), or null
     icon: (url) => ipcRenderer.invoke('recolor:icon', url).catch(() => null),
     pageWorld: (func) => contextBridge.executeInMainWorld({ func }),
