@@ -86,6 +86,7 @@ try {
       const a2 = await look(id);
       // (what changes by itself, a carousel, a clock: not counted)
       const moving = new Set(diff(a1, a2).out.map(([k]) => k));
+      if (name === 'docs' || name === 'sheets') log(name, 'OFF-BG', JSON.stringify(await t.main(async ({ webContents }, id) => webContents.fromId(id).executeJavaScript(`[...document.querySelectorAll('#docs-titlebar-share-client-button, #docs-titlebar-share-client-button *')].map((e) => [e.id || e.className.slice(0, 60), getComputedStyle(e).backgroundImage.slice(0, 400), getComputedStyle(e).backgroundColor, e.getAttribute('style')])`), id)));
       const results = [];
       for (const [mode, dark, recolor] of [['every', true, true], ['dark', true, false]]) {
         await set('webStyles.dark', dark);
@@ -103,13 +104,14 @@ try {
               const el = all.find((e) => pathOf(e).endsWith(want.replace(/::(before|after)$/, '')));
               if (!el) { out.push([want, 'gone']); continue; }
               const rules = [];
-              const visit = (list) => { for (const r of list) { if (r.cssRules && !r.selectorText) { try { visit(r.cssRules); } catch {} continue; } try { if (r.selectorText && el.matches(r.selectorText) && /background|border/.test(r.style.cssText)) rules.push(r.selectorText.slice(0, 80) + ' { ' + r.style.cssText.slice(0, 300) + ' }'); } catch {} } };
-              for (const sh of [...document.styleSheets, ...document.adoptedStyleSheets]) { try { visit(sh.cssRules); } catch {} }
+              const visit = (list, who) => { for (const r of list) { if (r.cssRules && !r.selectorText) { try { visit(r.cssRules, who); } catch {} continue; } try { if (r.selectorText && el.matches(r.selectorText) && /background|border/.test(r.style.cssText)) rules.push(who + ' ' + r.selectorText.slice(0, 120) + ' { ' + r.style.cssText.replace(/--[\\w-]+:[^;]*;/g, '').slice(0, 500) + ' }'); } catch {} } };
+              for (const sh of document.styleSheets) { try { visit(sh.cssRules, 'PAGE'); } catch {} }
+              for (const sh of document.adoptedStyleSheets) { try { visit(sh.cssRules, 'OURS'); } catch {} }
               const cs = getComputedStyle(el);
-              out.push([want.slice(-60), el.getAttribute('class'), cs.backgroundImage.slice(0, 200), cs.borderTopWidth, rules.slice(-12)]);
+              out.push([want.slice(-60), el.getAttribute('class'), cs.backgroundImage.slice(0, 300), cs.borderTopWidth, el.getAttribute('style'), rules]);
             }
             return out;
-          })()`), [id, keys])).slice(0, 6000));
+          })()`), [id, keys])).slice(0, 30000));
         }
         const d = diff(a2, b);
         const real = d.out.filter(([k]) => !moving.has(k));
