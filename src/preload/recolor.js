@@ -735,7 +735,7 @@ function makeCore() {
       const svg = svgUrl(P, inner);
       if (svg) return svg;
       // (a picture that's an icon: in text's colors, once the main process has made it so: o.icon)
-      if (o.icon) { const got = o.icon(urlOf(inner, o.base)); if (got) return got; }
+      if (o.icon) { const href = urlOf(inner, o.base); if (o.hrefs) o.hrefs.push(href); const got = o.icon(href); if (got) return got; }
       return absUrl(inner, o.base) || whole;
     }
     if (name === 'var') return varRef(P, inner, role, '', o);
@@ -1019,9 +1019,10 @@ function makeCore() {
       else if (!(mask = iconParts(P, px, w, h))) return false;
     } else {
       const L = sumL / seen;
-      if (P.dark ? L >= 0.62 : L <= 0.6) return false;
-      // (a glyph is flat; a photo in grays, a round one with see-through corners, isn't: not turned)
-      if (!glyphy(flat)) return false;
+      // (all grays, but not a sheet of glyphs that wouldn't show, taken whole: lighter on the whole — Gmail's input
+      // tools', black glyphs beside light keys, stayed black — or not flat, as a glyph is (a photo in grays, a
+      // round one with see-through corners): each icon on it alone)
+      if ((P.dark ? L >= 0.62 : L <= 0.6) || !glyphy(flat)) { if (!(mask = iconParts(P, px, w, h))) return false; }
     }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
@@ -1180,14 +1181,16 @@ function makeCore() {
     let hit = P.values.get(key);
     if (!hit) {
       const uses = value.indexOf('var(') >= 0 ? [] : null;
-      const opts = { base: o.base, uses, icon: hasUrl ? o.icon : null };
+      // (and the pictures it asked o.icon for, given to o.hrefs each time: icons(), which stylesheets use which)
+      const opts = { base: o.base, uses, icon: hasUrl ? o.icon : null, hrefs: hasUrl && o.icon ? [] : null };
       const out = kind === 'v' ? rewrite(P, value, code, opts) : kind === 't' ? twinValue(P, value, code, opts)
         : kind === 'i' ? imagePart(P, value, code, opts, false) : colorPart(P, value, code, opts, false, kind === 'q');
-      hit = { out, uses };
+      hit = { out, uses, hrefs: opts.hrefs && opts.hrefs.length ? opts.hrefs : null };
       if (P.values.size > 50000) P.values.clear();
       P.values.set(key, hit);
     }
     if (o.uses && hit.uses) for (const u of hit.uses) o.uses.push(u);
+    if (o.hrefs && hit.hrefs) for (const h of hit.hrefs) o.hrefs.add(h);
     return hit.out;
   }
 
@@ -2003,7 +2006,12 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         for (const e of entries) {
           const what = watched.get(e.target);
           if (!what || !mode) continue;
-          if (what === 'mask' && e.boundingClientRect.width > 0) { io.unobserve(e.target); watched.delete(e.target); maskOne(e.target, false); }
+          // (an icon not shown before, a menu's: as scan looks at one)
+          if (what === 'icon' && e.boundingClientRect.width > 0) {
+            io.unobserve(e.target); watched.delete(e.target);
+            maskOne(e.target, false);
+            if (mode.chromium && !marked(e.target)) { caretOne(e.target); spriteOne(e.target); }
+          }
           else if (what === 'pic' && e.intersectionRatio >= 0.9) {
             io.unobserve(e.target); watched.delete(e.target);
             // (the part of it that shows: a preview in a card with rounded corners is cut a little)
@@ -2022,15 +2030,17 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   function maskOne(el, again, had = el.getAttribute(ATTR) === 'mask') {
     if (marked(el) && !had) return;
     if (had && !again) return;
+    // (not laid out yet, or not shown — a menu's — looked at once it is: its box first. What isn't shown has no
+    // styles kept, and asking for them has them worked out afresh, over every stylesheet, each time: Docs' hidden
+    // menus have thousands of these, and looking at them took two seconds of each of its first loads and more)
+    const r = el.getBoundingClientRect();
+    if (!r.width) { watch(el, 'icon'); return; }
+    if (r.width > 96 || r.height > 96) return;
     const cs = getComputedStyle(el);
     const m = cs.webkitMaskImage || cs.maskImage;
     if (!m || m === 'none' || !/url\(|image-set\(/i.test(m)) return;
     const c = core.parse(cs.backgroundColor);
     if (!c || c[3] < 0.3) return;
-    const r = el.getBoundingClientRect();
-    // (not laid out yet: looked at once it is)
-    if (!r.width && cs.display !== 'contents') { watch(el, 'mask'); return; }
-    if (r.width > 96 || r.height > 96) return;
     let hide;
     if (mode.chromium) hide = core.toLab(c[0], c[1], c[2])[0] < 0.55 && core.hueOf(c).colorful < 0.5;
     else hide = core.ratio(core.lum(c), core.lum(rgb(mode.palette.base))) < 2.6;
@@ -2052,6 +2062,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
   function spriteOne(el, cs) {
     if (!sprite || marked(el)) return;
+    // (not shown yet, a menu's: looked at once it is, its styles not worked out afresh till then, maskOne)
+    if (!cs && !el.getClientRects().length) { watch(el, 'icon'); return; }
     let sized = null;
     for (const where of ['', 'before', 'after']) {
       if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
@@ -2322,8 +2334,11 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     const W = win.innerWidth, H = win.innerHeight;
     let tests = 0;
     for (const [n, el] of texts) {
+      // (not shown, a menu's: looked at again later, once it may be — its box first, maskOne: what isn't shown has
+      // its styles worked out afresh each time they're asked for. One with no box of its own whose text is laid
+      // out in what it's in, display: contents, is shown)
+      if (!el.getClientRects().length && el.localName !== 'slot' && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       const cs = getComputedStyle(el);
-      // (not shown: looked at again later, once it may be)
       if (cs.display === 'none' && el.localName !== 'slot') continue;
       const fg = core.parse(cs.color);
       // (text Chromium leaves as it is: light already, or see-through)
@@ -2649,7 +2664,8 @@ function makeEngine(core, win, env) {
     ours: new WeakSet(),          // Bifrost's own stylesheets (never read as the page's)
     codes: new Map(),             // '--name' -> Set of what it's used as ('b', 't', 'd', 's'; 'br': rgb numbers…)
     defSources: new Map(),        // '--name' -> Set of sources that set it
-    dirty: new Set(),             // sources whose stylesheet is to be written again
+    dirty: new Set(),             // sources whose stylesheets are to be written again
+    twinDirty: new Set(),         // …whose variables' twins are (a variable found used for something new)
     seen: new WeakMap(),          // element -> its style="" as last seen (after Bifrost's own changes)
     applied: new WeakMap(),       // element -> Map of the properties Bifrost set in its style=""
     attrRules: new Map(),         // 'bgcolor\u0001#f60' -> the rule for it ('' when it isn't a color)
@@ -2909,7 +2925,7 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', defs: new Map(), added: null };
+      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null };
       S.sources.set(sheet, src);
     }
     return src;
@@ -2965,7 +2981,7 @@ function makeEngine(core, win, env) {
     if (set.has(code)) return;
     set.add(code);
     const ds = S.defSources.get(name);
-    if (ds) for (const src of ds) { S.dirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
+    if (ds) for (const src of ds) { S.twinDirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
     S.inlineAgain = true;
   }
   function follow(value, code) {
@@ -3023,9 +3039,18 @@ function makeEngine(core, win, env) {
   // (a text caret's rule: its lines and background are text's, core.caretSel)
   const BG = new Set(['background', 'background-color', 'background-image']);
   const caretRole = (role, p) => (role === 'd' || BG.has(p) ? 't' : role);
-  function emitDecls(decls, base, sel) {
+  // twins: the variables' twins alone (src.twins), or all but them (src.chunk).
+  function emitDecls(decls, base, sel, twins = false) {
     let s = '';
     const P = S.P;
+    if (twins) {
+      for (const d of decls) {
+        if (!isCustom(d[0])) continue;
+        const codes = S.codes.get(d[0]);
+        if (codes) for (const c of codes) s += core.twin(d[0], c) + ':' + core.cached(P, 't', d[1], c, { base }) + (d[2] ? '!important' : '') + ';';
+      }
+      return s;
+    }
     // (a gradient drawn on letters: background-clip: text — its colors are text's; and an icon drawn as a mask
     // over its background-color: that's its color, text's too; and a caret's)
     let letters = false;
@@ -3038,27 +3063,24 @@ function makeEngine(core, win, env) {
       if (core.CLIP.has(p) || p === '-bifrost-masked') continue;
       if (letters && BG.has(p)) { s += p + ':' + core.cached(P, kind, v, 't', { base }) + bang + ';'; continue; }
       // (a caret's picture, a dropdown's: an icon still)
-      if (caret && BG.has(p)) { s += p + ':' + core.cached(P, kind, v, 't', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      if (caret && BG.has(p)) { s += p + ':' + core.cached(P, kind, v, 't', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
       if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, kind, v, 't', { base }) + bang + ';'; continue; }
-      if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, kind, v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, kind, v, 'b', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
       // (a picture drawn as what's there, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
       // icons so, each an element as big as the sheet, in a box an icon's size)
-      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
-      if (isCustom(p)) {
-        const codes = S.codes.get(p);
-        if (codes) for (const c of codes) s += core.twin(p, c) + ':' + core.cached(P, 't', v, c, { base }) + bang + ';';
-        continue;
-      }
+      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
+      if (isCustom(p)) continue;
       if (p === 'color-scheme') { s += 'color-scheme:' + (P.dark ? 'dark' : 'light') + bang + ';'; continue; }
       if (p === 'scrollbar-color') { s += p + ':' + core.scrollbar(P, v, { base }) + bang + ';'; continue; }
       s += p + ':' + core.cached(P, kind, v, core.ROLE.get(p), { base }) + bang + ';';
     }
     return s;
   }
-  function emitNodes(nodes, base) {
+  function emitNodes(nodes, base, twins = false) {
     let s = '';
     for (const n of nodes) {
       if (n.frames) {
+        if (twins) continue;
         let body = '';
         for (const f of n.frames) {
           let b = '';
@@ -3067,20 +3089,21 @@ function makeEngine(core, win, env) {
         }
         s += n.head + '{' + body + '}';
       } else if (n.sel !== undefined) {
-        let body = emitDecls(n.decls, base, n.sel);
-        if (n.kids) body += emitNodes(n.kids, base);
+        let body = emitDecls(n.decls, base, n.sel, twins);
+        if (n.kids) body += emitNodes(n.kids, base, twins);
         if (body) s += n.sel + '{' + body + '}';
       } else if (n.head !== undefined) {
-        const inner = emitNodes(n.kids, n.base || base);
+        const inner = emitNodes(n.kids, n.base || base, twins);
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
       } else if (n.property) {
+        if (!twins) continue;
         const codes = S.codes.get(n.property);
         // (a color's pictures: none)
         if (codes) for (const c of codes) {
           if (c.length === 1 || c[1] === 'p') s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
           else if (c[1] === 'i') s += `@property ${core.twin(n.property, c)}{syntax:'*';inherits:${n.inherits};initial-value:none}`;
         }
-      } else if (n.decls) s += emitDecls(n.decls, base);
+      } else if (n.decls) s += emitDecls(n.decls, base, undefined, twins);
     }
     return s;
   }
@@ -3106,25 +3129,50 @@ function makeEngine(core, win, env) {
     return out.length ? out.join(', ') : 'not all';
   }
   function mediaOf(sheet) { try { return sheet.media ? sheet.media.mediaText : ''; } catch { return ''; } }
+  // A source's stylesheets, Bifrost's: its rules' colors (src.chunk) and its variables' twins (src.twins), apart:
+  // a variable found used for something new, in a stylesheet read later, has its twins written again, not all
+  // of the rules where it's set (Google's, a few megabytes of CSS, were written again five times and more as
+  // Sheets loaded, each read again and the page's styles worked out again).
   function write(src) {
-    const text = src.ir ? emitNodes(src.ir, src.base) : '';
+    S.hrefs = new Set();
+    let text = '';
+    try { text = src.ir ? emitNodes(src.ir, src.base) : ''; } finally { src.hrefs = S.hrefs; S.hrefs = null; }
     S.stats.chars += text.length;
+    S.stats.writes = (S.stats.writes || 0) + 1;
+    if (text.length > (S.stats.biggest || 0)) S.stats.biggest = text.length;
     src.added = null;
+    writeTwins(src);
     if (!text) { if (src.chunk) { try { src.chunk.replaceSync(''); } catch { /* gone */ } } src.text = ''; return; }
     if (text === src.text && src.chunk) return;
     if (!src.chunk) { src.chunk = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.chunk); }
     try { src.chunk.replaceSync(text); } catch { /* left as it was */ }
     src.text = text;
   }
+  function writeTwins(src) {
+    const text = src.ir && src.defs.size ? emitNodes(src.ir, src.base, true) : '';
+    S.stats.chars += text.length;
+    if (!text) { if (src.twins) { try { src.twins.replaceSync(''); } catch { /* gone */ } } src.twinText = ''; return; }
+    if (text === src.twinText && src.twins) return;
+    if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); }
+    try { src.twins.replaceSync(text); } catch { /* left as it was */ }
+    src.twinText = text;
+  }
   // Rules added at the end of one already written (CSS-in-JS): just those, added at the end of Bifrost's.
   function append(src) {
     const nodes = src.added;
     src.added = null;
     if (!src.chunk) { write(src); return; }
+    S.hrefs = src.hrefs || new Set();
+    try { appendNodes(src, nodes); } finally { src.hrefs = S.hrefs; S.hrefs = null; }
+  }
+  function appendNodes(src, nodes) {
     for (const n of nodes) {
       const t = emitNodes([n], src.base);
-      if (!t) continue;
-      try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      if (t) try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      const w = src.defs.size ? emitNodes([n], src.base, true) : '';
+      if (!w) continue;
+      if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); src.twinText = ''; }
+      try { src.twins.insertRule(w, src.twins.cssRules.length); src.twinText += w; } catch { /* a rule this Chromium can't read back */ }
     }
   }
 
@@ -3176,10 +3224,11 @@ function makeEngine(core, win, env) {
         if (src.added) { analyze(src, src.added, false); if (!S.dirty.has(src)) append(src); }
         else { analyze(src, src.ir, true); S.dirty.add(src); }
       }
-      if (src.chunk) {
-        try { if (src.chunk.disabled !== sh.disabled) src.chunk.disabled = sh.disabled; } catch { /* fine */ }
+      for (const own of [src.chunk, src.twins]) {
+        if (!own) continue;
+        try { if (own.disabled !== sh.disabled) own.disabled = sh.disabled; } catch { /* fine */ }
         const m = screenOnly(mediaOf(sh));
-        try { if (src.chunk.media.mediaText !== m) src.chunk.media.mediaText = m; } catch { /* fine */ }
+        try { if (own.media.mediaText !== m) own.media.mediaText = m; } catch { /* fine */ }
       }
     }
   }
@@ -3213,9 +3262,14 @@ function makeEngine(core, win, env) {
   // (the cover while the page loads, the base, one for each of the page's in its order), then your styles for
   // the site (tab.js's), last.
   function flush() {
-    for (const src of S.dirty) write(src);
-    S.dirty.clear();
-    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); for (const src of S.dirty) write(src); S.dirty.clear(); }
+    const writeAll = () => {
+      for (const src of S.dirty) { write(src); S.twinDirty.delete(src); }
+      S.dirty.clear();
+      for (const src of S.twinDirty) writeTwins(src);
+      S.twinDirty.clear();
+    };
+    writeAll();
+    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); writeAll(); }
     eachScope(arrange);
   }
   function arrange(sc) {
@@ -3227,7 +3281,12 @@ function makeEngine(core, win, env) {
     for (const sh of cur) if (!S.ours.has(sh) && sh !== site) want.push(sh);
     if (sc.doc && S.cover) want.push(S.cover);
     want.push(sc.base);
-    for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.chunk && src.text) want.push(src.chunk); }
+    for (const sh of sc.list) {
+      const src = S.sources.get(sh);
+      if (!src) continue;
+      if (src.chunk && src.text) want.push(src.chunk);
+      if (src.twins && src.twinText) want.push(src.twins);
+    }
     if (site && cur.includes(site)) want.push(site);
     if (want.length === cur.length && want.every((x, i) => x === cur[i])) return;
     try { root.adoptedStyleSheets = want; } catch { /* a document that's gone */ }
@@ -3448,11 +3507,15 @@ function makeEngine(core, win, env) {
       try { els = document.querySelectorAll(sel); } catch { S.picSels.delete(sel); continue; }
       for (const el of els) {
         if (S.picDone.has(el)) continue;
-        S.picDone.add(el);
-        const cs = getComputedStyle(el);
-        if (!/url\(/i.test(cs.backgroundImage)) continue;
+        // (its box first: what isn't shown has its styles worked out afresh each time they're asked for — Sheets'
+        // hidden menus are full of its sheet of icons' rules: a quarter of a second of its first load. Looked at
+        // again by the next look, once it's shown)
         const r = el.getBoundingClientRect();
-        if (r.width < 120 || r.height < 40 || backdrop(cs, r) !== true) continue;
+        if (!r.width) continue;
+        S.picDone.add(el);
+        if (r.width < 120 || r.height < 40) continue;
+        const cs = getComputedStyle(el);
+        if (!/url\(/i.test(cs.backgroundImage) || backdrop(cs, r) !== true) continue;
         const walk = document.createTreeWalker(el, 4);
         const seen = new Set();
         for (let t = walk.nextNode(), k = 0; t && k < 300; t = walk.nextNode(), k++) {
@@ -3614,6 +3677,8 @@ function makeEngine(core, win, env) {
     for (let t = walk.nextNode(); t && n < FG_MAX; t = walk.nextNode()) {
       const el = t.parentElement;
       if (!el || done.has(el) || !t.nodeValue.trim()) continue;
+      // (not shown, a menu's: looked at once it is — what isn't shown has its styles worked out afresh each time)
+      if (!el.getClientRects().length && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       done.add(el);
       n++;
       if (el.closest('[data-bifrost-pic],[data-bifrost-art]')) continue;
@@ -3626,6 +3691,7 @@ function makeEngine(core, win, env) {
     for (const svg of document.querySelectorAll('svg')) {
       if (n >= FG_MAX || svgs.length >= 400) break;
       if (done.has(svg) || svg.hasAttribute('data-bifrost-art')) continue;
+      if (!svg.getClientRects().length) continue;
       done.add(svg);
       n++;
       // (an icon drawn in one color: every shape the same fill, and no stroke or <use> or text in another: Notion's
@@ -3737,12 +3803,17 @@ function makeEngine(core, win, env) {
         e.data = 'var(' + name + ')';
       } else e.data = 'url("' + data + '")';
       S.iconGen++;
-      // (all the icons that come in together: the page's stylesheets written once again for them)
+      (S.iconsIn || (S.iconsIn = new Set())).add(href);
+      // (all the icons that come in together: the page's stylesheets that use one of them written once again —
+      // only those: Docs' big one was written again for each handful of its icons, its sheet of icons' rules)
       if (!S.iconTimer) S.iconTimer = setTimeout(() => {
         S.iconTimer = 0;
+        const arrived = S.iconsIn || new Set();
+        S.iconsIn = null;
         if (!S.on) return;
+        const uses = (src) => !src.hrefs ? src.text.indexOf('url(') >= 0 : [...arrived].some((h) => src.hrefs.has(h));
         eachScope((sc) => {
-          for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.text && src.text.indexOf('url(') >= 0) S.dirty.add(src); }
+          for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.text && uses(src)) S.dirty.add(src); }
           try { for (const el of sc.root.querySelectorAll('[style*="url("]')) { S.seen.delete(el); inline(el); } } catch { /* none */ }
         });
         for (const [src, rule] of [...S.imgRules]) if (rule === null) imgRule(src);
@@ -3964,6 +4035,8 @@ function makeEngine(core, win, env) {
       if (t.localName === 'img' && t.naturalWidth >= 200) { S.overDone = new WeakSet(); overSoon(150); }
     }, true);
     win.addEventListener('scroll', () => { if (S.on && S.overPending) overSoon(250); }, { capture: true, passive: true });
+    // (a click may show what wasn't, a menu: its text looked at, contrastPass, which leaves what isn't shown)
+    win.addEventListener('pointerup', () => { if (S.on && S.domReady) fgSoon(450); }, { capture: true, passive: true });
     const ready = () => {
       S.domReady = true;
       if (!S.on) return;
@@ -4034,7 +4107,7 @@ function makeEngine(core, win, env) {
     });
     Object.assign(S, {
       cfg: null, P: null, roots: [], scopes: new WeakMap(), sources: new WeakMap(), live: new Set(), codes: new Map(), defSources: new Map(),
-      dirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
+      dirty: new Set(), twinDirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
       icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(),
       picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(), overDone: new WeakSet(), overPending: false,
     });

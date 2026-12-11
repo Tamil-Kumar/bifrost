@@ -205,15 +205,20 @@ function watchKids(wc) {
       const dbg = wc.debugger;
       const frame = params.targetInfo && params.targetInfo.type === 'iframe';
       if (frame) kids.get(wc).add(id);
-      // (all said at once, and let go on right after: the frame does them in order, so it's told before anything
-      // of it runs, without waiting on each answer — while the main process is busy, a frame held for three round
-      // trips held its page's frames up, and a page that waits for one of them)
-      if (frame) {
-        dbg.sendCommand('Target.setAutoAttach', AUTO, id).catch(() => {});
-        tell(dbg, state.get(wc) || NONE, NONE, id, true).catch(() => {});
-      }
-      // (always let it go on: a frame held is a frame that never shows)
-      dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, id).catch(() => {});
+      // (its frames attached to first; then what it's told is said at once, and it goes on right after, without
+      // waiting on those answers: it does them in order, so it's told before anything of it runs — while the main
+      // process is busy, a frame held for three round trips held its page up, and a page that waits for it)
+      (async () => {
+        try {
+          if (frame) {
+            await dbg.sendCommand('Target.setAutoAttach', AUTO, id);
+            tell(dbg, state.get(wc) || NONE, NONE, id, true).catch(() => {});
+          }
+        } catch { /* gone already */ } finally {
+          // (always let it go on: a frame held is a frame that never shows)
+          dbg.sendCommand('Runtime.runIfWaitingForDebugger', {}, id).catch(() => {});
+        }
+      })();
     } else if (method === 'Target.detachedFromTarget' && params && params.sessionId) {
       const set = kids.get(wc);
       if (set) set.delete(params.sessionId);
