@@ -2229,6 +2229,17 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }
     return true;
   }
+  // (a stroke too thin to be seen, a fraction of a pixel once the SVG is drawn small: npm's logo, its near black
+  // drawn with a light stroke a page's rule gives every path, 1 of its 780 units wide in 70 px — taken for a
+  // light part, the logo was left dark on the dark page)
+  function hairline(sh, cs) {
+    if (!cs.stroke || cs.stroke === 'none') return true;
+    const w = parseFloat(cs.strokeWidth);
+    if (!(w > 0)) return true;
+    let m = null;
+    try { m = sh.getScreenCTM(); } catch { m = null; }
+    return !!m && w * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) < 0.5;
+  }
   // An icon's SVG (64 px or smaller both ways: Chromium's dark mode turns its dark grays light and leaves its light
   // ones): in light grays only, on a light part of the page, darkened as the page is (data-bifrost-ink="svg": a
   // piece of the page drawn in its white, Classroom's rounded corner) — not one in a button or a link, an icon to
@@ -2250,7 +2261,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const sh of shapes) {
       const cs = getComputedStyle(sh);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [cs.stroke, cs.strokeOpacity]]) {
+      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [hairline(sh, cs) ? 'none' : cs.stroke, cs.strokeOpacity]]) {
         if (!paint || paint === 'none') continue;
         if (/url\(/i.test(paint)) return;
         const c = core.parse(paint);
@@ -2541,7 +2552,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const sh of shapes) {
       const cs = getComputedStyle(sh);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [cs.stroke, cs.strokeOpacity]]) {
+      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [hairline(sh, cs) ? 'none' : cs.stroke, cs.strokeOpacity]]) {
         if (!paint || paint === 'none') continue;
         // (a gradient, a pattern: art)
         if (/url\(/i.test(paint)) return;

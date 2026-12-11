@@ -29,7 +29,7 @@ jobs:
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
           RUNS: 'off,dark,every'
-          PROBES: '[["npm", "https://www.npmjs.com/package/react", [], [], 0, {"svgs": true}], ["khan", "https://www.khanacademy.org/", [], [], 0, {"svgs": true}], ["amazon", "https://www.amazon.com/", [], [], 0, {"blend": true}], ["drive", "https://workspace.google.com/products/drive/", ["Hi there"], [], 0, {}], ["wikipedia", "https://en.wikipedia.org/wiki/Rainbow", [], [], 0, {"pseudo": ".vector-column-end, .vector-column-end *"}]]'
+          PROBES: '[["drive", "https://workspace.google.com/products/drive/", [], [], 0, {"html": "section#m2 picture, img.Template5050Hero_productLockupEyebrow", "fetch": "img.Template5050Hero_productLockupEyebrow"}], ["npm", "https://www.npmjs.com/package/react", [], [], 0, {"svgs": true}], ["amazon", "https://www.amazon.com/", [], [], 0, {"blend": true}]]'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

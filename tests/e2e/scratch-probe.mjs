@@ -56,6 +56,7 @@ const LOOK = (texts, pics, extra) => `(() => {
   }
   // (every SVG: where, its mark, its paints, how it starts)
   if (X.svgs) out.svgs = [...document.querySelectorAll('svg')].filter((v) => !v.ownerSVGElement).slice(0, 30).map((v) => { const r = v.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ink=' + v.getAttribute('data-bifrost-ink') + ' cs=' + getComputedStyle(v).colorScheme + ' paints=' + [...v.querySelectorAll('path,rect,circle,polygon,text,use,g')].slice(0, 5).map((p) => { const s = getComputedStyle(p); return p.localName + ':' + s.fill + '/' + s.stroke; }).join('|') + ' html=' + v.outerHTML.slice(0, 160); });
+  if (X.html) out.html = [...document.querySelectorAll(X.html)].slice(0, 3).map((e) => { const r = e.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height) + ' ' + e.outerHTML.slice(0, 700) + (e.localName === 'img' ? ' complete=' + e.complete + ' nat=' + e.naturalWidth + 'x' + e.naturalHeight + ' cur=' + (e.currentSrc || '').slice(0, 200) : ''); });
   out.webgl = (() => { try { return !!document.createElement('canvas').getContext('webgl'); } catch { return false; } })();
   out.marks = [...document.querySelectorAll('[data-bifrost-ink]')].reduce((m, e) => { const v = e.getAttribute('data-bifrost-ink'); m[v] = (m[v] || 0) + 1; return m; }, {});
   out.scheme = getComputedStyle(document.documentElement).colorScheme + ' / meta ' + ((document.querySelector('meta[name=color-scheme]') || {}).content || '') + ' / dark? ' + matchMedia('(prefers-color-scheme: dark)').matches;
@@ -91,6 +92,23 @@ try {
         await sleep(11000);
         const r = await t.main(async ({ webContents }, [id, js]) => webContents.fromId(id).executeJavaScript(js), [id, LOOK(texts, pics, extra)]);
         for (const [k, v] of Object.entries(JSON.parse(r))) log(run, name, JSON.stringify(k), JSON.stringify(v).slice(0, 3000));
+        // (pictures X.fetch picks: as the main process reads them for Bifrost — their type, size, whether they decode)
+        if (extra && extra.fetch) {
+          const urls = await t.main(async ({ webContents }, [id, sel]) => webContents.fromId(id).executeJavaScript(`[...document.querySelectorAll(${JSON.stringify(sel)})].map((e) => e.currentSrc || e.src).filter(Boolean).slice(0, 4)`), [id, extra.fetch]);
+          for (const u of urls) {
+            const r = await t.main(async ({ net, nativeImage, webContents }, [id, u]) => {
+              const w = webContents.fromId(id);
+              return new Promise((resolve) => {
+                const req = net.request({ url: u, session: w.session, redirect: 'manual', useSessionCookies: false, credentials: 'omit' });
+                req.on('redirect', (st, m, to) => { req.abort(); resolve('redirect ' + to); });
+                req.on('response', (res) => { const chunks = []; res.on('data', (c) => chunks.push(c)); res.on('end', () => { const b = Buffer.concat(chunks); const img = nativeImage.createFromBuffer(b); let dark = null; try { const core = global.__require ? global.__require('../preload/recolor.js') : null; if (core && !img.isEmpty()) { const { width, height } = img.getSize(); dark = core.rasterDark(img.toBitmap(), width, height); } } catch (e) { dark = 'ERR ' + e.message; } resolve(res.statusCode + ' ' + String(res.headers['content-type']) + ' ' + b.length + ' bytes, decoded ' + !img.isEmpty() + (img.isEmpty() ? '' : ' ' + JSON.stringify(img.getSize())) + ' rasterDark ' + dark + ' head ' + b.slice(0, 12).toString('hex')); }); });
+                req.on('error', (e) => resolve('error ' + e.message));
+                req.end();
+              });
+            }, [id, u]);
+            log(run, name, 'fetch', JSON.stringify(u.slice(0, 160)), JSON.stringify(r));
+          }
+        }
         const said = await t.main(() => global.__probeSaid.slice(0, 8));
         if (said.length) log(run, name, 'console', JSON.stringify(said));
         await shot(id, run + '_' + name);
