@@ -1,0 +1,35 @@
+# Scratch (this branch only, not for main): a few real pages, what's around some text and pictures on them.
+name: Checks
+
+on:
+  push:
+    branches: ['checks/**']
+  workflow_dispatch:
+
+jobs:
+  claude:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Electron (castlabs) and Playwright
+        run: |
+          mkdir -p ~/cache && cd ~/cache
+          curl -sSfL -o e.zip 'https://github.com/castlabs/electron-releases/releases/download/v44.9.3%2Bwvcus/electron-v44.9.3+wvcus-linux-x64.zip'
+          mkdir electron-linux && cd electron-linux && unzip -q ../e.zip && ls | head -3
+          cd $GITHUB_WORKSPACE && npm i --no-save --no-audit --no-fund playwright@1.63.0 >/dev/null && echo playwright ok
+          sudo apt-get install -y -q xvfb >/dev/null 2>&1 || true
+      - name: The pages
+        working-directory: tests/e2e
+        env:
+          ELECTRON: /home/runner/cache/electron-linux/electron
+          OUT: /home/runner/bf-test/shots
+          PROFILES: /home/runner/bf-test/profiles
+          RUNS: 'dark,every'
+          PROBES: '[["cnn", "https://www.cnn.com/", ["Catch up on today", "DEVELOPING", "Watch"], [".container_lead-plus-headlines .container__headline-text", ".container_lead-plus-headlines__item .container__headline-text", "li.card", "header a[href='/'] svg, header svg"]], ["drive", "https://drive.google.com/", ["Hi there", "Store and share", "AI-powered"], ["header img, header svg", "img[src*=drive], img[alt*=Drive]", "h1 img, h1 svg, h2 img, h2 svg"]]]'
+        run: |
+          sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
+          timeout 1800 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-300000

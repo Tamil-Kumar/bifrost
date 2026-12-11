@@ -479,25 +479,25 @@ class WebStyles extends EventEmitter {
     return origin + '\n' + key;
   }
 
+  // (as the page's JSON of them: kept and given back as it is, nothing read or written here)
   irGet(event, key) {
     const k = this.irKey(event, key);
     const e = k && this.irs.get(k);
     if (!e) return null;
     // (used: the newest again)
     this.irs.delete(k); this.irs.set(k, e);
-    return e.nodes;
+    return e.text;
   }
 
-  irPut(event, key, nodes) {
+  irPut(event, key, text) {
     const k = this.irKey(event, key);
-    if (!k || !Array.isArray(nodes)) return;
-    let size = 0;
-    try { size = JSON.stringify(nodes).length; } catch { return; }
+    if (!k || typeof text !== 'string' || text[0] !== '[') return;
+    const size = text.length;
     if (size > 8e6) return;
     // (read again: what was kept before is replaced)
     const was = this.irs.get(k);
     if (was) { this.irs.delete(k); this.irBytes -= was.size; }
-    this.irs.set(k, { nodes, size });
+    this.irs.set(k, { text, size });
     this.irBytes += size;
     for (const [key2, v] of this.irs) {
       if (this.irs.size <= 400 && this.irBytes <= 40e6) break;
