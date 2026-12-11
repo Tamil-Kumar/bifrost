@@ -29,7 +29,7 @@ jobs:
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
           RUNS: 'dark,every'
-          PROBES: '[["cnn", "https://www.cnn.com/", ["Catch up on today", "DEVELOPING", "Watch"], [".container_lead-plus-headlines .container__headline-text", ".container_lead-plus-headlines__item .container__headline-text", "li.card", "header a[href='/'] svg, header svg"]], ["drive", "https://drive.google.com/", ["Hi there", "Store and share", "AI-powered"], ["header img, header svg", "img[src*=drive], img[alt*=Drive]", "h1 img, h1 svg, h2 img, h2 svg"]]]'
+          PROBES: '[["cnn", "https://www.cnn.com/", ["Catch up on today", "DEVELOPING", "Watch"], [".container_lead-plus-headlines .container__headline-text", ".container_lead-plus-headlines__item .container__headline-text", "li.card", "header svg"]], ["drive", "https://drive.google.com/", ["Hi there", "Store and share", "AI-powered"], ["header img, header svg", "img[src*=drive], img[alt*=Drive]", "h1 img, h1 svg, h2 img, h2 svg"]]]'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           timeout 1800 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-300000
