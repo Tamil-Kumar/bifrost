@@ -863,6 +863,34 @@ function makeCore() {
     return svgTurn(body, (c) => (darkGray(c) ? around(c) : null), around([0, 0, 0, 1]));
   }
 
+  // The same for a picture of words that isn't an SVG (a lockup: Drive's "Google Drive" by its mark, in Google's
+  // gray, a PNG), as the main process reads it (BGRA, its colors times its alpha): its dark grays light, as
+  // svgSheetDark turns them, its colors kept. false where it isn't one: little of it see-through (a photo, a
+  // banner), or hardly any dark gray in it.
+  function rasterDark(px, w, h) {
+    const n = w * h;
+    if (!n || px.length < n * 4) return false;
+    let clear = 0, seen = 0, dark = 0;
+    const grayOf = (i) => { const a = px[i * 4 + 3], k = 255 / a; return [Math.min(255, px[i * 4 + 2] * k), Math.min(255, px[i * 4 + 1] * k), Math.min(255, px[i * 4] * k), 1]; };
+    for (let i = 0; i < n; i++) {
+      const a = px[i * 4 + 3];
+      if (a < 26) { clear++; continue; }
+      seen++;
+      if (a >= 128 && darkGray(grayOf(i))) dark++;
+    }
+    if (clear < n * 0.2 || !seen || dark < seen * 0.15) return false;
+    for (let i = 0; i < n; i++) {
+      const a = px[i * 4 + 3];
+      if (!a) continue;
+      const c = grayOf(i);
+      if (!darkGray(c)) continue;
+      const y = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+      const v = Math.round((227 - 209 * y ** 1.5) * a / 255);
+      px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v;
+    }
+    return true;
+  }
+
   // ---------------------------------------------------------------- a text caret
   // A text caret a page draws itself, a thin bar (Docs' .kix-cursor-caret, CodeMirror's .CodeMirror-cursor and
   // .cm-cursor, Ace's .ace_cursor, Monaco's .cursor): its border or background is text's color, not a line's or a
@@ -1257,6 +1285,70 @@ function makeCore() {
     return out;
   }
 
+  // A rule whose color shorthand has a variable in it and a part of it said again after it in the same rule
+  // (Wikipedia's fade under its menus: background: linear-gradient(…, var(--background-color-base, #fff));
+  // background-repeat: no-repeat): the browser can't write the shorthand back, and writes its longhands with
+  // nothing in them ("background-color: ;"), so what it said is lost to what reads it — the fade stayed white.
+  // lost(body): whether a rule's text as the browser writes it has such colors. rawBlocks(text): a stylesheet's
+  // own text's style rules with a variable in them, [selector, declarations], where they can be read again
+  // (inside @media, @supports, @layer… too; not one with rules nested in it).
+  const LOST = /(?:^|;)\s*(?:background-(?:color|image)|border-(?:top|right|bottom|left|block-start|block-end|inline-start|inline-end)-color|outline-color|text-decoration-color|column-rule-color|text-emphasis-color|-webkit-text-stroke-color)\s*:\s*(?:;|$)/i;
+  const lost = (body) => LOST.test(body);
+  const LOST_SHORT = /^(?:background|border(?:-(?:top|right|bottom|left|block|inline|block-start|block-end|inline-start|inline-end|color))?|outline|text-decoration|text-emphasis|column-rule|-webkit-text-stroke)$/;
+  // (a rule's own text that the browser can't write back so: a color shorthand with a variable in it, and a part
+  // of it said after it)
+  function rawLost(body) {
+    const list = splitDecls(body.replace(/\/\*[\s\S]*?\*\//g, ''));
+    const shorts = [];
+    for (const decl of list) {
+      const colon = decl.indexOf(':');
+      if (colon < 0) continue;
+      const p = decl.slice(0, colon).trim().toLowerCase();
+      for (const q of shorts) if (p.startsWith(q + '-') || (q === 'border' && /^border-(?:top|right|bottom|left|width|style|color|image|block|inline)/.test(p)) || (q === 'border-color' && /^border-[a-z-]+-color$/.test(p))) return true;
+      if (LOST_SHORT.test(p) && decl.indexOf('var(', colon) >= 0) shorts.push(p);
+    }
+    return false;
+  }
+  function rawBlocks(text) {
+    const out = [];
+    const n = text.length;
+    let i = 0, start = 0, depth = 0;
+    const skip = (j) => {
+      const c = text.charCodeAt(j);
+      if (c === 47 && text.charCodeAt(j + 1) === 42) { const e = text.indexOf('*/', j + 2); return e < 0 ? n : e + 2; }
+      if (c === 34 || c === 39) return quoteEnd(text, j);
+      if (c === 92) return j + 2;
+      return -1;
+    };
+    while (i < n) {
+      const k = skip(i);
+      if (k >= 0) { i = k; continue; }
+      const c = text.charCodeAt(i);
+      if (c === 123) {
+        const prelude = text.slice(start, i).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+        // (an @-rule around others: inside it)
+        if (prelude.charCodeAt(0) === 64) { depth++; i++; start = i; continue; }
+        let d = 1, j = i + 1, nested = false;
+        while (j < n && d) {
+          const q = skip(j);
+          if (q >= 0) { j = q; continue; }
+          const e = text.charCodeAt(j);
+          if (e === 123) { d++; nested = true; } else if (e === 125) d--;
+          j++;
+        }
+        const body = text.slice(i + 1, j - 1);
+        if (!nested && prelude && body.indexOf('var(') >= 0) out.push([prelude, body]);
+        i = j; start = j;
+        continue;
+      }
+      if (c === 125) { if (depth) depth--; i++; start = i; continue; }
+      // (a statement: @import, @charset, @layer a, b;)
+      if (c === 59) { i++; start = i; continue; }
+      i++;
+    }
+    return out;
+  }
+
   // scrollbar-color: "thumb track": the thumb a line, the track a background.
   function scrollbar(P, value, o) {
     const v = value.trim();
@@ -1267,8 +1359,8 @@ function makeCore() {
 
   return {
     parse, format, prepare, mapColor, rewrite, twinValue, cached, parts, scrollbar, declarations, twin, curve, rampAt, fromLab, toLab, lum, ratio,
-    svgText, svgSheetDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
-    longhands, ROLE, SHORT, LONG, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
+    svgText, svgSheetDark, rasterDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
+    longhands, topParts, lost, rawLost, rawBlocks, ROLE, SHORT, LONG, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
   };
 }
 
@@ -1878,6 +1970,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const document = win.document;
   const getComputedStyle = (el) => win.getComputedStyle(el);
   const ATTR = 'data-bifrost-ink';
+  const BLEND = 'data-bifrost-blend';
   let batch = null;   // (setMark: the marks a look makes, element -> its mark, set once it's done)
   // (an icon's element: nothing in it but, as Google writes theirs, a space: &nbsp;)
   const MASKS = 'div,span,i,a,b,em,button,li,label';
@@ -1885,7 +1978,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, blends: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1910,11 +2003,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
         `[${ATTR}="keep"]{color-scheme:only light!important}` +
         `svg[${ATTR}="svgturn"]{filter:invert(1) hue-rotate(180deg)!important}` +
+        `[${BLEND}]{mix-blend-mode:normal!important}` +
         [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
-      `[${ATTR}="mask"]{background-color:${p.subtext1}!important}`;
+      `[${ATTR}="mask"]{background-color:${p.subtext1}!important}` +
+      `[${BLEND}]{mix-blend-mode:normal!important}`;
   }
   // (in Chromium's dark mode: unless it leaves this page alone, as one that says it's only light)
   const dark = () => !!mode && (mode.chromium ? !untouched() : core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
@@ -2018,6 +2113,10 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
             maskOne(e.target, false);
             if (mode.chromium && !marked(e.target)) { caretOne(e.target); spriteOne(e.target); }
           }
+          else if (what === 'blend' && e.boundingClientRect.width > 0) {
+            io.unobserve(e.target); watched.delete(e.target);
+            blendOne(e.target);
+          }
           else if (what === 'pic' && e.intersectionRatio >= 0.9) {
             io.unobserve(e.target); watched.delete(e.target);
             // (the part of it that shows: a preview in a card with rounded corners is cut a little)
@@ -2095,7 +2194,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       e = { n: ++spriteN, data: undefined, waiting: [] };
       sprites.set(url, e);
       sprite(url).then((data) => {
-        e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
+        e.data = typeof data === 'string' && /^data:image\/(svg\+xml|png);base64,/.test(data) ? data : null;
         const list = e.waiting;
         e.waiting = [];
         if (!e.data || !mode || !mode.chromium) return;
@@ -2203,15 +2302,20 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     } catch { return false; }
   };
   // The color of a background (a gradient's: its colors' mean, when they're all mostly opaque), 'picture', or null.
+  // (its layers from the top: the first gradient all of whose colors are mostly opaque is what shows, over the
+  // rest — a bubble's white over the rainbow its border is drawn with, Drive's chat: the mean of all of their
+  // colors was a middle one, which Chromium leaves, and its words were kept dark on the white it darkened)
   function fillOf(cs, e, big) {
     const bi = cs.backgroundImage;
     if (bi && bi !== 'none') {
-      if (/url\(/i.test(bi)) {
-        if (!big) return 'picture';
-        const r = e.getBoundingClientRect();
-        if (r.width >= 200 && r.height >= 100) return 'picture';
-      } else {
-        const stops = (bi.match(/rgba?\([^)]*\)/g) || []).map((x) => core.parse(x)).filter(Boolean);
+      for (const layer of core.topParts(bi, true)) {
+        if (/url\(/i.test(layer)) {
+          if (!big) return 'picture';
+          const r = e.getBoundingClientRect();
+          if (r.width >= 200 && r.height >= 100) return 'picture';
+          break;
+        }
+        const stops = (layer.match(/rgba?\([^)]*\)/g) || []).map((x) => core.parse(x)).filter(Boolean);
         if (stops.length && stops.every((x) => x[3] >= 0.6)) return [0, 1, 2].map((i) => stops.reduce((n, x) => n + x[i], 0) / stops.length);
       }
     }
@@ -2270,6 +2374,23 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   function keepMark(el) {
     setMark(el, 'keep');
     stats.kept++;
+  }
+  // A picture multiplied with what's behind it (mix-blend-mode: multiply, as Amazon's products are, their white
+  // taken out over the light gray of their tiles; darken, color-burn): on the dark the tile is now, all of it went
+  // dark, a black product lost in it. Drawn as it is instead (data-bifrost-blend), its white with it, as any other
+  // photo of a product. Not one over a picture (the page's art), nor, in Chromium's dark mode, on a color it leaves.
+  let blendSeen = new WeakSet();
+  function blendOne(el) {
+    if (blendSeen.has(el) || el.hasAttribute(BLEND)) return;
+    // (not laid out, or not shown — a carousel's other pictures: once it is, its box first, as maskOne's)
+    if (!el.getClientRects().length) { watch(el, 'blend'); return; }
+    blendSeen.add(el);
+    if (!/^(multiply|darken|color-burn)$/.test(getComputedStyle(el).mixBlendMode)) return;
+    const [back] = backOf(el, new Map());
+    if (back === 'picture' || (mode.chromium && back && bright(back) <= 205)) return;
+    el.setAttribute(BLEND, '');
+    adoptIn(el);
+    stats.blends++;
   }
   // A look over the page (scan's, keepAgain's) reads all it decides by first and marks after, all at once: a mark
   // changes what the page's styles say, and each read after one worked them all out again, over every stylesheet
@@ -2395,11 +2516,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // A big SVG (a logo: bigger than 64 px either way): Chromium's dark mode leaves its colors as they are (it turns
   // only an icon's, 64 px or smaller, as it turns text), so a logo in dark grays on what was light is lost on the
   // page it darkens (Stack Overflow's, near black on Chromium's black). Turned around (data-bifrost-ink="svgturn":
-  // inverted and its hues turned back, so a color keeps its hue). Not one with light grays too (a badge, white
-  // letters on a black shape: they show), nor one on a background Chromium leaves, or on a picture. (One in light
-  // grays on what was light, an icon's size: svgOne.)
+  // inverted and its hues turned back, so a color keeps its hue). Not one whose dark grays are all around light
+  // ones (a badge, white letters on a black shape: they show), nor one on a background Chromium leaves, or on a
+  // picture. (One in light grays on what was light, an icon's size: svgOne.)
   // An SVG picture (an <img>) as big, its dark grays on what was light: the same picture with them light, made by
   // the main process (core.svgSheetDark: Google's logos, "Workspace" in their gray) and drawn instead (sprite).
+  // And a picture of words that isn't an SVG, as wide as a name (Drive's "Google Drive" by its mark, a PNG in
+  // Google's gray, dim on the page Chromium darkened): the same (core.rasterDark).
   const SHAPES_ALL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,tspan';
   let bigSeen = new WeakSet();
   function bigSvgOne(svg) {
@@ -2412,7 +2535,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (back === undefined) return;
     bigSeen.add(svg);
     if (back === 'picture') return;
-    let dark = 0, light = 0;
+    const darks = [], lights = [];
     const shapes = svg.querySelectorAll(SHAPES_ALL);
     if (!shapes.length || shapes.length > 400) return;
     for (const sh of shapes) {
@@ -2426,11 +2549,21 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (!c || c[3] * (parseFloat(op) || 0) < 0.05) continue;
         const x = core.hueOf(c);
         if (x.C >= 0.04) continue;
-        if (x.L < 0.6) dark++; else light++;
+        (x.L < 0.6 ? darks : lights).push(sh);
       }
     }
-    // (dark grays only, with colors or not, on what Chromium darkens)
-    if (!dark || light || (back && bright(back) <= 205)) return;
+    // (dark grays, with colors or not, on what Chromium darkens; with light grays too only where some of the dark
+    // stands alone, not around them: Khan Academy's, a white leaf on a black hexagon and its name in black beside
+    // it — the name was lost, and the hexagon; a badge, white letters on a black shape, shows as it is)
+    if (!darks.length || (back && bright(back) <= 205)) return;
+    if (lights.length) {
+      const mids = lights.slice(0, 40).map((sh) => { const b = sh.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+      const alone = darks.slice(0, 200).some((sh) => {
+        const b = sh.getBoundingClientRect();
+        return b.width * b.height > 4 && !mids.some(([x, y]) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+      });
+      if (!alone) return;
+    }
     setMark(svg, 'svgturn');
     stats.svgs++;
   }
@@ -2441,7 +2574,10 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (!r.width || !r.height) return;
     if ((r.width <= 64 && r.height <= 64) || r.width > 640 || r.height > 320) { bigSeen.add(img); return; }
     const src = img.currentSrc || img.src || '';
-    if (!/^data:image\/svg\+xml[;,]/i.test(src) && !/^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src)) { bigSeen.add(img); return; }
+    const svg = /^data:image\/svg\+xml[;,]/i.test(src) || /^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src);
+    // (or a picture of words, a lockup, as wide as a name and no taller than a heading: Drive's "Google Drive")
+    const words = !svg && /^(https?:|data:image\/(png|webp|gif)[;,])/i.test(src) && img.naturalWidth >= img.naturalHeight * 3 && r.height <= 120 && img.naturalWidth <= 4000;
+    if (!svg && !words) { bigSeen.add(img); return; }
     const back = backdropAt(img, r);
     if (back === undefined) return;
     bigSeen.add(img);
@@ -2552,10 +2688,9 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
           }
         }
         if (dark() && root.querySelectorAll) {
-          if (google) {
-            const imgs = root.localName === 'img' ? [root] : root.querySelectorAll('img');
-            for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
-          }
+          const imgs = root.localName === 'img' ? [root] : root.querySelectorAll('img');
+          for (let i = 0; i < imgs.length && i < 2000; i++) blendOne(imgs[i]);
+          if (google) for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
           if (mode.chromium) {
             const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
             for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
@@ -2577,9 +2712,10 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }, 250);
   }
   function unmark() {
-    try { for (const el of document.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* fine */ }
-    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* gone */ } }
+    try { for (const el of document.querySelectorAll(`[${ATTR}],[${BLEND}]`)) { el.removeAttribute(ATTR); el.removeAttribute(BLEND); } } catch { /* fine */ }
+    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}],[${BLEND}]`)) { el.removeAttribute(ATTR); el.removeAttribute(BLEND); } } catch { /* gone */ } }
     keepDone = new WeakSet();
+    blendSeen = new WeakSet();
     bigSeen = new WeakSet();
     keepPending = false;
   }
@@ -2677,7 +2813,7 @@ function makeEngine(core, win, env) {
     attrRules: new Map(),         // 'bgcolor\u0001#f60' -> the rule for it ('' when it isn't a color)
     pendingLinks: new Set(),      // <link rel=stylesheet>s not loaded yet
     xo: new Map(),                // another site's stylesheet address -> { state, text, ir, waiters }
-    xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null,
+    xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null, rawCtx: null,
     stats: { ms: 0, updates: 0, rules: 0, chars: 0 },   // (the time spent here, how many rules read, how much written: in this world only)
     icons: new Map(),             // a picture's address -> { data (it as an icon in text's colors, or null), users }
     iconGen: 0, iconOf: null, iconTimer: 0, iconN: 0,
@@ -2744,7 +2880,7 @@ function makeEngine(core, win, env) {
           if (body.indexOf('{') < 0 && !/["'\\]/.test(sel)) {
             // (most of a framework's rules say nothing about colors: margins, flex, display…)
             if (!RELEVANT.test(body) && !IMAGE_CONTENT.test(body)) return null;
-            const decls = core.declarations(body, false);
+            const decls = core.declarations(core.lost(body) ? lostBody(sel.trim(), body) : body, false);
             return decls.length ? { sel: sel.trim(), decls, kids: null } : null;
           }
         }
@@ -2810,6 +2946,53 @@ function makeEngine(core, win, env) {
     return node;
   }
 
+  // ---------------------------------------------------------------- what the browser can't write back
+  // A rule whose color shorthand has a variable in it and a part of it after it (core.lost): its declarations
+  // from its stylesheet's own text — a <style>'s, or the file's, read by the main process as another site's are
+  // (the stylesheet read again once it's here). rawOf: a text's rules that are such, by their selectors as the
+  // browser writes them (read back from a stylesheet of Bifrost's own), in order.
+  function rawOf(text) {
+    const idx = new Map();
+    const blocks = core.rawBlocks(text).filter(([, body]) => core.rawLost(body));
+    if (!blocks.length) return idx;
+    const sheet = new CSSStyleSheet();
+    try { sheet.replaceSync(blocks.map(([sel], k) => sel + '{--bf-raw:' + k + '}').join('\n')); } catch { return idx; }
+    for (const r of sheet.cssRules) {
+      if (r.type !== 1) continue;
+      const k = parseInt(r.style.getPropertyValue('--bf-raw'), 10);
+      if (!(k >= 0 && k < blocks.length)) continue;
+      const body = blocks[k][1].replace(/\/\*[\s\S]*?\*\//g, '');
+      const l = idx.get(r.selectorText);
+      if (l) l.push(body); else idx.set(r.selectorText, [body]);
+    }
+    return idx;
+  }
+  function rawFor() {
+    const ctx = S.rawCtx;
+    if (ctx) { if (!ctx.idx) ctx.idx = rawOf(ctx.text); return ctx; }
+    const src = S.reading;
+    if (!src) return null;
+    if (src.raw !== undefined) return src.raw;
+    const sh = src.sheet, node = sh && sh.ownerNode;
+    let text = '';
+    if (node && node.localName === 'style') text = node.textContent || '';
+    else if (sh && sh.href) {
+      const x = xoGet(sh.href);
+      if (x.state === 'wait') { S.partial = true; x.waiters.add(src); return null; }
+      text = x.state === 'done' ? x.text : '';
+    }
+    src.raw = text ? { text, idx: rawOf(text), used: new Map() } : null;
+    return src.raw;
+  }
+  function lostBody(sel, body) {
+    const raw = rawFor();
+    const list = raw && raw.idx.get(sel);
+    if (!list) return body;
+    const k = raw.used.get(sel) || 0;
+    raw.used.set(sel, k + 1);
+    return list[Math.min(k, list.length - 1)];
+  }
+
   // ---------------------------------------------------------------- another site's stylesheets
   // A page can't read a stylesheet from another site (its rules are closed to scripts), so the main process
   // reads it for Bifrost (without your cookies, only CSS, and not from your own network for a site on the web:
@@ -2861,7 +3044,9 @@ function makeEngine(core, win, env) {
     const parse = () => {
       const sheet = new CSSStyleSheet();
       try { sheet.replaceSync(text); } catch { return []; }
-      return irOf(sheet.cssRules, url);
+      const was = S.rawCtx;
+      S.rawCtx = { text, idx: null, used: new Map() };
+      try { return irOf(sheet.cssRules, url); } finally { S.rawCtx = was; }
     };
     const got = text.length > 20000 && complete ? irCached('x|' + url + '|' + hashOf(text), parse) : parse();
     for (const n of got) nodes.push(n);
@@ -2931,7 +3116,7 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null };
+      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined };
       S.sources.set(sheet, src);
     }
     return src;
@@ -2961,6 +3146,7 @@ function makeEngine(core, win, env) {
         src.added = irOf(rules, src.base, src.count);
         for (const node of src.added) src.ir.push(node);
       } else {
+        if (src.raw) src.raw.used = new Map();
         let key = '', fresh = false;
         if (n && sizeOf(rules, n) >= IR_MIN) {
           if (sh.href) {
@@ -3829,13 +4015,16 @@ function makeEngine(core, win, env) {
     return null;
   }
   S.iconOf = iconOf;
-  const IMG_MAX = 600;   // (bigger than this either way: a picture, not an icon)
+  // (bigger than this either way: a picture, not an icon; but a picture of words as wide as a name, no taller —
+  // Drive's "Google Drive" by its mark, 966x156, its gray dim on the dark base)
+  const IMG_MAX = 600;
   function imgIcon(img) {
     const src = img.getAttribute('src');
     if (!src || S.imgRules.has(src)) return;
     const look = () => {
       if (S.imgRules.has(src) || img.getAttribute('src') !== src) return;
-      if (!img.naturalWidth || img.naturalWidth > IMG_MAX || img.naturalHeight > IMG_MAX) return;
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || h > IMG_MAX || (w > IMG_MAX && (w > IMG_MAX * 4 || w < h * 3))) return;
       S.imgRules.set(src, null);
       S.imgHref.set(src, img.currentSrc || img.src);
       imgRule(src);

@@ -54,6 +54,8 @@ const LOOK = (texts, pics, extra) => `(() => {
       return [name(e) + ps + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' bgi:' + s.backgroundImage.slice(0, 200) + ' bg:' + s.backgroundColor, rules.slice(0, 8)];
     });
   }
+  // (every SVG: where, its mark, its paints, how it starts)
+  if (X.svgs) out.svgs = [...document.querySelectorAll('svg')].filter((v) => !v.ownerSVGElement).slice(0, 30).map((v) => { const r = v.getBoundingClientRect(); return Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' ink=' + v.getAttribute('data-bifrost-ink') + ' cs=' + getComputedStyle(v).colorScheme + ' paints=' + [...v.querySelectorAll('path,rect,circle,polygon,text,use,g')].slice(0, 5).map((p) => { const s = getComputedStyle(p); return p.localName + ':' + s.fill + '/' + s.stroke; }).join('|') + ' html=' + v.outerHTML.slice(0, 160); });
   out.webgl = (() => { try { return !!document.createElement('canvas').getContext('webgl'); } catch { return false; } })();
   out.marks = [...document.querySelectorAll('[data-bifrost-ink]')].reduce((m, e) => { const v = e.getAttribute('data-bifrost-ink'); m[v] = (m[v] || 0) + 1; return m; }, {});
   out.scheme = getComputedStyle(document.documentElement).colorScheme + ' / meta ' + ((document.querySelector('meta[name=color-scheme]') || {}).content || '') + ' / dark? ' + matchMedia('(prefers-color-scheme: dark)').matches;
