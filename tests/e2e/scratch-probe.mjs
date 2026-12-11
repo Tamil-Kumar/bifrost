@@ -8,9 +8,10 @@ import { launch, sleep } from './lib.mjs';
 const PAGES = JSON.parse(process.env.PROBES || '[]');   // [[name, url, [texts…], [picture selectors…], scrollY?]]
 const RUNS = (process.env.RUNS || 'off,dark,every').split(',');
 const log = (...a) => console.log('PROBE', ...a);
-const t = await launch({ profile: 'probe', settings: { onboarding: { done: true }, appearance: { theme: 'mocha' } } });
+const t = await launch({ profile: 'probe', args: (process.env.ARGS || '').split(' ').filter(Boolean), settings: { onboarding: { done: true }, appearance: { theme: 'mocha' } } });
 const set = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
-const LOOK = (texts, pics) => `(() => {
+const LOOK = (texts, pics, extra) => `(() => {
+  const X = ${JSON.stringify(extra || {})};
   const name = (x) => x.localName + (x.id ? '#' + x.id : '') + (x.className && typeof x.className === 'string' ? '.' + x.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
   const up = (x) => x.parentElement || (x.parentNode && x.parentNode.host) || null;
   const chain = (e) => { const out = []; for (let x = e, k = 0; x && x.nodeType === 1 && k < 9; x = up(x), k++) {
@@ -36,6 +37,24 @@ const LOOK = (texts, pics) => `(() => {
   const said = []; let n = 0;
   for (const e of all) { const p = up(e); if (!p) continue; const a = getComputedStyle(e).colorScheme, b = getComputedStyle(p).colorScheme; if (a !== b) { n++; if (said.length < 14) said.push(name(e) + ' ' + b + ' -> ' + a); } }
   out.schemes = [n, said];
+  // (what's under some points, top first)
+  for (const [fx, fy] of X.points || []) out['at ' + fx + ',' + fy] = document.elementsFromPoint(fx <= 1 ? fx * innerWidth : fx, fy <= 1 ? fy * innerHeight : fy).slice(0, 8).map((e) => { const s = getComputedStyle(e); return name(e) + ' bg:' + s.backgroundColor + (s.backgroundImage !== 'none' ? ' bgi:' + s.backgroundImage.slice(0, 120) : '') + ' c:' + s.color + (e.localName === 'img' ? ' src:' + (e.currentSrc || '').slice(0, 100) : '') + (s.mixBlendMode !== 'normal' ? ' blend:' + s.mixBlendMode : '') + (s.filter !== 'none' ? ' f:' + s.filter : '') + ' ' + [...e.attributes].filter((y) => y.name.startsWith('data-bifrost')).map((y) => y.name.slice(13) + '=' + y.value).join(','); });
+  // (blend modes other than normal)
+  if (X.blend) { const b = all.filter((e) => getComputedStyle(e).mixBlendMode !== 'normal'); out.blend = [b.length, b.slice(0, 10).map((e) => { const r = e.getBoundingClientRect(); const p = up(e); return name(e) + ' ' + getComputedStyle(e).mixBlendMode + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' parent bg:' + (p ? getComputedStyle(p).backgroundColor : '') + (e.localName === 'img' ? ' src:' + (e.currentSrc || '').slice(0, 80) : ''); })]; }
+  // (::before and ::after with a gradient, in what X.pseudo picks, and the rules that give them theirs)
+  if (X.pseudo) {
+    const found = [];
+    for (const e of document.querySelectorAll(X.pseudo)) for (const ps of ['::before', '::after']) { const s = getComputedStyle(e, ps); if (/gradient/.test(s.backgroundImage) && s.content !== 'none') found.push([e, ps, s]); }
+    out.pseudo = found.slice(0, 4).map(([e, ps, s]) => {
+      const rules = [];
+      const visit = (list, who) => { for (const r of list) { if (r.cssRules && !r.selectorText) { try { visit(r.cssRules, who); } catch {} continue; } if (!r.selectorText || !/:after|:before/.test(r.selectorText) || !/background/.test(r.cssText)) continue; try { if (e.matches(r.selectorText.replace(/::?(after|before)/g, ''))) rules.push(who + ' ' + r.cssText.slice(0, 400)); } catch {} } };
+      for (const sh of document.styleSheets) { try { visit(sh.cssRules, 'PAGE'); } catch { rules.push('PAGE (unreadable) ' + (sh.href || '').slice(0, 80)); } }
+      for (const sh of document.adoptedStyleSheets) { try { visit(sh.cssRules, 'OURS'); } catch {} }
+      const r = e.getBoundingClientRect();
+      return [name(e) + ps + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + ' bgi:' + s.backgroundImage.slice(0, 200) + ' bg:' + s.backgroundColor, rules.slice(0, 8)];
+    });
+  }
+  out.webgl = (() => { try { return !!document.createElement('canvas').getContext('webgl'); } catch { return false; } })();
   out.marks = [...document.querySelectorAll('[data-bifrost-ink]')].reduce((m, e) => { const v = e.getAttribute('data-bifrost-ink'); m[v] = (m[v] || 0) + 1; return m; }, {});
   out.scheme = getComputedStyle(document.documentElement).colorScheme + ' / meta ' + ((document.querySelector('meta[name=color-scheme]') || {}).content || '') + ' / dark? ' + matchMedia('(prefers-color-scheme: dark)').matches;
   return JSON.stringify(out);
@@ -52,7 +71,7 @@ try {
     await set('webStyles.dark', run !== 'off');
     await set('webStyles.recolor', run === 'every');
     await sleep(500);
-    for (const [name, url, texts, pics, scrollY] of PAGES) {
+    for (const [name, url, texts, pics, scrollY, extra] of PAGES) {
       try {
         await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), url);
         let id = 0;
@@ -68,7 +87,7 @@ try {
           w.on('console-message', (e, level, message) => { const m = typeof e === 'object' && e.message ? e.message : message; if (/Content.Security|Refused|violat/i.test(String(m))) global.__probeSaid.push(String(m).slice(0, 300)); });
         }, id);
         await sleep(11000);
-        const r = await t.main(async ({ webContents }, [id, js]) => webContents.fromId(id).executeJavaScript(js), [id, LOOK(texts, pics)]);
+        const r = await t.main(async ({ webContents }, [id, js]) => webContents.fromId(id).executeJavaScript(js), [id, LOOK(texts, pics, extra)]);
         for (const [k, v] of Object.entries(JSON.parse(r))) log(run, name, JSON.stringify(k), JSON.stringify(v).slice(0, 3000));
         const said = await t.main(() => global.__probeSaid.slice(0, 8));
         if (said.length) log(run, name, 'console', JSON.stringify(said));
