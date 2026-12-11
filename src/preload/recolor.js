@@ -380,6 +380,10 @@ function makeCore() {
     const key = (tint ? role.toUpperCase() : role) + c[0] + ',' + c[1] + ',' + c[2];
     let out = P.cache.get(key);
     if (!out) { out = mapRgb(P, c, tint ? 'tint' : role); if (P.cache.size > 20000) P.cache.clear(); P.cache.set(key, out); }
+    // (a see-through shadow in crust, on a dark palette: twice as dark as it was, which is how a dark page's own
+    // are; as faint as it was on white, a menu with nothing but a shadow around it — DuckDuckGo's "More" — was
+    // lost on the page, base on base)
+    if (role === 's' && P.dark && a > 0 && a < 1 && out[0] === P.rgb.crust[0] && out[1] === P.rgb.crust[1] && out[2] === P.rgb.crust[2]) return [out[0], out[1], out[2], Math.min(1, Math.round(a * 200) / 100)];
     return [out[0], out[1], out[2], a];
   }
   // See-through dark gray text (Material's rgba(0,0,0,.54) and .87): what it looked like on the page's white is
@@ -869,7 +873,7 @@ function makeCore() {
   // banner), or hardly any dark gray in it.
   function rasterDark(px, w, h) {
     const n = w * h;
-    if (!n || px.length < n * 4) return false;
+    if (!n || px.length < n * 4 || !seeThrough(px, n)) return false;
     let clear = 0, seen = 0, dark = 0;
     const grayOf = (i) => { const a = px[i * 4 + 3], k = 255 / a; return [Math.min(255, px[i * 4 + 2] * k), Math.min(255, px[i * 4 + 1] * k), Math.min(255, px[i * 4] * k), 1]; };
     for (let i = 0; i < n; i++) {
@@ -1022,9 +1026,18 @@ function makeCore() {
   // palette: see-through, two in five of what's drawn gray or more, nearly all of that dark: its dark grays turned,
   // the rest kept. One with more color than that (Gmail's input tools': a gray keyboard among colored icons, which
   // stayed black on the dark toolbar): each icon on it looked at alone (iconParts).
+  function seeThrough(px, n) {
+    const q = Math.max(1, Math.floor(n / 4000));
+    let k = 0, c = 0;
+    for (let i = 0; i < n; i += q) { k++; if (px[i * 4 + 3] < 26) c++; }
+    return c >= k * 0.15;
+  }
   function recolorIcon(P, px, w, h) {
     const n = w * h;
     if (!n || px.length < n * 4) return false;
+    // (an icon is see-through around its glyphs: a picture that isn't, a photo, isn't looked at any further — a
+    // fifth of it at least; counted on a few thousand of its pixels first)
+    if (!seeThrough(px, n)) return false;
     const step = n > 250000 ? Math.ceil(n / 250000) : 1;
     let clear = 0, looked = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0;
     const flat = [0, 0];
@@ -1657,6 +1670,39 @@ function unreadText(win) {
   return { n, low };
 }
 
+// A picture read in the page itself, one the main process can't read (WebP: Google's image server gives Drive's
+// "Google Drive" so, whatever it's asked), where its server lets pages read it (CORS, as Google's does): its
+// pixels as the main process has them (BGRA, its colors times its alpha), and data(), a data: address made of
+// them again once they're changed. null: it can't be read here either.
+function pictureHere(win, url) {
+  return new Promise((resolve) => {
+    let im;
+    try { im = new win.Image(); } catch { resolve(null); return; }
+    const done = (v) => { im.onload = im.onerror = null; resolve(v); };
+    im.crossOrigin = 'anonymous';
+    im.onerror = () => done(null);
+    im.onload = () => {
+      try {
+        const w = im.naturalWidth, h = im.naturalHeight;
+        if (!w || !h || w * h > 1200000) { done(null); return; }
+        const c = win.document.createElement('canvas');
+        c.width = w; c.height = h;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, w, h);
+        const px = d.data;
+        for (let i = 0; i < px.length; i += 4) { const a = px[i + 3], r = px[i]; px[i] = px[i + 2] * a / 255; px[i + 1] = px[i + 1] * a / 255; px[i + 2] = r * a / 255; }
+        done({ w, h, px, data: () => {
+          for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; if (!a) continue; const b = px[i]; px[i] = px[i + 2] * 255 / a; px[i + 1] = px[i + 1] * 255 / a; px[i + 2] = b * 255 / a; }
+          g.putImageData(d, 0, 0);
+          return c.toDataURL('image/png');
+        } });
+      } catch { done(null); }
+    };
+    im.src = url;
+  });
+}
+
 // One of Catppuccin's styles is for this page, and Catppuccin for every site is on for its site (main/web-styles.js
 // styleCheckFor: colors, Catppuccin's backgrounds): does the style take? Its backgrounds (pageBackdrops) are looked
 // at a second after it's parsed, a second after that and once it's loaded; fewer than two in five of them
@@ -2193,7 +2239,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       if (sprites.size >= 40) return;
       e = { n: ++spriteN, data: undefined, waiting: [] };
       sprites.set(url, e);
-      sprite(url).then((data) => {
+      sprite(url).then((data) => (data === 'here' ? pictureHere(win, url).then((p) => (p && core.rasterDark(p.px, p.w, p.h) ? p.data() : null)) : data)).then((data) => {
         e.data = typeof data === 'string' && /^data:image\/(svg\+xml|png);base64,/.test(data) ? data : null;
         const list = e.waiting;
         e.waiting = [];
@@ -2586,8 +2632,9 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if ((r.width <= 64 && r.height <= 64) || r.width > 640 || r.height > 320) { bigSeen.add(img); return; }
     const src = img.currentSrc || img.src || '';
     const svg = /^data:image\/svg\+xml[;,]/i.test(src) || /^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src);
-    // (or a picture of words, a lockup, as wide as a name and no taller than a heading: Drive's "Google Drive")
-    const words = !svg && /^(https?:|data:image\/(png|webp|gif)[;,])/i.test(src) && img.naturalWidth >= img.naturalHeight * 3 && r.height <= 120 && img.naturalWidth <= 4000;
+    // (or a picture of words, a lockup, as wide as a name and no taller than a heading: Drive's "Google Drive",
+    // Gmail's name by its M; not a JPEG, a photo)
+    const words = !svg && /^(https?:|data:image\/(png|webp|gif)[;,])/i.test(src) && !/\.jpe?g(?:[?#]|$)/i.test(src) && img.naturalWidth >= img.naturalHeight * 2 && r.height <= 120 && r.width >= 48 && img.naturalWidth <= 4000;
     if (!svg && !words) { bigSeen.add(img); return; }
     const back = backdropAt(img, r);
     if (back === undefined) return;
@@ -3996,8 +4043,8 @@ function makeEngine(core, win, env) {
     e = { data: null };
     S.icons.set(href, e);
     const icons = S.icons;
-    env.icon(href, S.cfg && S.cfg.key).then((data) => {
-      if (!data || !S.on || S.icons !== icons) return;
+    env.icon(href, S.cfg && S.cfg.key).then((data) => (data === 'here' && S.P ? pictureHere(win, href).then((p) => (p && S.P && core.recolorIcon(S.P, p.px, p.w, p.h) ? p.data() : null)) : data)).then((data) => {
+      if (!data || data === 'here' || !S.on || S.icons !== icons) return;
       if (data.length > ICON_BIG) {
         const name = '--bifrost-icon-' + ++S.iconN;
         const rule = `:root{${name}:url("${data.replace(/["\\\n\r]/g, '')}")}`;
@@ -4026,16 +4073,18 @@ function makeEngine(core, win, env) {
     return null;
   }
   S.iconOf = iconOf;
-  // (bigger than this either way: a picture, not an icon; but a picture of words as wide as a name, no taller —
-  // Drive's "Google Drive" by its mark, 966x156, its gray dim on the dark base)
-  const IMG_MAX = 600;
+  // (an icon's size, at three times its size on the screen: bigger, a picture — a photo of a product, which was
+  // downloaded again by the main process to be looked at; or a picture of words, as wide as a name or wider, no
+  // taller than a heading: Drive's "Google Drive" by its mark, 966x156, Gmail's name by its M, its gray dim on
+  // the dark base. Not a JPEG: a photo, never see-through)
+  const IMG_ICON = 256, IMG_WORDS = 320;
   function imgIcon(img) {
     const src = img.getAttribute('src');
-    if (!src || S.imgRules.has(src)) return;
+    if (!src || S.imgRules.has(src) || /\.jpe?g(?:[?#]|$)|^data:image\/jpe?g/i.test(src)) return;
     const look = () => {
       if (S.imgRules.has(src) || img.getAttribute('src') !== src) return;
       const w = img.naturalWidth, h = img.naturalHeight;
-      if (!w || h > IMG_MAX || (w > IMG_MAX && (w > IMG_MAX * 4 || w < h * 3))) return;
+      if (!w || !h || !((w <= IMG_ICON && h <= IMG_ICON) || (h <= IMG_WORDS && w >= h * 2 && w <= IMG_WORDS * 8))) return;
       S.imgRules.set(src, null);
       S.imgHref.set(src, img.currentSrc || img.src);
       imgRule(src);
