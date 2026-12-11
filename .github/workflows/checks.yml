@@ -9,7 +9,7 @@ on:
 jobs:
   claude:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -28,8 +28,8 @@ jobs:
           ELECTRON: /home/runner/cache/electron-linux/electron
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
-          RUNS: 'dark,every'
-          PROBES: '[["cnn", "https://www.cnn.com/", ["Catch up on today", "DEVELOPING", "Watch"], [".container_lead-plus-headlines .container__headline-text", ".container_lead-plus-headlines__item .container__headline-text", "li.card", "header svg"]], ["drive", "https://drive.google.com/", ["Hi there", "Store and share", "AI-powered"], ["header img, header svg", "img[src*=drive], img[alt*=Drive]", "h1 img, h1 svg, h2 img, h2 svg"]]]'
+          RUNS: 'off,dark,every'
+          PROBES: '[["cnn", "https://www.cnn.com/", ["DEVELOPING", "Catch up on today", "Watch"], [".container_lead-plus-headlines .container__headline-text", "li.card", "header svg"], 900], ["drive", "https://workspace.google.com/products/drive/", ["Hi there", "Store and share", "Drive"], ["header img", "header svg", "img[alt*=Drive], img[src*=drive]"], 0], ["docs", "https://docs.google.com/document/d/14YBYKgk-uSfjfwpKFlp_omgUq5hwMVazy_M965s_1KA/edit", [], [], 0], ["sheets", "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit", [], [], 0], ["youtube", "https://www.youtube.com/", [], [], 0], ["github", "https://github.com/catppuccin/catppuccin", [], [], 0], ["apple", "https://www.apple.com/", [], [], 0], ["google", "https://www.google.com/", [], [], 0], ["wikipedia", "https://en.wikipedia.org/wiki/Rainbow", [], [], 0], ["bbc", "https://www.bbc.com/news", [], [], 0]]'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          timeout 1800 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-300000
+          timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

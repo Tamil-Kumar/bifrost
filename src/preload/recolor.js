@@ -1895,7 +1895,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const rgb = (hex) => { const n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   function css() {
     if (mode.chromium) {
-      return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter([18, 18, 18], [227, 227, 227])}!important}` +
+      // (a part of the page that says it's only light, as CNN's sections do — color-scheme: light only — is one
+      // Chromium's dark mode leaves as it is, light, in a page it darkens all around it: there its dark text
+      // stood on the page's background darkened, and its light boxes stayed. What's in the page has the page's
+      // color-scheme, whichever that is: a page that says it's only light all of it, as Apple's, is left light
+      // all of it. What Bifrost keeps light (keep) more specific.)
+      return `:where(:not(:root)){color-scheme:inherit!important}` +
+        `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter([18, 18, 18], [227, 227, 227])}!important}` +
         // (an SVG in light grays: a CSS filter of its own, as an SVG element doesn't draw at all with a filter
         // from a data: URL; white to about Chromium's dark gray for a page's white)
         `svg[${ATTR}="svg"]{filter:invert(.89)!important}` +

@@ -1,51 +1,83 @@
-// Scratch (not for main): a few real pages in dark mode and in Catppuccin for every site, and what's around some
-// text and pictures on them: each one's chain of elements up, with its colors, background, color-scheme, filter
-// and Bifrost's marks; and a picture of the page. PROBE and SHOT lines in the log.
-import fs from 'node:fs';
+// Scratch (not for main): a few real pages with Bifrost's styles off, in dark mode and in Catppuccin for every site,
+// and what's around some text and pictures on them: each one's chain of elements up, with its colors, background,
+// color-scheme, filter and Bifrost's marks; where the page says its own color-scheme (where it differs from its
+// parent's), the page's console's complaints, and a picture of the page, at its top and further down.
+// PROBE lines and SHOTSTART/SHOT/SHOTEND in the log.
 import { launch, sleep } from './lib.mjs';
 
-const PAGES = JSON.parse(process.env.PROBES || '[]');   // [[name, url, [texts…], [picture selectors…]]]
-const RUNS = (process.env.RUNS || 'dark,every').split(',');
+const PAGES = JSON.parse(process.env.PROBES || '[]');   // [[name, url, [texts…], [picture selectors…], scrollY?]]
+const RUNS = (process.env.RUNS || 'off,dark,every').split(',');
 const log = (...a) => console.log('PROBE', ...a);
 const t = await launch({ profile: 'probe', settings: { onboarding: { done: true }, appearance: { theme: 'mocha' } } });
 const set = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
 const LOOK = (texts, pics) => `(() => {
-  const chain = (e) => { const out = []; for (let x = e, k = 0; x && x.nodeType === 1 && k < 9; x = x.parentElement || (x.parentNode && x.parentNode.host) || null, k++) {
+  const name = (x) => x.localName + (x.id ? '#' + x.id : '') + (x.className && typeof x.className === 'string' ? '.' + x.className.trim().split(/\\s+/).slice(0, 2).join('.') : '');
+  const up = (x) => x.parentElement || (x.parentNode && x.parentNode.host) || null;
+  const chain = (e) => { const out = []; for (let x = e, k = 0; x && x.nodeType === 1 && k < 9; x = up(x), k++) {
     const s = getComputedStyle(x); const a = [...x.attributes].filter((y) => y.name.startsWith('data-bifrost')).map((y) => y.name.slice(13) + '=' + y.value).join(',');
-    out.push(x.localName + (x.id ? '#' + x.id : '') + (x.className && typeof x.className === 'string' ? '.' + x.className.trim().split(/\\s+/).slice(0, 2).join('.') : '') + ' c:' + s.color + ' bg:' + s.backgroundColor + (s.backgroundImage !== 'none' ? ' bi:' + s.backgroundImage.slice(0, 60) : '') + ' cs:' + s.colorScheme + (s.filter !== 'none' ? ' f:' + s.filter.slice(0, 40) : '') + (s.opacity !== '1' ? ' op:' + s.opacity : '') + (s.mixBlendMode !== 'normal' ? ' mb:' + s.mixBlendMode : '') + (a ? ' [' + a + ']' : '')); }
+    out.push(name(x) + ' c:' + s.color + ' bg:' + s.backgroundColor + (s.backgroundImage !== 'none' ? ' bgi:' + s.backgroundImage.slice(0, 80) : '') + ' cs:' + s.colorScheme + (s.filter !== 'none' ? ' f:' + s.filter : '') + (s.opacity !== '1' ? ' o:' + s.opacity : '') + (a ? ' [' + a + ']' : ''));
+  }
     return out; };
   const out = {};
   const all = []; const walk = (root) => { for (const e of root.querySelectorAll('*')) { all.push(e); if (e.shadowRoot) walk(e.shadowRoot); } }; walk(document);
   for (const want of ${JSON.stringify(texts)}) {
-    const el = all.find((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.includes(want)));
-    out[want] = el ? chain(el) : 'none';
+    const el = all.find((e) => e.localName !== 'script' && e.localName !== 'style' && [...e.childNodes].some((n) => n.nodeType === 3 && n.nodeValue.includes(want)));
+    out[want] = el ? [el.getBoundingClientRect().top | 0, chain(el)] : 'none';
   }
   for (const sel of ${JSON.stringify(pics)}) {
-    out[sel] = [...document.querySelectorAll(sel)].slice(0, 4).map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height), (e.currentSrc || e.src || e.getAttribute('href') || '').slice(0, 120), chain(e).slice(0, 4)]; });
+    out[sel] = [...document.querySelectorAll(sel)].slice(0, 5).map((e) => {
+      const r = e.getBoundingClientRect(); const s = getComputedStyle(e);
+      const img = e.localName === 'img' ? ' src:' + (e.currentSrc || e.src || '').slice(0, 110) + ' ok:' + (e.complete && e.naturalWidth > 0) + ' nat:' + e.naturalWidth + 'x' + e.naturalHeight : '';
+      const svg = e.localName === 'svg' ? ' fills:' + [...e.querySelectorAll('path,text,rect,circle,use')].slice(0, 6).map((p) => getComputedStyle(p).fill).join('|') : '';
+      return [Math.round(r.left) + ',' + Math.round(r.top) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height) + img + svg + (s.content !== 'normal' ? ' content:' + s.content.slice(0, 90) : ''), chain(e)];
+    });
   }
+  // (where the page says a color-scheme of its own: an element's differs from its parent's)
+  const said = []; let n = 0;
+  for (const e of all) { const p = up(e); if (!p) continue; const a = getComputedStyle(e).colorScheme, b = getComputedStyle(p).colorScheme; if (a !== b) { n++; if (said.length < 14) said.push(name(e) + ' ' + b + ' -> ' + a); } }
+  out.schemes = [n, said];
   out.marks = [...document.querySelectorAll('[data-bifrost-ink]')].reduce((m, e) => { const v = e.getAttribute('data-bifrost-ink'); m[v] = (m[v] || 0) + 1; return m; }, {});
-  out.scheme = getComputedStyle(document.documentElement).colorScheme + ' / meta ' + ((document.querySelector('meta[name=color-scheme]') || {}).content || '');
+  out.scheme = getComputedStyle(document.documentElement).colorScheme + ' / meta ' + ((document.querySelector('meta[name=color-scheme]') || {}).content || '') + ' / dark? ' + matchMedia('(prefers-color-scheme: dark)').matches;
   return JSON.stringify(out);
 })()`;
+const shot = async (id, label) => {
+  const jpg = await t.main(async ({ webContents }, id) => { const w = webContents.fromId(id); const img = await w.capturePage(); return img.resize({ width: 900 }).toJPEG(60).toString('base64'); }, id);
+  console.log('SHOTSTART ' + label);
+  for (let i = 0; i < jpg.length; i += 4000) console.log('SHOT ' + jpg.slice(i, i + 4000));
+  console.log('SHOTEND');
+};
 try {
   await sleep(3000);
   for (const run of RUNS) {
     await set('webStyles.dark', run !== 'off');
     await set('webStyles.recolor', run === 'every');
     await sleep(500);
-    for (const [name, url, texts, pics] of PAGES) {
+    for (const [name, url, texts, pics, scrollY] of PAGES) {
       try {
         await t.main((_, url) => global.__bifrost.registry.list().find((c) => !c.isPrivate).send('open-url', { url }), url);
         let id = 0;
+        const host = new URL(url).hostname;
         for (let k = 0; k < 300 && !id; k++) {
-          id = await t.main(({ webContents }, host) => { const w = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && w.getURL().includes(host)); return w ? w.id : 0; }, new URL(url).hostname.replace(/^www\./, ''));
+          id = await t.main(({ webContents }, host) => { const w = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && !w.isDestroyed() && w.getURL().includes(host)); return w ? w.id : 0; }, host);
           if (!id) await sleep(100);
         }
         if (!id) { log(run, name, 'no page'); continue; }
-        await sleep(10000);
-        const r = await t.main(async ({ webContents }, [id, js]) => { const w = webContents.fromId(id); const out = await w.executeJavaScript(js); const img = await w.capturePage(); return [out, img.resize({ width: 1000 }).toJPEG(70).toString('base64')]; }, [id, LOOK(texts, pics)]);
-        for (const [k, v] of Object.entries(JSON.parse(r[0]))) log(run, name, JSON.stringify(k), JSON.stringify(v).slice(0, 2500));
-        console.log('SHOT ' + run + '_' + name + ' ' + r[1]);
+        await t.main(({ webContents }, id) => {
+          const w = webContents.fromId(id);
+          global.__probeSaid = [];
+          w.on('console-message', (e, level, message) => { const m = typeof e === 'object' && e.message ? e.message : message; if (/Content.Security|Refused|violat/i.test(String(m))) global.__probeSaid.push(String(m).slice(0, 300)); });
+        }, id);
+        await sleep(11000);
+        const r = await t.main(async ({ webContents }, [id, js]) => webContents.fromId(id).executeJavaScript(js), [id, LOOK(texts, pics)]);
+        for (const [k, v] of Object.entries(JSON.parse(r))) log(run, name, JSON.stringify(k), JSON.stringify(v).slice(0, 3000));
+        const said = await t.main(() => global.__probeSaid.slice(0, 8));
+        if (said.length) log(run, name, 'console', JSON.stringify(said));
+        await shot(id, run + '_' + name);
+        if (scrollY) {
+          await t.main(async ({ webContents }, [id, y]) => webContents.fromId(id).executeJavaScript(`scrollTo(0, ${y})`), [id, scrollY]);
+          await sleep(3500);
+          await shot(id, run + '_' + name + '_down');
+        }
         await t.main(({ webContents }, id) => { const w = webContents.fromId(id); if (w) w.close(); }, id);
         await sleep(500);
       } catch (e) { log(run, name, 'FAILED', (e.stack || e.message).slice(0, 300)); }
@@ -54,4 +86,3 @@ try {
 } finally {
   await t.close().catch(() => {});
 }
-void fs;
