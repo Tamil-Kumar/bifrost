@@ -673,8 +673,9 @@ class WebStyles extends EventEmitter {
 
   // In Chromium's dark mode (makeInk asks): an icon drawn from a sheet of icons in SVG (a sprite: Google's, for
   // Docs' and Sheets' toolbars), which Chromium's dark mode leaves as it is (it turns an SVG it draws whole, not
-  // one it draws a part of), its dark gray glyphs on the page it darkened. Read as icons are, and given back with
-  // its dark grays light (core.svgSheetDark); null for anything else, and where dark mode isn't on.
+  // one it draws a part of), its dark gray glyphs on the page it darkened; a logo or a picture of words in dark
+  // gray (core.rasterDark for one that isn't an SVG: Drive's "Google Drive"). Read as icons are, and given back
+  // with its dark grays light (core.svgSheetDark); null for anything else, and where dark mode isn't on.
   async darkIconFetch(event, url) {
     const wc = event && event.sender;
     if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !url) return null;
@@ -683,9 +684,18 @@ class WebStyles extends EventEmitter {
     if (!isWeb(page)) return null;
     return this.iconKept('dark\u0001' + url, async () => {
       const r = await this.picRead(wc.session, url, page);
-      if (!r || !r.svg) return null;
-      const out = recolorCore().svgSheetDark(r.body.toString('utf8'));
-      return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
+      if (!r) return null;
+      if (r.svg) {
+        const out = recolorCore().svgSheetDark(r.body.toString('utf8'));
+        return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
+      }
+      // (a picture of words: its dark grays light, core.rasterDark)
+      const img = nativeImage.createFromBuffer(r.body);
+      if (img.isEmpty()) return null;
+      const { width, height } = img.getSize();
+      if (!width || !height || width * height > 1200000) return null;
+      const px = img.toBitmap();
+      return recolorCore().rasterDark(px, width, height) ? dataUrl('image/png', nativeImage.createFromBitmap(px, { width, height }).toPNG()) : null;
     });
   }
 
