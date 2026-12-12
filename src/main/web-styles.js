@@ -479,25 +479,25 @@ class WebStyles extends EventEmitter {
     return origin + '\n' + key;
   }
 
+  // (as the page's JSON of them: kept and given back as it is, nothing read or written here)
   irGet(event, key) {
     const k = this.irKey(event, key);
     const e = k && this.irs.get(k);
     if (!e) return null;
     // (used: the newest again)
     this.irs.delete(k); this.irs.set(k, e);
-    return e.nodes;
+    return e.text;
   }
 
-  irPut(event, key, nodes) {
+  irPut(event, key, text) {
     const k = this.irKey(event, key);
-    if (!k || !Array.isArray(nodes)) return;
-    let size = 0;
-    try { size = JSON.stringify(nodes).length; } catch { return; }
+    if (!k || typeof text !== 'string' || text[0] !== '[') return;
+    const size = text.length;
     if (size > 8e6) return;
     // (read again: what was kept before is replaced)
     const was = this.irs.get(k);
     if (was) { this.irs.delete(k); this.irBytes -= was.size; }
-    this.irs.set(k, { nodes, size });
+    this.irs.set(k, { text, size });
     this.irBytes += size;
     for (const [key2, v] of this.irs) {
       if (this.irs.size <= 400 && this.irBytes <= 40e6) break;
@@ -673,8 +673,9 @@ class WebStyles extends EventEmitter {
 
   // In Chromium's dark mode (makeInk asks): an icon drawn from a sheet of icons in SVG (a sprite: Google's, for
   // Docs' and Sheets' toolbars), which Chromium's dark mode leaves as it is (it turns an SVG it draws whole, not
-  // one it draws a part of), its dark gray glyphs on the page it darkened. Read as icons are, and given back with
-  // its dark grays light (core.svgSheetDark); null for anything else, and where dark mode isn't on.
+  // one it draws a part of), its dark gray glyphs on the page it darkened; a logo or a picture of words in dark
+  // gray (core.rasterDark for one that isn't an SVG: Drive's "Google Drive"). Read as icons are, and given back
+  // with its dark grays light (core.svgSheetDark); null for anything else, and where dark mode isn't on.
   async darkIconFetch(event, url) {
     const wc = event && event.sender;
     if (!wc || wc.isDestroyed() || wc.getType() !== 'webview' || !url) return null;
@@ -683,9 +684,18 @@ class WebStyles extends EventEmitter {
     if (!isWeb(page)) return null;
     return this.iconKept('dark\u0001' + url, async () => {
       const r = await this.picRead(wc.session, url, page);
-      if (!r || !r.svg) return null;
-      const out = recolorCore().svgSheetDark(r.body.toString('utf8'));
-      return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
+      if (!r) return null;
+      if (r.svg) {
+        const out = recolorCore().svgSheetDark(r.body.toString('utf8'));
+        return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
+      }
+      // (a picture of words: its dark grays light, core.rasterDark; 'here': one only the page can read, WebP)
+      const img = nativeImage.createFromBuffer(r.body);
+      if (img.isEmpty()) return 'here';
+      const { width, height } = img.getSize();
+      if (!width || !height || width * height > 1200000) return null;
+      const px = img.toBitmap();
+      return recolorCore().rasterDark(px, width, height) ? dataUrl('image/png', nativeImage.createFromBitmap(px, { width, height }).toPNG()) : null;
     });
   }
 
@@ -709,20 +719,26 @@ class WebStyles extends EventEmitter {
     return wait;
   }
 
-  // A picture (a data: address, or read as stylesheets are): { body, svg } (null: none, or too big).
+  // A picture (a data: address, or read as stylesheets are): { body, svg } (null: none, or too big). Not a JPEG:
+  // a photo, never an icon nor a picture of words (it can't be see-through), so not read past what it says it is
+  // (Catppuccin for every site looked at every <img> that small, and a page of products had all of its photos
+  // downloaded again, and looked at, by the main process).
   async picRead(ses, url, page) {
     let body, type;
     const d = /^data:([^;,]*)((?:;[^;,]*)*),/i.exec(url);
     if (d) {
       type = d[1].toLowerCase();
+      if (/jpe?g/.test(type)) return null;
       const raw = url.slice(d[0].length);
       body = /;base64/i.test(d[2]) ? Buffer.from(raw, 'base64') : Buffer.from(decodeURIComponent(raw), 'utf8');
     } else {
+      if (/\.jpe?g(?:[?#]|$)/i.test(url)) return null;
       const r = await this.picDownload(ses, url, page);
       body = r.body;
       type = r.type;
     }
     if (!body || !body.length || body.length > PIC_MAX) return null;
+    if (body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff) return null;
     return { body, svg: /svg/i.test(type) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!doctype[^>]*>\s*)?<svg\b/i.test(body.slice(0, 400).toString('utf8')) };
   }
 
@@ -737,8 +753,10 @@ class WebStyles extends EventEmitter {
       const out = core.svgText(P, body.toString('utf8'));
       return out ? dataUrl('image/svg+xml', Buffer.from(out, 'utf8')) : null;
     }
+    // ('here': a picture the main process can't read, WebP or AVIF — Google's image server gives Drive's lockup as
+    // WebP whatever it's asked — which the page reads itself, if its server lets it: preload/recolor.js)
     const img = nativeImage.createFromBuffer(body);
-    if (img.isEmpty()) return null;
+    if (img.isEmpty()) return 'here';
     const { width, height } = img.getSize();
     if (!width || !height || width * height > 1200000) return null;
     const px = img.toBitmap();
@@ -772,14 +790,17 @@ class WebStyles extends EventEmitter {
       let done = false;
       const end = (fn, v) => { if (done) return; done = true; clearTimeout(timer); fn(v); };
       const req = net.request({ url, session: ses, redirect: 'manual', useSessionCookies: false, credentials: 'omit' });
+      // (what the main process can read: not WebP or AVIF, which an image CDN gives a browser that takes them)
+      try { req.setHeader('Accept', 'image/png,image/svg+xml,image/gif;q=0.9,image/*;q=0.5,*/*;q=0.1'); } catch { /* fine */ }
       const timer = setTimeout(() => { try { req.abort(); } catch { /* gone */ } end(reject, new Error('too slow')); }, 15000);
       req.on('redirect', (status, method, to) => { try { req.abort(); } catch { /* gone */ } end(resolve, { redirect: to }); });
       req.on('response', (res) => {
         const v = res.headers['content-type'];
         const type = String(Array.isArray(v) ? v[0] : v || '');
         if (res.statusCode < 200 || res.statusCode >= 300) { try { req.abort(); } catch { /* gone */ } return end(reject, new Error('answered ' + res.statusCode)); }
-        // (only pictures: a page couldn't show anything else as one either)
+        // (only pictures: a page couldn't show anything else as one either; and not a photo, picRead)
         if (!/^image\//i.test(type)) { try { req.abort(); } catch { /* gone */ } return end(reject, new Error('not a picture')); }
+        if (/^image\/jpe?g/i.test(type)) { try { req.abort(); } catch { /* gone */ } return end(reject, new Error('a photo')); }
         const chunks = [];
         let size = 0;
         res.on('data', (c) => { size += c.length; if (size > PIC_MAX) { try { req.abort(); } catch { /* gone */ } end(reject, new Error('too big')); } else chunks.push(c); });

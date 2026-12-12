@@ -398,7 +398,11 @@ process 1.5, 4 and 9 seconds after a page was ready, and each move to another of
 over, so Classroom stayed white until it was reloaded. A page that says it's "only light" (Apple's) is left as
 it asks, as in Chrome: Apple's headings are over light photos, which Chromium's dark mode leaves light, and they
 were white on them. Where you choose Bifrost's dark mode for its site, its meta tag says plain "light" while
-that's on, and Chromium darkens it. A page one of Catppuccin's styles is for is told dark in dark mode, for the
+that's on, and Chromium darkens it. What's in a page has the page's color-scheme, whichever that is
+(`:where(:not(:root)) { color-scheme: inherit !important }`): CNN's sections say they're only light
+(`color-scheme: light only`), which Chromium's dark mode leaves alone, so in the page it darkened their cards
+stayed light gray and their headlines black; a page that says it's only light all of it is left light all of it
+(a part of one that said plain light was darkened alone). A page one of Catppuccin's styles is for is told dark in dark mode, for the
 style's dark flavor.
 
 Where dark mode is off, websites are told they're light (Settings → Appearance → Websites where dark mode is off:
@@ -415,15 +419,26 @@ leaves a bright or middle-colored background as it is (Hacker News' orange bar, 
 still turns the dark text on it light (white on Purdue's gold, 1.9:1; only in a box with rounded corners does it
 keep that text dark), so text it would turn so keeps the page's own colors there when they read better
 (`color-scheme: only light` on its element, which Chromium's dark mode leaves alone; Chromium's brightness is a
-whole number, so Amazon's yellow, 205.3, is one it leaves), and so does dark text over a big picture, its own
+whole number, so Amazon's yellow, 205.3, is one it leaves; a background drawn in layers is its top one that's
+opaque: Drive's chat bubble draws its white over the colors its border is drawn with, all of them mixed were a
+middle color, and its words were kept dark on the white Chromium darkened), and so does dark text over a big picture, its own
 background or one laid under it in what has the background the text is on (Microsoft's welcome over its light
 photo, inside web components' shadow roots, not its "Business" switch on its own white; under a link laid over a
 whole tile, which draws nothing there); a menu's text that isn't shown yet is looked at again after a click or a
 key. A bigger SVG keeps its colors, so a logo in dark grays was
 lost on the page Chromium darkens (Stack Overflow's, near black on black): it's turned around (inverted, its hues
-turned back, so its orange stays orange), unless it has light grays too (a badge's white letters show) or is on a
-background Chromium leaves; an SVG picture as big with dark grays (Google Workspace's words; Purdue's, which say
-no color, so black) is drawn from a copy with them light, as a sheet of icons is (below). An icon's SVG in light grays is darkened only where what it's in
+turned back, so its orange stays orange), unless its dark grays are all around its light ones (a badge's white
+letters show; Khan Academy's white leaf on a black hexagon, its name in black beside it, is turned) or it's on a
+background Chromium leaves; a stroke too thin to see isn't taken for a light part (npm's logo has a light one a
+fraction of a pixel wide, from a rule for every path, and stayed black). An SVG picture as big with dark grays
+(Google Workspace's words; Purdue's, which say no color, so black) is drawn from a copy with them light, as a
+sheet of icons is (below), and so is a picture of words that isn't an SVG, as wide as twice its height (Drive's
+"Google Drive", Gmail's name by its M: `core.rasterDark`), which the page reads itself where the main process
+can't (WebP, which Google's image server gives Drive's whatever it's asked), if its server lets it (CORS). A
+picture multiplied with what's behind it (`mix-blend-mode: multiply`, as Amazon's product photos are, their
+white taken out over their tiles' light gray) went all dark on the tile Chromium darkened, a black product lost
+in it: it's drawn as it is (`data-bifrost-blend`; in Catppuccin's colors too), unless it's over a picture or on
+a color Chromium leaves. An icon's SVG in light grays is darkened only where what it's in
 and what's drawn under it at its middle (an element laid under it, a ::before) were light, and not in a button or
 a link (BBC's white menu icon, on a white button as BBC's page has it for a dark theme, was turned dark on the
 dark bar); one in black and white both (Notion's logo, a black N on a white tile, which Chromium turned all white)
@@ -435,7 +450,14 @@ Settings → Website styles → Catppuccin for every site. Catppuccin's own styl
 they were written for; every other site gets Catppuccin's colors from `src/preload/recolor.js`, which turns the
 colors a page's stylesheets say into Catppuccin's as the page loads (as Dark Reader's dynamic mode does, with
 Catppuccin's palette): each of the page's stylesheets gets one of Bifrost's after it, adopted (so CSP can't stop
-it), with the same selectors in the same @-rules saying its colors again. A color goes by what it colors (a
+it), with the same selectors in the same @-rules saying its colors again: its colors only, a shorthand said as
+its color longhands (`border: 1px solid #ddd` as its four border colors, a background as its color and its
+pictures), so a later rule of the page that takes part of it away (`border: none`, `outline-style: none`, a
+sprite's `background-position`) still does (said whole, Gmail's toolbar buttons got outlines in the text's color).
+A rule whose color shorthand has a variable in it and a part of it after it (Wikipedia's fade under its menus:
+`background: linear-gradient(…, var(--background-color-base, #fff)); background-repeat: no-repeat`) is one the
+browser can't give back to scripts (its longhands come back empty, and the fade stayed white), so it's read from
+the stylesheet's own text: a `<style>`'s, or the file's, which the main process reads as another site's. A color goes by what it colors (a
 background to base and the surfaces, text to text and the subtexts, a line to the surfaces, a shadow to crust;
 Latte the other way around), how light it is (a light page's white to base, a dark sidebar darker than that) and
 its hue (to the Catppuccin color of the nearest hue: blue, red, peach, yellow, green, teal, sky, sapphire,
@@ -478,7 +500,13 @@ window's white there behind its light letters, and a new tab flashed white while
 Pictures stay as they are, photos and logos, except icons: Google draws most of theirs as black glyphs on
 nothing (a sprite as a background, an `<img>`, an SVG), which don't show on a dark base, so the main process
 reads such a picture (no cookies, as stylesheets) and gives it back in text's colors when it's see-through and
-drawn in one gray. An icon drawn as a mask over its background-color takes text's color; an SVG in three colors
+drawn in one gray (an `<img>` up to 256 pixels each way, or a picture of words as wide as twice its height:
+Drive's "Google Drive", Gmail's name; not a JPEG, a photo, which is never see-through: a page of products had all
+of its photos downloaded again by the main process; one the main process can't read, WebP, the page reads itself
+where its server lets it). Shadows on a dark palette are twice as dark as they were: a menu with nothing but a
+shadow around it (DuckDuckGo's "More") was lost on the page, base on base. An icon drawn as a mask over its background-color takes text's color (looked at once it's shown: asking for the
+styles of an element that isn't has Chromium work them out afresh each time, over every stylesheet, and Docs'
+hidden menus' thousands of icons took two seconds of each load); an SVG in three colors
 or more (a logo) keeps them; white on a one-color icon (Drive's files) is base. A sheet of icons is the exception
 to that (Google's for Docs' and Sheets' toolbars: an 800 KB SVG, a thousand glyphs in one dark gray and a few
 icons in colors, Google's products', and some white; it was kept as a logo is, its glyphs dark gray on the dark

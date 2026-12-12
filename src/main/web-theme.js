@@ -181,9 +181,12 @@ function needKids(want) {
 }
 
 // What one session is told (the page's, or a frame's from another site), as it changes from was to want.
-async function tell(dbg, want, was, sessionId) {
-  if (want.scheme !== was.scheme) await dbg.sendCommand('Emulation.setEmulatedMedia', { features: want.scheme ? [{ name: 'prefers-color-scheme', value: want.scheme }] : [] }, sessionId);
-  if (want.dark !== was.dark) await dbg.sendCommand('Emulation.setAutoDarkModeOverride', want.dark ? { enabled: true } : {}, sessionId);
+// (now: both sent at once, not one after the other's answer)
+async function tell(dbg, want, was, sessionId, now = false) {
+  const a = want.scheme !== was.scheme ? dbg.sendCommand('Emulation.setEmulatedMedia', { features: want.scheme ? [{ name: 'prefers-color-scheme', value: want.scheme }] : [] }, sessionId) : null;
+  if (a && !now) await a;
+  const b = want.dark !== was.dark ? dbg.sendCommand('Emulation.setAutoDarkModeOverride', want.dark ? { enabled: true } : {}, sessionId) : null;
+  await Promise.all([a, b].filter(Boolean));
 }
 
 // A frame from another site runs in a process of its own (Chromium's site isolation), which what the page's
@@ -202,11 +205,14 @@ function watchKids(wc) {
       const dbg = wc.debugger;
       const frame = params.targetInfo && params.targetInfo.type === 'iframe';
       if (frame) kids.get(wc).add(id);
+      // (its frames attached to first; then what it's told is said at once, and it goes on right after, without
+      // waiting on those answers: it does them in order, so it's told before anything of it runs — while the main
+      // process is busy, a frame held for three round trips held its page up, and a page that waits for it)
       (async () => {
         try {
           if (frame) {
             await dbg.sendCommand('Target.setAutoAttach', AUTO, id);
-            await tell(dbg, state.get(wc) || NONE, NONE, id);
+            tell(dbg, state.get(wc) || NONE, NONE, id, true).catch(() => {});
           }
         } catch { /* gone already */ } finally {
           // (always let it go on: a frame held is a frame that never shows)
@@ -285,13 +291,20 @@ async function emulate(wc, url, { force = false } = {}) {
   try {
     if (want.scheme || want.dark) {
       TD.use(wc, 'theme');
+      // (its frames from other sites attached to as it starts, before what the page is told has been answered: a
+      // frame that started in between wasn't held to be told first, and was drawn light once; and while the tests'
+      // driver was attached too, one starting just as Bifrost attached could be left waiting, its page never loaded)
+      let auto = null;
+      if (want.kids) {
+        watchKids(wc);
+        if (!attaching.has(wc)) { attaching.add(wc); auto = dbg.sendCommand('Target.setAutoAttach', AUTO); auto.catch(() => {}); }
+      }
       // (from scratch when forced: what it has may not be what Bifrost last said; NONE says both)
       await tell(dbg, want, force ? { scheme: undefined, dark: undefined } : was);
       // (frames from other sites: while Chromium's dark mode is on, or the page is told other than Chromium's own
       // setting says; else they get that, as the page did before Bifrost told it)
       if (want.kids) {
-        watchKids(wc);
-        if (!attaching.has(wc)) { attaching.add(wc); await dbg.sendCommand('Target.setAutoAttach', AUTO); }
+        if (auto) await auto;
         await tellKids(wc, want, was);
       } else await letKidsGo(wc, was);
     } else if (dbg.isAttached() && ((known && (known.scheme || known.dark)) || force)) {

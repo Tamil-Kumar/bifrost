@@ -380,6 +380,10 @@ function makeCore() {
     const key = (tint ? role.toUpperCase() : role) + c[0] + ',' + c[1] + ',' + c[2];
     let out = P.cache.get(key);
     if (!out) { out = mapRgb(P, c, tint ? 'tint' : role); if (P.cache.size > 20000) P.cache.clear(); P.cache.set(key, out); }
+    // (a see-through shadow in crust, on a dark palette: twice as dark as it was, which is how a dark page's own
+    // are; as faint as it was on white, a menu with nothing but a shadow around it — DuckDuckGo's "More" — was
+    // lost on the page, base on base)
+    if (role === 's' && P.dark && a > 0 && a < 1 && out[0] === P.rgb.crust[0] && out[1] === P.rgb.crust[1] && out[2] === P.rgb.crust[2]) return [out[0], out[1], out[2], Math.min(1, Math.round(a * 200) / 100)];
     return [out[0], out[1], out[2], a];
   }
   // See-through dark gray text (Material's rgba(0,0,0,.54) and .87): what it looked like on the page's white is
@@ -536,6 +540,149 @@ function makeCore() {
     try { return 'url("' + new URL(u, base).href.replace(/["\\\n]/g, (c) => '\\' + c.charCodeAt(0).toString(16) + ' ') + '")'; } catch { return null; }
   }
 
+  // ---------------------------------------------------------------- shorthands: their colors alone
+  // Bifrost's copy of a rule comes after the page's stylesheets, so a shorthand in it would set again everything
+  // the shorthand sets (a border's width and style, a background picture's place, an underline's line) over the
+  // page's later rules that change one of those: Gmail's toolbar buttons, whose borders a later rule takes away
+  // (border-width: 0; or border: none, which the browser writes back as border-style: none…), got them back, in
+  // the text's color. So a shorthand is written as its color longhand alone, and a background as its color and
+  // its pictures (turned too): what else it says stays the page's own.
+  const LONG = new Map(Object.entries({
+    border: 'border-color', 'border-top': 'border-top-color', 'border-right': 'border-right-color', 'border-bottom': 'border-bottom-color',
+    'border-left': 'border-left-color', 'border-block': 'border-block-color', 'border-block-start': 'border-block-start-color',
+    'border-block-end': 'border-block-end-color', 'border-inline': 'border-inline-color', 'border-inline-start': 'border-inline-start-color',
+    'border-inline-end': 'border-inline-end-color', outline: 'outline-color', 'column-rule': 'column-rule-color',
+    'text-decoration': 'text-decoration-color', 'text-emphasis': 'text-emphasis-color', '-webkit-text-stroke': '-webkit-text-stroke-color',
+  }));
+  const WIDE = new Set(['inherit', 'initial', 'unset', 'revert', 'revert-layer']);
+  const COLOR_WORD = new Set(['transparent', 'currentcolor', '-webkit-focus-ring-color', 'accentcolor', 'accentcolortext']);
+  const COLOR_CALL = new Set([...COLOR_FN, 'color-mix', 'light-dark', 'contrast-color']);
+  const IMAGE_CALL = /^(?:-webkit-)?(?:repeating-)?(?:linear|radial|conic)-gradient$|^-webkit-gradient$|^(?:-webkit-)?image-set$|^(?:-webkit-)?cross-fade$|^url$|^image$|^paint$|^-webkit-canvas$|^(?:-moz-)?element$/;
+  // s's parts at its top level (not inside brackets or quotes): its layers (comma) or its words.
+  function topParts(s, comma) {
+    const out = [];
+    let depth = 0, start = 0;
+    const n = s.length;
+    for (let j = 0; j <= n; j++) {
+      const c = j < n ? s.charCodeAt(j) : -1;
+      if (c === 34 || c === 39) { j = quoteEnd(s, j) - 1; continue; }
+      if (c === 92) { j++; continue; }
+      if (c === 40) depth++;
+      else if (c === 41) depth--;
+      else if (c === -1 || (depth === 0 && (comma ? c === 44 : c === 32 || (c >= 9 && c <= 13)))) {
+        const p = s.slice(start, j).trim();
+        if (comma || p) out.push(p);
+        start = j + 1;
+      }
+    }
+    return out;
+  }
+  function callName(t) {
+    const k = t.indexOf('(');
+    return k > 0 && t.charCodeAt(t.length - 1) === 41 ? t.slice(0, k).toLowerCase() : '';
+  }
+  const isVarWord = (t) => callName(t) === 'var';
+  function isColorWord(t) {
+    if (t.charCodeAt(0) === 35) return !!hex(t.slice(1));
+    const f = callName(t);
+    if (f) return COLOR_CALL.has(f);
+    const w = t.toLowerCase();
+    return !!NAMED[w] || COLOR_WORD.has(w);
+  }
+  function isImageWord(t) { const f = callName(t); return f ? IMAGE_CALL.test(f) : t.toLowerCase() === 'none'; }
+  // A shorthand's declaration as its color longhand ([[property, value, part]]), or null when it isn't one that
+  // has one. part '': value is the color (or the pictures) it says; 'p' (a border's…), 'q' (a background's) and
+  // 'i' (a background's pictures): a variable in it may hold them, value is the shorthand's (colorPart, imagePart).
+  function longhands(p, v) {
+    const long = LONG.get(p);
+    if (!long && p !== 'background') return null;
+    const w = v.trim().toLowerCase();
+    if (WIDE.has(w)) return long ? [[long, w, '']] : [['background-color', w, ''], ['background-image', w, '']];
+    if (long) {
+      let color = null, vars = false;
+      for (const t of topParts(v, false)) { if (isVarWord(t)) vars = true; else if (!color && isColorWord(t)) color = t; }
+      if (color) return [[long, color, '']];
+      return vars ? [[long, v, 'p']] : [[long, 'currentcolor', '']];
+    }
+    const layers = topParts(v, true);
+    const imgs = [];
+    let color = null, vars = false;
+    for (let i = 0; i < layers.length; i++) {
+      let img = null;
+      for (const t of topParts(layers[i], false)) {
+        if (isVarWord(t)) vars = true;
+        else if (!img && isImageWord(t)) img = t;
+        else if (i === layers.length - 1 && !color && isColorWord(t)) color = t;
+      }
+      imgs.push(img || 'none');
+    }
+    if (vars) return [color ? ['background-color', color, ''] : ['background-color', v, 'q'], ['background-image', v, 'i']];
+    return [['background-color', color || 'transparent', ''], ['background-image', imgs.join(', '), '']];
+  }
+  // The color in a shorthand's value where a variable may hold it (border: var(--w) solid var(--c)), turned for
+  // role: the one written in it; or else its variables' (each has a twin, role + 'p', that holds the color in its
+  // value, this again, or nothing when it has none: then the next one's); or else, where Bifrost knows none of
+  // them, the last one's own value (a color, nearly always: if not, the browser takes it as none); or else the
+  // browser's own (bg: a background's). def: a variable's own value, for its twin: nothing when it has none.
+  function colorPart(P, value, role, o, def, bg) {
+    const layers = topParts(value, true);
+    const words = topParts(layers[layers.length - 1], false);
+    if (def && words.length === 1 && WIDE.has(words[0].toLowerCase())) return words[0];
+    const tail = def ? '' : words.filter(isVarWord).pop() || '';
+    return colorChain(P, words, role, o, tail) || (def ? 'initial' : bg ? 'transparent' : 'currentcolor');
+  }
+  function colorChain(P, words, role, o, tail) {
+    for (const t of words) if (!isVarWord(t) && isColorWord(t)) return rewrite(P, t, role, o);
+    let out = tail;
+    for (let i = words.length - 1; i >= 0; i--) {
+      const ref = varName(words[i]);
+      if (!ref) continue;
+      const code = role + 'p';
+      if (o.uses) o.uses.push([ref[0], code]);
+      // (its fallback, for where it isn't set: the color in that, or else the next one's)
+      let fb = out;
+      if (ref[1] != null) { const fl = topParts(ref[1], true); fb = colorChain(P, topParts(fl[fl.length - 1], false), role, o, out); }
+      out = 'var(' + twin(ref[0], code) + (fb ? ', ' + fb : '') + ')';
+    }
+    return out;
+  }
+  // A background's pictures where a variable may hold them: each layer's, as colorPart finds its color. (Where
+  // Bifrost knows none of a layer's variables, the last one's own value: but not for the last of several layers,
+  // which is nearly always the background's color, a variable's, and a color there makes the whole list wrong,
+  // taking every layer's picture away: Docs' share button lost its own so. That one's none.)
+  function imagePart(P, value, role, o, def) {
+    const layers = topParts(value, true);
+    if (def && layers.length === 1 && WIDE.has(layers[0].toLowerCase())) return layers[0];
+    const out = [];
+    layers.forEach((l, i) => {
+      const words = topParts(l, false);
+      const tail = def ? '' : layers.length > 1 && i === layers.length - 1 ? 'none' : words.filter(isVarWord).pop() || '';
+      out.push(imageChain(P, words, role, o, tail) || 'none');
+    });
+    return out.join(', ');
+  }
+  function imageChain(P, words, role, o, tail) {
+    for (const t of words) if (!isVarWord(t) && isImageWord(t)) return rewrite(P, t, role, o);
+    let out = tail;
+    for (let i = words.length - 1; i >= 0; i--) {
+      const ref = varName(words[i]);
+      if (!ref) continue;
+      const code = role + 'i';
+      if (o.uses) o.uses.push([ref[0], code]);
+      const fb = ref[1] != null ? imageChain(P, topParts(topParts(ref[1], true)[0], false), role, o, out) : out;
+      out = 'var(' + twin(ref[0], code) + (fb ? ', ' + fb : '') + ')';
+    }
+    return out;
+  }
+  // var(--name, fallback) -> [name, fallback (null when none)]; null when it isn't one.
+  function varName(t) {
+    if (!isVarWord(t)) return null;
+    const inner = t.slice(t.indexOf('(') + 1, -1);
+    const k = topComma(inner);
+    const name = (k < 0 ? inner : inner.slice(0, k)).trim();
+    return /^--[^\s,()]+$/.test(name) ? [name, k < 0 ? null : inner.slice(k + 1)] : null;
+  }
+
   // A CSS value with its colors turned for role (and its variables pointed at their twins for it).
   // o: { base (the stylesheet's address, for its url()s), uses (an array: [name, code] of the variables it uses
   // gets pushed; null to not look), map (false: only look) }.
@@ -592,7 +739,7 @@ function makeCore() {
       const svg = svgUrl(P, inner);
       if (svg) return svg;
       // (a picture that's an icon: in text's colors, once the main process has made it so: o.icon)
-      if (o.icon) { const got = o.icon(urlOf(inner, o.base)); if (got) return got; }
+      if (o.icon) { const href = urlOf(inner, o.base); if (o.hrefs) o.hrefs.push(href); const got = o.icon(href); if (got) return got; }
       return absUrl(inner, o.base) || whole;
     }
     if (name === 'var') return varRef(P, inner, role, '', o);
@@ -720,6 +867,34 @@ function makeCore() {
     return svgTurn(body, (c) => (darkGray(c) ? around(c) : null), around([0, 0, 0, 1]));
   }
 
+  // The same for a picture of words that isn't an SVG (a lockup: Drive's "Google Drive" by its mark, in Google's
+  // gray, a PNG), as the main process reads it (BGRA, its colors times its alpha): its dark grays light, as
+  // svgSheetDark turns them, its colors kept. false where it isn't one: little of it see-through (a photo, a
+  // banner), or hardly any dark gray in it.
+  function rasterDark(px, w, h) {
+    const n = w * h;
+    if (!n || px.length < n * 4 || !seeThrough(px, n)) return false;
+    let clear = 0, seen = 0, dark = 0;
+    const grayOf = (i) => { const a = px[i * 4 + 3], k = 255 / a; return [Math.min(255, px[i * 4 + 2] * k), Math.min(255, px[i * 4 + 1] * k), Math.min(255, px[i * 4] * k), 1]; };
+    for (let i = 0; i < n; i++) {
+      const a = px[i * 4 + 3];
+      if (a < 26) { clear++; continue; }
+      seen++;
+      if (a >= 128 && darkGray(grayOf(i))) dark++;
+    }
+    if (clear < n * 0.2 || !seen || dark < seen * 0.15) return false;
+    for (let i = 0; i < n; i++) {
+      const a = px[i * 4 + 3];
+      if (!a) continue;
+      const c = grayOf(i);
+      if (!darkGray(c)) continue;
+      const y = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]) / 255;
+      const v = Math.round((227 - 209 * y ** 1.5) * a / 255);
+      px[i * 4] = v; px[i * 4 + 1] = v; px[i * 4 + 2] = v;
+    }
+    return true;
+  }
+
   // ---------------------------------------------------------------- a text caret
   // A text caret a page draws itself, a thin bar (Docs' .kix-cursor-caret, CodeMirror's .CodeMirror-cursor and
   // .cm-cursor, Ace's .ace_cursor, Monaco's .cursor): its border or background is text's color, not a line's or a
@@ -769,18 +944,103 @@ function makeCore() {
   }
   const isColor = (c) => !!c && hueOf(c).colorful > 0.5;
 
+  // A sheet of icons in several colors, each icon on it (the pixels that touch, eight ways) looked at alone as
+  // recolorIcon looks at a whole picture: one in grays that wouldn't show (dark on a dark palette, light on a
+  // light one) turned whole; one with dark grays and a little color (a dark palette's) its dark grays turned; a
+  // colored one kept, and a photo (opaque, bigger than an icon) and anything bigger than 128 pixels. A mask of
+  // what to turn (1: all of it; 2: its dark grays), or null when nothing is.
+  // Whether what's drawn is flat, as a glyph is (one color, its edges aside), not a photo, whose pixels each differ
+  // from the next: of pairs of opaque pixels side by side (flat: [pairs, how many differ], steps counts pixel i
+  // and the next), under three in ten differ.
+  function steps(px, i, flat) {
+    const o = i * 4;
+    if (px[o + 7] !== 255) return;
+    flat[0]++;
+    if (px[o] !== px[o + 4] || px[o + 1] !== px[o + 5] || px[o + 2] !== px[o + 6]) flat[1]++;
+  }
+  const glyphy = (flat) => flat[0] < 50 || flat[1] <= flat[0] * 0.3;
+  function iconParts(P, px, w, h) {
+    const n = w * h;
+    if (n > 1200000) return null;
+    const id = new Int32Array(n).fill(-1);
+    const stack = new Int32Array(n);
+    const memo = new Map();
+    const parts = [];
+    for (let s = 0; s < n; s++) {
+      if (id[s] !== -1 || !px[s * 4 + 3]) continue;
+      const me = parts.length;
+      const flat = [0, 0];
+      let x0 = w, y0 = h, x1 = 0, y1 = 0, count = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0, sp = 0;
+      stack[sp++] = s;
+      id[s] = me;
+      while (sp) {
+        const i = stack[--sp];
+        const x = i % w, y = (i - x) / w;
+        count++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+        const a = px[i * 4 + 3];
+        if (a >= 128) {
+          const k = 255 / a;
+          const r = Math.min(255, px[i * 4 + 2] * k), g = Math.min(255, px[i * 4 + 1] * k), b = Math.min(255, px[i * 4] * k);
+          const key = (r >> 3) << 10 | (g >> 3) << 5 | (b >> 3);
+          let lab = memo.get(key);
+          if (!lab) { lab = toLab(r, g, b); memo.set(key, lab); }
+          if (a === 255 && x + 1 < w) steps(px, i, flat);
+          seen++;
+          if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
+          sumL += lab[0];
+        }
+        for (let dy = -1; dy <= 1; dy++) {
+          const yy = y + dy;
+          if (yy < 0 || yy >= h) continue;
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx;
+            if (xx < 0 || xx >= w) continue;
+            const j = yy * w + xx;
+            if (id[j] === -1 && px[j * 4 + 3]) { id[j] = me; stack[sp++] = j; }
+          }
+        }
+      }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, side = Math.max(bw, bh);
+      let turn = 0;
+      if (seen >= 4 && side <= 128 && !(side > 48 && count > bw * bh * 0.92)) {
+        if (neutral >= seen * 0.9) { const L = sumL / seen; if ((P.dark ? L < 0.62 : L > 0.6) && glyphy(flat)) turn = 1; }
+        else if (P.dark && neutral >= seen * 0.4 && darkN >= neutral * 0.75) turn = 2;
+      }
+      parts.push(turn);
+    }
+    if (!parts.some((t) => t)) return null;
+    const mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) if (id[i] >= 0) mask[i] = parts[id[i]];
+    return mask;
+  }
+
   // A picture that's an icon, drawn in text's colors where it wouldn't show as it is (a black glyph on a
   // see-through background, on a dark page; a white one on a light page): px, its pixels (BGRA, alpha
   // premultiplied, as Chromium keeps a picture), are changed in place, and true. false for anything else: a
   // photo, a logo, a picture with a background of its own, an icon that shows as it is.
   //   A sheet of icons (a sprite: Docs' comment icons, black glyphs beside green ticks and white ones) on a dark
   // palette: see-through, two in five of what's drawn gray or more, nearly all of that dark: its dark grays turned,
-  // the rest kept.
+  // the rest kept. One with more color than that (Gmail's input tools': a gray keyboard among colored icons, which
+  // stayed black on the dark toolbar): each icon on it looked at alone (iconParts).
+  function seeThrough(px, n) {
+    const q = Math.max(1, Math.floor(n / 4000));
+    let k = 0, c = 0;
+    for (let i = 0; i < n; i += q) { k++; if (px[i * 4 + 3] < 26) c++; }
+    return c >= k * 0.15;
+  }
   function recolorIcon(P, px, w, h) {
     const n = w * h;
     if (!n || px.length < n * 4) return false;
+    // (an icon is see-through around its glyphs: a picture that isn't, a photo, isn't looked at any further — a
+    // fifth of it at least; counted on a few thousand of its pixels first)
+    if (!seeThrough(px, n)) return false;
     const step = n > 250000 ? Math.ceil(n / 250000) : 1;
     let clear = 0, looked = 0, seen = 0, neutral = 0, darkN = 0, sumL = 0;
+    const flat = [0, 0];
     for (let i = 0; i < n; i += step) {
       looked++;
       const a = px[i * 4 + 3];
@@ -791,25 +1051,31 @@ function makeCore() {
       seen++;
       if (Math.hypot(lab[1], lab[2]) < 0.04) { neutral++; if (lab[0] < 0.6) darkN++; }
       sumL += lab[0];
+      if (a === 255 && (i + 1) % w) steps(px, i, flat);
     }
     if (seen < 6 || clear < looked * 0.2) return false;
-    let only = false;
+    let only = false, mask = null;
     if (neutral < seen * 0.9) {
-      if (!P.dark || neutral < seen * 0.4 || darkN < neutral * 0.75) return false;
-      only = true;
+      if (P.dark && neutral >= seen * 0.4 && darkN >= neutral * 0.75) only = true;
+      else if (!(mask = iconParts(P, px, w, h))) return false;
     } else {
       const L = sumL / seen;
-      if (P.dark ? L >= 0.62 : L <= 0.6) return false;
+      // (all grays, but not a sheet of glyphs that wouldn't show, taken whole: lighter on the whole — Gmail's input
+      // tools', black glyphs beside light keys, stayed black — or not flat, as a glyph is (a photo in grays, a
+      // round one with see-through corners): each icon on it alone)
+      if ((P.dark ? L >= 0.62 : L <= 0.6) || !glyphy(flat)) { if (!(mask = iconParts(P, px, w, h))) return false; }
     }
     const memo = new Map();
     for (let i = 0; i < n; i++) {
       const o = i * 4, a = px[o + 3];
-      if (!a) continue;
+      if (!a || (mask && !mask[i])) continue;
       const k = 255 / a;
       const r = Math.min(255, Math.round(px[o + 2] * k)), g = Math.min(255, Math.round(px[o + 1] * k)), b = Math.min(255, Math.round(px[o] * k));
-      const key = (r >> 2) << 12 | (g >> 2) << 6 | (b >> 2);
+      // (all of it: 1; its dark grays: 2)
+      const part = mask ? mask[i] : only ? 2 : 1;
+      const key = ((r >> 2) << 12 | (g >> 2) << 6 | (b >> 2)) * 4 + part;
       let m = memo.get(key);
-      if (m === undefined) { m = only && !darkGray([r, g, b, 1]) ? null : mapColor(P, [r, g, b, 1], 't'); memo.set(key, m); }
+      if (m === undefined) { m = part === 2 && !darkGray([r, g, b, 1]) ? null : mapColor(P, [r, g, b, 1], 't'); memo.set(key, m); }
       if (!m) continue;
       px[o] = Math.round(m[2] * a / 255); px[o + 1] = Math.round(m[1] * a / 255); px[o + 2] = Math.round(m[0] * a / 255);
     }
@@ -938,26 +1204,34 @@ function makeCore() {
   }
 
   // A variable's twin's value: the variable's own value, turned for code (role, and form when it holds numbers).
+  // (role + 'p', role + 'i': the color in it, its pictures, colorPart and imagePart)
   function twinValue(P, value, code, o = {}) {
+    const k = code[1];
+    if (k === 'p') return colorPart(P, value, code[0], o, true);
+    if (k === 'i') return imagePart(P, value, code[0], o, true);
     return code.length > 1 ? parts(P, value, code, o) : rewrite(P, value, code, o);
   }
 
   // The same, remembered (a site says the same colors thousands of times): the value turned, and the variables
   // it uses ([name, code]), pushed onto o.uses when that's given. kind 'v': a property's value for role; 't': a
-  // twin's value for code.
+  // twin's value for code; 'p', 'q', 'i': the color in a shorthand's value, a background's, a background's
+  // pictures (longhands).
   function cached(P, kind, value, code, o = {}) {
     const hasUrl = value.indexOf('url(') >= 0 || value.indexOf('URL(') >= 0;
     const key = kind + code + '\u0001' + (hasUrl ? (o.base || '') + '\u0001' + (o.icon ? 'i' + (o.iv || 0) : '') + '\u0001' : '') + value;
     let hit = P.values.get(key);
     if (!hit) {
       const uses = value.indexOf('var(') >= 0 ? [] : null;
-      const opts = { base: o.base, uses, icon: hasUrl ? o.icon : null };
-      const out = kind === 't' ? twinValue(P, value, code, opts) : rewrite(P, value, code, opts);
-      hit = { out, uses };
+      // (and the pictures it asked o.icon for, given to o.hrefs each time: icons(), which stylesheets use which)
+      const opts = { base: o.base, uses, icon: hasUrl ? o.icon : null, hrefs: hasUrl && o.icon ? [] : null };
+      const out = kind === 'v' ? rewrite(P, value, code, opts) : kind === 't' ? twinValue(P, value, code, opts)
+        : kind === 'i' ? imagePart(P, value, code, opts, false) : colorPart(P, value, code, opts, false, kind === 'q');
+      hit = { out, uses, hrefs: opts.hrefs && opts.hrefs.length ? opts.hrefs : null };
       if (P.values.size > 50000) P.values.clear();
       P.values.set(key, hit);
     }
     if (o.uses && hit.uses) for (const u of hit.uses) o.uses.push(u);
+    if (o.hrefs && hit.hrefs) for (const h of hit.hrefs) o.hrefs.add(h);
     return hit.out;
   }
 
@@ -987,11 +1261,15 @@ function makeCore() {
       let v = decl.slice(colon + 1);
       let imp = false;
       if (v.indexOf('!') >= 0) { const m = /!\s*important\s*$/i.exec(v); if (m) { imp = true; v = v.slice(0, m.index); } }
-      out.push([p, v.trim(), imp]);
+      v = v.trim();
       // (and background-clip: text inside the shorthand, which is how CSSOM writes it: "background: linear-gradient(…) text")
       if (p === 'background' && /text/i.test(v) && clipsText(v)) out.push(['background-clip', 'text', false]);
+      // (a shorthand as its color longhand: longhands; keyframes, which replace the page's, are written whole)
+      const lh = all ? null : longhands(p, v);
+      if (lh) { for (const [lp, lv, part] of lh) out.push(part ? [lp, lv, imp, part] : [lp, lv, imp]); continue; }
+      out.push([p, v, imp]);
     }
-    if (masked && out.some((d) => d[0] === 'background' || d[0] === 'background-color')) out.push(['-bifrost-masked', '', false]);
+    if (masked && out.some((d) => d[0] === 'background-color')) out.push(['-bifrost-masked', '', false]);
     return out;
   }
   // A background shorthand's own "text" (not one inside a function or a string): its background-clip.
@@ -1020,6 +1298,70 @@ function makeCore() {
     return out;
   }
 
+  // A rule whose color shorthand has a variable in it and a part of it said again after it in the same rule
+  // (Wikipedia's fade under its menus: background: linear-gradient(…, var(--background-color-base, #fff));
+  // background-repeat: no-repeat): the browser can't write the shorthand back, and writes its longhands with
+  // nothing in them ("background-color: ;"), so what it said is lost to what reads it — the fade stayed white.
+  // lost(body): whether a rule's text as the browser writes it has such colors. rawBlocks(text): a stylesheet's
+  // own text's style rules with a variable in them, [selector, declarations], where they can be read again
+  // (inside @media, @supports, @layer… too; not one with rules nested in it).
+  const LOST = /(?:^|;)\s*(?:background-(?:color|image)|border-(?:top|right|bottom|left|block-start|block-end|inline-start|inline-end)-color|outline-color|text-decoration-color|column-rule-color|text-emphasis-color|-webkit-text-stroke-color)\s*:\s*(?:;|$)/i;
+  const lost = (body) => LOST.test(body);
+  const LOST_SHORT = /^(?:background|border(?:-(?:top|right|bottom|left|block|inline|block-start|block-end|inline-start|inline-end|color))?|outline|text-decoration|text-emphasis|column-rule|-webkit-text-stroke)$/;
+  // (a rule's own text that the browser can't write back so: a color shorthand with a variable in it, and a part
+  // of it said after it)
+  function rawLost(body) {
+    const list = splitDecls(body.replace(/\/\*[\s\S]*?\*\//g, ''));
+    const shorts = [];
+    for (const decl of list) {
+      const colon = decl.indexOf(':');
+      if (colon < 0) continue;
+      const p = decl.slice(0, colon).trim().toLowerCase();
+      for (const q of shorts) if (p.startsWith(q + '-') || (q === 'border' && /^border-(?:top|right|bottom|left|width|style|color|image|block|inline)/.test(p)) || (q === 'border-color' && /^border-[a-z-]+-color$/.test(p))) return true;
+      if (LOST_SHORT.test(p) && decl.indexOf('var(', colon) >= 0) shorts.push(p);
+    }
+    return false;
+  }
+  function rawBlocks(text) {
+    const out = [];
+    const n = text.length;
+    let i = 0, start = 0, depth = 0;
+    const skip = (j) => {
+      const c = text.charCodeAt(j);
+      if (c === 47 && text.charCodeAt(j + 1) === 42) { const e = text.indexOf('*/', j + 2); return e < 0 ? n : e + 2; }
+      if (c === 34 || c === 39) return quoteEnd(text, j);
+      if (c === 92) return j + 2;
+      return -1;
+    };
+    while (i < n) {
+      const k = skip(i);
+      if (k >= 0) { i = k; continue; }
+      const c = text.charCodeAt(i);
+      if (c === 123) {
+        const prelude = text.slice(start, i).replace(/\/\*[\s\S]*?\*\//g, '').trim();
+        // (an @-rule around others: inside it)
+        if (prelude.charCodeAt(0) === 64) { depth++; i++; start = i; continue; }
+        let d = 1, j = i + 1, nested = false;
+        while (j < n && d) {
+          const q = skip(j);
+          if (q >= 0) { j = q; continue; }
+          const e = text.charCodeAt(j);
+          if (e === 123) { d++; nested = true; } else if (e === 125) d--;
+          j++;
+        }
+        const body = text.slice(i + 1, j - 1);
+        if (!nested && prelude && body.indexOf('var(') >= 0) out.push([prelude, body]);
+        i = j; start = j;
+        continue;
+      }
+      if (c === 125) { if (depth) depth--; i++; start = i; continue; }
+      // (a statement: @import, @charset, @layer a, b;)
+      if (c === 59) { i++; start = i; continue; }
+      i++;
+    }
+    return out;
+  }
+
   // scrollbar-color: "thumb track": the thumb a line, the track a background.
   function scrollbar(P, value, o) {
     const v = value.trim();
@@ -1030,8 +1372,8 @@ function makeCore() {
 
   return {
     parse, format, prepare, mapColor, rewrite, twinValue, cached, parts, scrollbar, declarations, twin, curve, rampAt, fromLab, toLab, lum, ratio,
-    svgText, svgSheetDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
-    ROLE, SHORT, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
+    svgText, svgSheetDark, rasterDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
+    longhands, topParts, lost, rawLost, rawBlocks, ROLE, SHORT, LONG, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
   };
 }
 
@@ -1081,8 +1423,10 @@ function startEngine() {
     cssNow: (url) => { try { return ipcRenderer.sendSync('recolor:css-now', url); } catch { return null; } },
     css: (url) => ipcRenderer.invoke('recolor:css', url).catch(() => null),
     // what was read of a big stylesheet on an earlier page of this site (irOf's nodes), and keeping it for the next
-    irGet: (key) => { try { return ipcRenderer.sendSync('recolor:ir-get', key); } catch { return null; } },
-    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, nodes); } catch { /* too big to send */ } },
+    // (as JSON: the main process keeps and gives back text, which costs it nothing to pass on, where nodes by
+    // the hundred thousand cost it a copy each way, and the page waits for the one back)
+    irGet: (key) => { try { const t = ipcRenderer.sendSync('recolor:ir-get', key); return typeof t === 'string' ? JSON.parse(t) : null; } catch { return null; } },
+    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, JSON.stringify(nodes)); } catch { /* too big to send */ } },
     // a picture that may be an icon: it in text's colors (a data: address), or null
     icon: (url) => ipcRenderer.invoke('recolor:icon', url).catch(() => null),
     pageWorld: (func) => contextBridge.executeInMainWorld({ func }),
@@ -1324,6 +1668,39 @@ function unreadText(win) {
     if ((Math.max(y1, y2) + 0.05) / (Math.min(y1, y2) + 0.05) < 2) low++;
   }
   return { n, low };
+}
+
+// A picture read in the page itself, one the main process can't read (WebP: Google's image server gives Drive's
+// "Google Drive" so, whatever it's asked), where its server lets pages read it (CORS, as Google's does): its
+// pixels as the main process has them (BGRA, its colors times its alpha), and data(), a data: address made of
+// them again once they're changed. null: it can't be read here either.
+function pictureHere(win, url) {
+  return new Promise((resolve) => {
+    let im;
+    try { im = new win.Image(); } catch { resolve(null); return; }
+    const done = (v) => { im.onload = im.onerror = null; resolve(v); };
+    im.crossOrigin = 'anonymous';
+    im.onerror = () => done(null);
+    im.onload = () => {
+      try {
+        const w = im.naturalWidth, h = im.naturalHeight;
+        if (!w || !h || w * h > 1200000) { done(null); return; }
+        const c = win.document.createElement('canvas');
+        c.width = w; c.height = h;
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(im, 0, 0);
+        const d = g.getImageData(0, 0, w, h);
+        const px = d.data;
+        for (let i = 0; i < px.length; i += 4) { const a = px[i + 3], r = px[i]; px[i] = px[i + 2] * a / 255; px[i + 1] = px[i + 1] * a / 255; px[i + 2] = r * a / 255; }
+        done({ w, h, px, data: () => {
+          for (let i = 0; i < px.length; i += 4) { const a = px[i + 3]; if (!a) continue; const b = px[i]; px[i] = px[i + 2] * 255 / a; px[i + 1] = px[i + 1] * 255 / a; px[i + 2] = b * 255 / a; }
+          g.putImageData(d, 0, 0);
+          return c.toDataURL('image/png');
+        } });
+      } catch { done(null); }
+    };
+    im.src = url;
+  });
 }
 
 // One of Catppuccin's styles is for this page, and Catppuccin for every site is on for its site (main/web-styles.js
@@ -1639,13 +2016,15 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const document = win.document;
   const getComputedStyle = (el) => win.getComputedStyle(el);
   const ATTR = 'data-bifrost-ink';
+  const BLEND = 'data-bifrost-blend';
+  let batch = null;   // (setMark: the marks a look makes, element -> its mark, set once it's done)
   // (an icon's element: nothing in it but, as Google writes theirs, a space: &nbsp;)
   const MASKS = 'div,span,i,a,b,em,button,li,label';
   const blank = (el) => el.childElementCount === 0 && !el.textContent.trim();
   // (Google's apps for documents — Docs, Sheets, Slides, Drive, Classroom — where pictures this big are previews;
   // google.test: the tests' stand-in for them, a name no site on the web can have)
   const google = /^(docs|drive|classroom)\.google\.com$|\.google\.test$/i.test(win.location.hostname);
-  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, ms: 0 };
+  const stats = { canvases: 0, papers: 0, fresh: 0, drawn: 0, masks: 0, svgs: 0, pictures: 0, looked: 0, sprites: 0, carets: 0, kept: 0, blends: 0, ms: 0 };
   let mode = null, sheet = null, mo = null, io = null, timer = 0, pending = [];
   const looked = new WeakMap();   // canvas -> how many times looked at (it may draw later)
   const watched = new WeakMap();  // element -> what it's watched for ('mask': laid out; 'pic': all in view)
@@ -1655,7 +2034,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const rgb = (hex) => { const n = parseInt(String(hex).slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
   function css() {
     if (mode.chromium) {
-      return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter([18, 18, 18], [227, 227, 227])}!important}` +
+      // (a part of the page that says it's only light, as CNN's sections do — color-scheme: light only — is one
+      // Chromium's dark mode leaves as it is, light, in a page it darkens all around it: there its dark text
+      // stood on the page's background darkened, and its light boxes stayed. What's in the page has the page's
+      // color-scheme, whichever that is: a page that says it's only light all of it, as Apple's, is left light
+      // all of it. What Bifrost keeps light (keep) more specific.)
+      return `:where(:not(:root)){color-scheme:inherit!important}` +
+        `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter([18, 18, 18], [227, 227, 227])}!important}` +
         // (an SVG in light grays: a CSS filter of its own, as an SVG element doesn't draw at all with a filter
         // from a data: URL; white to about Chromium's dark gray for a page's white)
         `svg[${ATTR}="svg"]{filter:invert(.89)!important}` +
@@ -1664,11 +2049,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         `[${ATTR}="caret"]{filter:invert(1) hue-rotate(180deg) brightness(1.25)!important}` +
         `[${ATTR}="keep"]{color-scheme:only light!important}` +
         `svg[${ATTR}="svgturn"]{filter:invert(1) hue-rotate(180deg)!important}` +
+        `[${BLEND}]{mix-blend-mode:normal!important}` +
         [...sprites.values()].filter((e) => e.data).map((e) => spriteRule(e).join('')).join('');
     }
     const p = mode.palette;
     return `canvas[${ATTR}],[${ATTR}="paper"]{filter:${core.inkFilter(rgb(p.base), rgb(p.text))}!important}` +
-      `[${ATTR}="mask"]{background-color:${p.subtext1}!important}`;
+      `[${ATTR}="mask"]{background-color:${p.subtext1}!important}` +
+      `[${BLEND}]{mix-blend-mode:normal!important}`;
   }
   // (in Chromium's dark mode: unless it leaves this page alone, as one that says it's only light)
   const dark = () => !!mode && (mode.chromium ? !untouched() : core.lum(rgb(mode.palette.base)) < core.lum(rgb(mode.palette.text)));
@@ -1762,11 +2149,20 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   function watch(el, what) {
     if (watched.get(el) === what) return;
     if (!io) {
-      io = new win.IntersectionObserver((entries) => {
+      io = new win.IntersectionObserver((entries) => looking(() => {
         for (const e of entries) {
           const what = watched.get(e.target);
           if (!what || !mode) continue;
-          if (what === 'mask' && e.boundingClientRect.width > 0) { io.unobserve(e.target); watched.delete(e.target); maskOne(e.target, false); }
+          // (an icon not shown before, a menu's: as scan looks at one)
+          if (what === 'icon' && e.boundingClientRect.width > 0) {
+            io.unobserve(e.target); watched.delete(e.target);
+            maskOne(e.target, false);
+            if (mode.chromium && !marked(e.target)) { caretOne(e.target); spriteOne(e.target); }
+          }
+          else if (what === 'blend' && e.boundingClientRect.width > 0) {
+            io.unobserve(e.target); watched.delete(e.target);
+            blendOne(e.target);
+          }
           else if (what === 'pic' && e.intersectionRatio >= 0.9) {
             io.unobserve(e.target); watched.delete(e.target);
             // (the part of it that shows: a preview in a card with rounded corners is cut a little)
@@ -1775,30 +2171,31 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
             onScreen(e.target);
           }
         }
-      }, { threshold: [0, 0.9, 1] });
+      }), { threshold: [0, 0.9, 1] });
     }
     watched.set(el, what);
     io.observe(el);
   }
   // An icon drawn as a mask (a small element with nothing in it, a mask-image, a background-color) that doesn't
   // show on the page as it is.
-  function maskOne(el, again) {
-    const had = el.getAttribute(ATTR) === 'mask';
-    if (el.hasAttribute(ATTR) && !had) return;
-    if (had) { if (!again) return; el.removeAttribute(ATTR); }
+  function maskOne(el, again, had = el.getAttribute(ATTR) === 'mask') {
+    if (marked(el) && !had) return;
+    if (had && !again) return;
+    // (not laid out yet, or not shown — a menu's — looked at once it is: its box first. What isn't shown has no
+    // styles kept, and asking for them has them worked out afresh, over every stylesheet, each time: Docs' hidden
+    // menus have thousands of these, and looking at them took two seconds of each of its first loads and more)
+    const r = el.getBoundingClientRect();
+    if (!r.width) { watch(el, 'icon'); return; }
+    if (r.width > 96 || r.height > 96) return;
     const cs = getComputedStyle(el);
     const m = cs.webkitMaskImage || cs.maskImage;
     if (!m || m === 'none' || !/url\(|image-set\(/i.test(m)) return;
     const c = core.parse(cs.backgroundColor);
     if (!c || c[3] < 0.3) return;
-    const r = el.getBoundingClientRect();
-    // (not laid out yet: looked at once it is)
-    if (!r.width && cs.display !== 'contents') { watch(el, 'mask'); return; }
-    if (r.width > 96 || r.height > 96) return;
     let hide;
     if (mode.chromium) hide = core.toLab(c[0], c[1], c[2])[0] < 0.55 && core.hueOf(c).colorful < 0.5;
     else hide = core.ratio(core.lum(c), core.lum(rgb(mode.palette.base))) < 2.6;
-    if (hide) { el.setAttribute(ATTR, 'mask'); if (!had) stats.masks++; }
+    if (hide) { setMark(el, 'mask'); if (!had) stats.masks++; }
   }
   // An icon drawn from a sheet of icons in SVG, in Chromium's dark mode: given the sheet with its dark grays light,
   // once the main process has made it (each sheet once a page: a variable on the root that has it, and a rule for
@@ -1815,7 +2212,9 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // (an element an icon's size, or in one: Docs' is as big as the sheet, its box 20x20; or not laid out yet)
   const iconSized = (el) => (el.offsetWidth <= 64 && el.offsetHeight <= 64) || (!!el.parentElement && el.parentElement.offsetWidth <= 64 && el.parentElement.offsetHeight <= 64);
   function spriteOne(el, cs) {
-    if (!sprite || el.hasAttribute(ATTR)) return;
+    if (!sprite || marked(el)) return;
+    // (not shown yet, a menu's: looked at once it is, its styles not worked out afresh till then, maskOne)
+    if (!cs && !el.getClientRects().length) { watch(el, 'icon'); return; }
     let sized = null;
     for (const where of ['', 'before', 'after']) {
       if (where && !(sized == null ? (sized = iconSized(el)) : sized)) return;
@@ -1840,8 +2239,8 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       if (sprites.size >= 40) return;
       e = { n: ++spriteN, data: undefined, waiting: [] };
       sprites.set(url, e);
-      sprite(url).then((data) => {
-        e.data = typeof data === 'string' && /^data:image\/svg\+xml;base64,/.test(data) ? data : null;
+      sprite(url).then((data) => (data === 'here' ? pictureHere(win, url).then((p) => (p && core.rasterDark(p.px, p.w, p.h) ? p.data() : null)) : data)).then((data) => {
+        e.data = typeof data === 'string' && /^data:image\/(svg\+xml|png);base64,/.test(data) ? data : null;
         const list = e.waiting;
         e.waiting = [];
         if (!e.data || !mode || !mode.chromium) return;
@@ -1850,13 +2249,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
       }, () => { e.data = null; });
     }
     if (e.data === undefined) { if (e.waiting.length < 3000) e.waiting.push([el, mark]); return; }
-    if (e.data) { el.setAttribute(ATTR, mark.replace('%', e.n)); adoptIn(el); stats.sprites++; }
+    if (e.data) { setMark(el, mark.replace('%', e.n)); stats.sprites++; }
   }
   // A text caret the page draws (a bar with nothing in it, core.caretClass, drawn as a border or a background):
   // turned around once Chromium has drawn it. (Chromium's dark mode draws a line of any color dim: black and white
   // both #575757, a blue a dark blue; turned around, each is light)
   function caretOne(el, cs) {
-    if (el.hasAttribute(ATTR)) return;
+    if (marked(el)) return;
     const cls = el.getAttribute('class');
     if (!cls || !/cursor|caret/i.test(cls) || !cls.split(/\s+/).some(core.caretClass)) return;
     cs = cs || getComputedStyle(el);
@@ -1864,7 +2263,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const side of ['Left', 'Right']) if (!c && parseFloat(cs['border' + side + 'Width']) > 0 && cs['border' + side + 'Style'] !== 'none') c = core.parse(cs['border' + side + 'Color']);
     if (!c || c[3] < 0.5) c = core.parse(cs.backgroundColor);
     if (!c || c[3] < 0.5) return;
-    el.setAttribute(ATTR, 'caret');
+    setMark(el, 'caret');
     stats.carets++;
   }
   // What's behind an element, as the page has it: light (true), dark or a picture (false).
@@ -1876,6 +2275,17 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }
     return true;
   }
+  // (a stroke too thin to be seen, a fraction of a pixel once the SVG is drawn small: npm's logo, its near black
+  // drawn with a light stroke a page's rule gives every path, 1 of its 780 units wide in 70 px — taken for a
+  // light part, the logo was left dark on the dark page)
+  function hairline(sh, cs) {
+    if (!cs.stroke || cs.stroke === 'none') return true;
+    const w = parseFloat(cs.strokeWidth);
+    if (!(w > 0)) return true;
+    let m = null;
+    try { m = sh.getScreenCTM(); } catch { m = null; }
+    return !!m && w * Math.sqrt(Math.abs(m.a * m.d - m.b * m.c)) < 0.5;
+  }
   // An icon's SVG (64 px or smaller both ways: Chromium's dark mode turns its dark grays light and leaves its light
   // ones): in light grays only, on a light part of the page, darkened as the page is (data-bifrost-ink="svg": a
   // piece of the page drawn in its white, Classroom's rounded corner) — not one in a button or a link, an icon to
@@ -1885,7 +2295,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   const SHAPES = 'path,rect,circle,ellipse,polygon,polyline,line,text,use';
   const SEEN_ICON = 'button,a[href],[role="button"],[role="link"],[role="menuitem"],[role="tab"],summary';
   function svgOne(svg) {
-    if (svgSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
+    if (svgSeen.has(svg) || marked(svg) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     svgSeen.add(svg);
@@ -1897,7 +2307,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     for (const sh of shapes) {
       const cs = getComputedStyle(sh);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [cs.stroke, cs.strokeOpacity]]) {
+      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [hairline(sh, cs) ? 'none' : cs.stroke, cs.strokeOpacity]]) {
         if (!paint || paint === 'none') continue;
         if (/url\(/i.test(paint)) return;
         const c = core.parse(paint);
@@ -1911,14 +2321,14 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         else return;
       }
     }
-    if (light && dark) { svg.setAttribute(ATTR, 'keep'); adoptIn(svg); stats.svgs++; return; }
+    if (light && dark) { setMark(svg, 'keep'); stats.svgs++; return; }
     if (!light || svg.closest(SEEN_ICON) || (hostOfNode(svg) && hostOfNode(svg).closest(SEEN_ICON))) return;
     // (what it's in light, and what's drawn under it there too, as the page has it: a bar's background is often an
     // element of its own laid under its icons, or its ::before)
     if (!lightBehind(svg)) return;
     const b = backdropAt(svg, r);
     if (b !== undefined && (b === 'picture' || (b && core.toLab(b[0], b[1], b[2])[0] <= 0.75))) return;
-    svg.setAttribute(ATTR, 'svg');
+    setMark(svg, 'svg');
     stats.svgs++;
   }
   const hostOfNode = (n) => { const r = n.getRootNode && n.getRootNode(); return r && r.host ? r.host : null; };
@@ -1949,15 +2359,20 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     } catch { return false; }
   };
   // The color of a background (a gradient's: its colors' mean, when they're all mostly opaque), 'picture', or null.
+  // (its layers from the top: the first gradient all of whose colors are mostly opaque is what shows, over the
+  // rest — a bubble's white over the rainbow its border is drawn with, Drive's chat: the mean of all of their
+  // colors was a middle one, which Chromium leaves, and its words were kept dark on the white it darkened)
   function fillOf(cs, e, big) {
     const bi = cs.backgroundImage;
     if (bi && bi !== 'none') {
-      if (/url\(/i.test(bi)) {
-        if (!big) return 'picture';
-        const r = e.getBoundingClientRect();
-        if (r.width >= 200 && r.height >= 100) return 'picture';
-      } else {
-        const stops = (bi.match(/rgba?\([^)]*\)/g) || []).map((x) => core.parse(x)).filter(Boolean);
+      for (const layer of core.topParts(bi, true)) {
+        if (/url\(/i.test(layer)) {
+          if (!big) return 'picture';
+          const r = e.getBoundingClientRect();
+          if (r.width >= 200 && r.height >= 100) return 'picture';
+          break;
+        }
+        const stops = (layer.match(/rgba?\([^)]*\)/g) || []).map((x) => core.parse(x)).filter(Boolean);
         if (stops.length && stops.every((x) => x[3] >= 0.6)) return [0, 1, 2].map((i) => stops.reduce((n, x) => n + x[i], 0) / stops.length);
       }
     }
@@ -2007,6 +2422,9 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     try { stack = (root && root.elementsFromPoint ? root : document).elementsFromPoint(x, y); } catch { return undefined; }
     for (const e of stack) {
       if (e === el || el.contains(e)) continue;
+      // (a <picture> around the picture itself is the same picture, not one under it: Drive's "Google Drive" is in
+      // one, and was taken for a logo over a photo)
+      if (e.localName === 'picture' && e.contains(el)) continue;
       if (/^(img|video|canvas|picture|iframe)$/.test(e.localName)) return 'picture';
       const f = fillAt(e, false);
       if (f) return f;
@@ -2014,9 +2432,45 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     return null;
   }
   function keepMark(el) {
-    el.setAttribute(ATTR, 'keep');
+    setMark(el, 'keep');
     stats.kept++;
+  }
+  // A picture multiplied with what's behind it (mix-blend-mode: multiply, as Amazon's products are, their white
+  // taken out over the light gray of their tiles; darken, color-burn): on the dark the tile is now, all of it went
+  // dark, a black product lost in it. Drawn as it is instead (data-bifrost-blend), its white with it, as any other
+  // photo of a product. Not one over a picture (the page's art), nor, in Chromium's dark mode, on a color it leaves.
+  let blendSeen = new WeakSet();
+  function blendOne(el) {
+    if (blendSeen.has(el) || el.hasAttribute(BLEND)) return;
+    // (not laid out, or not shown — a carousel's other pictures: once it is, its box first, as maskOne's)
+    if (!el.getClientRects().length) { watch(el, 'blend'); return; }
+    blendSeen.add(el);
+    if (!/^(multiply|darken|color-burn)$/.test(getComputedStyle(el).mixBlendMode)) return;
+    const [back] = backOf(el, new Map());
+    if (back === 'picture' || (mode.chromium && back && bright(back) <= 205)) return;
+    el.setAttribute(BLEND, '');
     adoptIn(el);
+    stats.blends++;
+  }
+  // A look over the page (scan's, keepAgain's) reads all it decides by first and marks after, all at once: a mark
+  // changes what the page's styles say, and each read after one worked them all out again, over every stylesheet
+  // (Docs' toolbar has hundreds of icons drawn as masks, each marked between two reads: two seconds and more of
+  // its first ones in Catppuccin's colors, more on a bigger document). batch: element -> its mark, while one is on.
+  function setMark(el, v) {
+    if (batch) { batch.set(el, v); return; }
+    el.setAttribute(ATTR, v);
+    adoptIn(el);
+  }
+  const marked = (el) => el.hasAttribute(ATTR) || (!!batch && batch.has(el));
+  function looking(fn) {
+    if (batch) { fn(); return; }
+    batch = new Map();
+    try { fn(); } finally {
+      const b = batch;
+      batch = null;
+      for (const [el, v] of b) if (el.isConnected && el.getAttribute(ATTR) !== v) el.setAttribute(ATTR, v);
+      for (const el of b.keys()) if (el.isConnected) adoptIn(el);
+    }
   }
   // (an element in a shadow root: the stylesheet there too)
   function adoptIn(el) {
@@ -2046,7 +2500,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (!n.nodeValue.trim()) continue;
         // (the element its text takes its color from: the slot it's shown in, for a web component's)
         const el = flatUp(n);
-        if (!el || els.has(el) || keepDone.has(el) || el.hasAttribute(ATTR) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
+        if (!el || els.has(el) || keepDone.has(el) || marked(el) || NOT_TEXT.has(el.localName) || el.namespaceURI !== 'http://www.w3.org/1999/xhtml') continue;
         els.add(el);
         if (texts.length < 4000) texts.push([n, el]);
       }
@@ -2067,8 +2521,11 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     const W = win.innerWidth, H = win.innerHeight;
     let tests = 0;
     for (const [n, el] of texts) {
+      // (not shown, a menu's: looked at again later, once it may be — its box first, maskOne: what isn't shown has
+      // its styles worked out afresh each time they're asked for. One with no box of its own whose text is laid
+      // out in what it's in, display: contents, is shown)
+      if (!el.getClientRects().length && el.localName !== 'slot' && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       const cs = getComputedStyle(el);
-      // (not shown: looked at again later, once it may be)
       if (cs.display === 'none' && el.localName !== 'slot') continue;
       const fg = core.parse(cs.color);
       // (text Chromium leaves as it is: light already, or see-through)
@@ -2110,7 +2567,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     keepTimer = setTimeout(() => {
       keepTimer = 0;
       keepPending = false;
-      try { if (mode && mode.chromium && dark()) { keepScan(document); bigScan(document); } } catch { /* fine */ }
+      try { if (mode && mode.chromium && dark()) looking(() => { keepScan(document); bigScan(document); }); } catch { /* fine */ }
     }, pending ? 400 : 350);
   };
   const keepScrolled = () => keepAgain(true);
@@ -2119,15 +2576,17 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // A big SVG (a logo: bigger than 64 px either way): Chromium's dark mode leaves its colors as they are (it turns
   // only an icon's, 64 px or smaller, as it turns text), so a logo in dark grays on what was light is lost on the
   // page it darkens (Stack Overflow's, near black on Chromium's black). Turned around (data-bifrost-ink="svgturn":
-  // inverted and its hues turned back, so a color keeps its hue). Not one with light grays too (a badge, white
-  // letters on a black shape: they show), nor one on a background Chromium leaves, or on a picture. (One in light
-  // grays on what was light, an icon's size: svgOne.)
+  // inverted and its hues turned back, so a color keeps its hue). Not one whose dark grays are all around light
+  // ones (a badge, white letters on a black shape: they show), nor one on a background Chromium leaves, or on a
+  // picture. (One in light grays on what was light, an icon's size: svgOne.)
   // An SVG picture (an <img>) as big, its dark grays on what was light: the same picture with them light, made by
   // the main process (core.svgSheetDark: Google's logos, "Workspace" in their gray) and drawn instead (sprite).
+  // And a picture of words that isn't an SVG, as wide as a name (Drive's "Google Drive" by its mark, a PNG in
+  // Google's gray, dim on the page Chromium darkened): the same (core.rasterDark).
   const SHAPES_ALL = 'path,rect,circle,ellipse,polygon,polyline,line,text,use,tspan';
   let bigSeen = new WeakSet();
   function bigSvgOne(svg) {
-    if (bigSeen.has(svg) || svg.hasAttribute(ATTR) || svg.ownerSVGElement) return;
+    if (bigSeen.has(svg) || marked(svg) || svg.ownerSVGElement) return;
     const r = svg.getBoundingClientRect();
     if (!r.width || !r.height) return;
     if (r.width <= 64 && r.height <= 64) { bigSeen.add(svg); return; }
@@ -2136,13 +2595,13 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (back === undefined) return;
     bigSeen.add(svg);
     if (back === 'picture') return;
-    let dark = 0, light = 0;
+    const darks = [], lights = [];
     const shapes = svg.querySelectorAll(SHAPES_ALL);
     if (!shapes.length || shapes.length > 400) return;
     for (const sh of shapes) {
       const cs = getComputedStyle(sh);
       if (cs.display === 'none' || cs.visibility === 'hidden') continue;
-      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [cs.stroke, cs.strokeOpacity]]) {
+      for (const [paint, op] of [[cs.fill, cs.fillOpacity], [hairline(sh, cs) ? 'none' : cs.stroke, cs.strokeOpacity]]) {
         if (!paint || paint === 'none') continue;
         // (a gradient, a pattern: art)
         if (/url\(/i.test(paint)) return;
@@ -2150,23 +2609,36 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         if (!c || c[3] * (parseFloat(op) || 0) < 0.05) continue;
         const x = core.hueOf(c);
         if (x.C >= 0.04) continue;
-        if (x.L < 0.6) dark++; else light++;
+        (x.L < 0.6 ? darks : lights).push(sh);
       }
     }
-    // (dark grays only, with colors or not, on what Chromium darkens)
-    if (!dark || light || (back && bright(back) <= 205)) return;
-    svg.setAttribute(ATTR, 'svgturn');
-    adoptIn(svg);
+    // (dark grays, with colors or not, on what Chromium darkens; with light grays too only where some of the dark
+    // stands alone, not around them: Khan Academy's, a white leaf on a black hexagon and its name in black beside
+    // it — the name was lost, and the hexagon; a badge, white letters on a black shape, shows as it is)
+    if (!darks.length || (back && bright(back) <= 205)) return;
+    if (lights.length) {
+      const mids = lights.slice(0, 40).map((sh) => { const b = sh.getBoundingClientRect(); return [b.left + b.width / 2, b.top + b.height / 2]; });
+      const alone = darks.slice(0, 200).some((sh) => {
+        const b = sh.getBoundingClientRect();
+        return b.width * b.height > 4 && !mids.some(([x, y]) => x >= b.left && x <= b.right && y >= b.top && y <= b.bottom);
+      });
+      if (!alone) return;
+    }
+    setMark(svg, 'svgturn');
     stats.svgs++;
   }
   function bigImgOne(img) {
-    if (!sprite || bigSeen.has(img) || img.hasAttribute(ATTR)) return;
+    if (!sprite || bigSeen.has(img) || marked(img)) return;
     if (!img.complete) { img.addEventListener('load', () => { if (mode && mode.chromium) bigImgOne(img); }, { once: true }); return; }
     const r = img.getBoundingClientRect();
     if (!r.width || !r.height) return;
     if ((r.width <= 64 && r.height <= 64) || r.width > 640 || r.height > 320) { bigSeen.add(img); return; }
     const src = img.currentSrc || img.src || '';
-    if (!/^data:image\/svg\+xml[;,]/i.test(src) && !/^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src)) { bigSeen.add(img); return; }
+    const svg = /^data:image\/svg\+xml[;,]/i.test(src) || /^https?:\/\/[^?#]*\.svg(?:[?#]|$)/i.test(src);
+    // (or a picture of words, a lockup, as wide as a name and no taller than a heading: Drive's "Google Drive",
+    // Gmail's name by its M; not a JPEG, a photo)
+    const words = !svg && /^(https?:|data:image\/(png|webp|gif)[;,])/i.test(src) && !/\.jpe?g(?:[?#]|$)/i.test(src) && img.naturalWidth >= img.naturalHeight * 2 && r.height <= 120 && r.width >= 48 && img.naturalWidth <= 4000;
+    if (!svg && !words) { bigSeen.add(img); return; }
     const back = backdropAt(img, r);
     if (back === undefined) return;
     bigSeen.add(img);
@@ -2192,7 +2664,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
   // A picture that may be a preview of a document (Google's apps for documents only), 90x60 or bigger: an <img>,
   // or an element with nothing in it whose background picture covers it. Read here when it can be; looked at on the screen when it can't.
   function picOne(el, cs) {
-    if (!google || !dark() || el.hasAttribute(ATTR) || picSeen.has(el)) return;
+    if (!google || !dark() || marked(el) || picSeen.has(el)) return;
     const r = el.getBoundingClientRect();
     // (Classroom's attachments are about 120x80)
     if (r.width < 90 || r.height < 60 || r.width * r.height < 6000 || r.width / r.height > 2.1 || r.height / r.width > 2.1) return;
@@ -2204,7 +2676,7 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
         probe.drawImage(el, 0, 0, 40, 40);
         const d = probe.getImageData(0, 0, 40, 40).data;
         picSeen.set(el, 9);
-        if (core.paperOf(d, r.width, r.height, false)) { el.setAttribute(ATTR, 'paper'); stats.pictures++; }
+        if (core.paperOf(d, r.width, r.height, false)) { setMark(el, 'paper'); stats.pictures++; }
         return;
       } catch { /* from another site: on the screen */ }
     } else {
@@ -2259,30 +2731,35 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     if (!mode) return;
     const t0 = performance.now();
     try {
-      const canvases = root.localName === 'canvas' ? [root] : root.querySelectorAll ? root.querySelectorAll('canvas') : [];
-      for (const cv of canvases) { stats.canvases++; canvasOne(cv); }
-      if (masks && dark() && root.querySelectorAll) {
-        const els = root.matches && root.matches(MASKS) && blank(root) ? [root] : [];
-        let k = 0;
-        for (const el of root.querySelectorAll(MASKS)) { if (++k > 20000) break; if (blank(el)) els.push(el); }
-        for (const el of els.slice(0, 4000)) {
-          maskOne(el, again);
-          if (mode.chromium && !el.hasAttribute(ATTR)) { caretOne(el); spriteOne(el); }
-          if (google && el.localName === 'div' && !el.hasAttribute(ATTR)) picOne(el);
+      looking(() => {
+        const canvases = root.localName === 'canvas' ? [root] : root.querySelectorAll ? root.querySelectorAll('canvas') : [];
+        for (const cv of canvases) { stats.canvases++; canvasOne(cv); }
+        if (masks && dark() && root.querySelectorAll) {
+          const els = root.matches && root.matches(MASKS) && blank(root) ? [root] : [];
+          let k = 0;
+          for (const el of root.querySelectorAll(MASKS)) { if (++k > 20000) break; if (blank(el)) els.push(el); }
+          const list = els.slice(0, 4000);
+          // (looked at again as they are without Bifrost's mark, which changes their color: all unmarked first)
+          const had = again ? new Set(list.filter((el) => el.getAttribute(ATTR) === 'mask')) : null;
+          if (had) for (const el of had) el.removeAttribute(ATTR);
+          for (const el of list) {
+            maskOne(el, again, !!had && had.has(el));
+            if (mode.chromium && !marked(el)) { caretOne(el); spriteOne(el); }
+            if (google && el.localName === 'div' && !marked(el)) picOne(el);
+          }
         }
-      }
-      if (dark() && root.querySelectorAll) {
-        if (google) {
+        if (dark() && root.querySelectorAll) {
           const imgs = root.localName === 'img' ? [root] : root.querySelectorAll('img');
-          for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
+          for (let i = 0; i < imgs.length && i < 2000; i++) blendOne(imgs[i]);
+          if (google) for (let i = 0; i < imgs.length && i < 600; i++) picOne(imgs[i]);
+          if (mode.chromium) {
+            const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
+            for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
+            keepScan(root);
+            bigScan(root);
+          }
         }
-        if (mode.chromium) {
-          const svgs = root.localName === 'svg' ? [root] : root.querySelectorAll('svg');
-          for (let i = 0; i < svgs.length && i < 2000; i++) svgOne(svgs[i]);
-          keepScan(root);
-          bigScan(root);
-        }
-      }
+      });
     } catch { /* gone */ }
     stats.ms += performance.now() - t0;
   }
@@ -2296,9 +2773,10 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     }, 250);
   }
   function unmark() {
-    try { for (const el of document.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* fine */ }
-    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}]`)) el.removeAttribute(ATTR); } catch { /* gone */ } }
+    try { for (const el of document.querySelectorAll(`[${ATTR}],[${BLEND}]`)) { el.removeAttribute(ATTR); el.removeAttribute(BLEND); } } catch { /* fine */ }
+    for (const r of keepRoots) { try { for (const el of r.querySelectorAll(`[${ATTR}],[${BLEND}]`)) { el.removeAttribute(ATTR); el.removeAttribute(BLEND); } } catch { /* gone */ } }
     keepDone = new WeakSet();
+    blendSeen = new WeakSet();
     bigSeen = new WeakSet();
     keepPending = false;
   }
@@ -2389,13 +2867,14 @@ function makeEngine(core, win, env) {
     ours: new WeakSet(),          // Bifrost's own stylesheets (never read as the page's)
     codes: new Map(),             // '--name' -> Set of what it's used as ('b', 't', 'd', 's'; 'br': rgb numbers…)
     defSources: new Map(),        // '--name' -> Set of sources that set it
-    dirty: new Set(),             // sources whose stylesheet is to be written again
+    dirty: new Set(),             // sources whose stylesheets are to be written again
+    twinDirty: new Set(),         // …whose variables' twins are (a variable found used for something new)
     seen: new WeakMap(),          // element -> its style="" as last seen (after Bifrost's own changes)
     applied: new WeakMap(),       // element -> Map of the properties Bifrost set in its style=""
     attrRules: new Map(),         // 'bgcolor\u0001#f60' -> the rule for it ('' when it isn't a color)
     pendingLinks: new Set(),      // <link rel=stylesheet>s not loaded yet
     xo: new Map(),                // another site's stylesheet address -> { state, text, ir, waiters }
-    xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null,
+    xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null, rawCtx: null,
     stats: { ms: 0, updates: 0, rules: 0, chars: 0 },   // (the time spent here, how many rules read, how much written: in this world only)
     icons: new Map(),             // a picture's address -> { data (it as an icon in text's colors, or null), users }
     iconGen: 0, iconOf: null, iconTimer: 0, iconN: 0,
@@ -2414,7 +2893,7 @@ function makeEngine(core, win, env) {
   // ---------------------------------------------------------------- reading a stylesheet
   const W = win;
   const isCustom = (p) => p.charCodeAt(0) === 45 && p.charCodeAt(1) === 45;
-  const OURS = /^--(bf[btds][rhwokcl]?-|bifrost-c-)/;
+  const OURS = /^--(bf[btds][rhwokclpi]?-|bifrost-c-)/;
   const roleOf = (p) => core.ROLE.get(p) || (p === 'scrollbar-color' ? 'b' : null);
 
   // A rule's declarations that matter: its colors (and, with all, every declaration: keyframes are written whole),
@@ -2462,7 +2941,7 @@ function makeEngine(core, win, env) {
           if (body.indexOf('{') < 0 && !/["'\\]/.test(sel)) {
             // (most of a framework's rules say nothing about colors: margins, flex, display…)
             if (!RELEVANT.test(body) && !IMAGE_CONTENT.test(body)) return null;
-            const decls = core.declarations(body, false);
+            const decls = core.declarations(core.lost(body) ? lostBody(sel.trim(), body) : body, false);
             return decls.length ? { sel: sel.trim(), decls, kids: null } : null;
           }
         }
@@ -2528,6 +3007,53 @@ function makeEngine(core, win, env) {
     return node;
   }
 
+  // ---------------------------------------------------------------- what the browser can't write back
+  // A rule whose color shorthand has a variable in it and a part of it after it (core.lost): its declarations
+  // from its stylesheet's own text — a <style>'s, or the file's, read by the main process as another site's are
+  // (the stylesheet read again once it's here). rawOf: a text's rules that are such, by their selectors as the
+  // browser writes them (read back from a stylesheet of Bifrost's own), in order.
+  function rawOf(text) {
+    const idx = new Map();
+    const blocks = core.rawBlocks(text).filter(([, body]) => core.rawLost(body));
+    if (!blocks.length) return idx;
+    const sheet = new CSSStyleSheet();
+    try { sheet.replaceSync(blocks.map(([sel], k) => sel + '{--bf-raw:' + k + '}').join('\n')); } catch { return idx; }
+    for (const r of sheet.cssRules) {
+      if (r.type !== 1) continue;
+      const k = parseInt(r.style.getPropertyValue('--bf-raw'), 10);
+      if (!(k >= 0 && k < blocks.length)) continue;
+      const body = blocks[k][1].replace(/\/\*[\s\S]*?\*\//g, '');
+      const l = idx.get(r.selectorText);
+      if (l) l.push(body); else idx.set(r.selectorText, [body]);
+    }
+    return idx;
+  }
+  function rawFor() {
+    const ctx = S.rawCtx;
+    if (ctx) { if (!ctx.idx) ctx.idx = rawOf(ctx.text); return ctx; }
+    const src = S.reading;
+    if (!src) return null;
+    if (src.raw !== undefined) return src.raw;
+    const sh = src.sheet, node = sh && sh.ownerNode;
+    let text = '';
+    if (node && node.localName === 'style') text = node.textContent || '';
+    else if (sh && sh.href) {
+      const x = xoGet(sh.href);
+      if (x.state === 'wait') { S.partial = true; x.waiters.add(src); return null; }
+      text = x.state === 'done' ? x.text : '';
+    }
+    src.raw = text ? { text, idx: rawOf(text), used: new Map() } : null;
+    return src.raw;
+  }
+  function lostBody(sel, body) {
+    const raw = rawFor();
+    const list = raw && raw.idx.get(sel);
+    if (!list) return body;
+    const k = raw.used.get(sel) || 0;
+    raw.used.set(sel, k + 1);
+    return list[Math.min(k, list.length - 1)];
+  }
+
   // ---------------------------------------------------------------- another site's stylesheets
   // A page can't read a stylesheet from another site (its rules are closed to scripts), so the main process
   // reads it for Bifrost (without your cookies, only CSS, and not from your own network for a site on the web:
@@ -2579,7 +3105,9 @@ function makeEngine(core, win, env) {
     const parse = () => {
       const sheet = new CSSStyleSheet();
       try { sheet.replaceSync(text); } catch { return []; }
-      return irOf(sheet.cssRules, url);
+      const was = S.rawCtx;
+      S.rawCtx = { text, idx: null, used: new Map() };
+      try { return irOf(sheet.cssRules, url); } finally { S.rawCtx = was; }
     };
     const got = text.length > 20000 && complete ? irCached('x|' + url + '|' + hashOf(text), parse) : parse();
     for (const n of got) nodes.push(n);
@@ -2649,7 +3177,7 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', defs: new Map(), added: null };
+      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined };
       S.sources.set(sheet, src);
     }
     return src;
@@ -2679,6 +3207,7 @@ function makeEngine(core, win, env) {
         src.added = irOf(rules, src.base, src.count);
         for (const node of src.added) src.ir.push(node);
       } else {
+        if (src.raw) src.raw.used = new Map();
         let key = '', fresh = false;
         if (n && sizeOf(rules, n) >= IR_MIN) {
           if (sh.href) {
@@ -2705,7 +3234,7 @@ function makeEngine(core, win, env) {
     if (set.has(code)) return;
     set.add(code);
     const ds = S.defSources.get(name);
-    if (ds) for (const src of ds) { S.dirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
+    if (ds) for (const src of ds) { S.twinDirty.add(src); for (const v of src.defs.get(name) || []) follow(v, code); }
     S.inlineAgain = true;
   }
   function follow(value, code) {
@@ -2725,6 +3254,9 @@ function makeEngine(core, win, env) {
         const decls = n.decls;
         if (decls) {
           const caret = !!n.sel && core.caretSel(n.sel);
+          // (as emitDecls writes it: a gradient on letters, an icon drawn as a mask, in text's colors)
+          let letters = false;
+          for (const d of decls) if (core.CLIP.has(d[0]) || d[0] === '-bifrost-masked') letters = true;
           for (const d of decls) {
             const p = d[0], v = d[1];
             if (isCustom(p)) {
@@ -2739,9 +3271,10 @@ function makeEngine(core, win, env) {
             } else if (v.indexOf('var(') >= 0) {
               let role = roleOf(p);
               if (!role) continue;
-              if (caret) role = caretRole(role, p);
+              if (letters && BG.has(p)) role = 't';
+              else if (caret) role = caretRole(role, p);
               const uses = [];
-              core.cached(S.P, 'v', v, role, { uses, base });
+              core.cached(S.P, d[3] || 'v', v, role, { uses, base });
               for (const [name, code] of uses) addCode(name, code);
             }
           }
@@ -2757,41 +3290,50 @@ function makeEngine(core, win, env) {
 
   // ---------------------------------------------------------------- writing Bifrost's stylesheet for one
   // (a text caret's rule: its lines and background are text's, core.caretSel)
-  const caretRole = (role, p) => (role === 'd' || p === 'background' || p === 'background-color' || p === 'background-image' ? 't' : role);
-  function emitDecls(decls, base, sel) {
+  const BG = new Set(['background', 'background-color', 'background-image']);
+  const caretRole = (role, p) => (role === 'd' || BG.has(p) ? 't' : role);
+  // twins: the variables' twins alone (src.twins), or all but them (src.chunk).
+  function emitDecls(decls, base, sel, twins = false) {
     let s = '';
     const P = S.P;
+    if (twins) {
+      for (const d of decls) {
+        if (!isCustom(d[0])) continue;
+        const codes = S.codes.get(d[0]);
+        if (codes) for (const c of codes) s += core.twin(d[0], c) + ':' + core.cached(P, 't', d[1], c, { base }) + (d[2] ? '!important' : '') + ';';
+      }
+      return s;
+    }
     // (a gradient drawn on letters: background-clip: text — its colors are text's; and an icon drawn as a mask
     // over its background-color: that's its color, text's too; and a caret's)
-    let letters = false, masked = false;
+    let letters = false;
     const caret = !!sel && core.caretSel(sel);
-    for (const d of decls) { if (core.CLIP.has(d[0])) letters = true; else if (d[0] === '-bifrost-masked') masked = true; }
+    for (const d of decls) if (core.CLIP.has(d[0]) || d[0] === '-bifrost-masked') letters = true;
     for (const d of decls) {
       const p = d[0], v = d[1], bang = d[2] ? '!important' : '';
+      // (a shorthand's color longhand, where a variable may hold the color: core.longhands)
+      const kind = d[3] || 'v';
       if (core.CLIP.has(p) || p === '-bifrost-masked') continue;
-      if ((letters || masked) && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
+      if (letters && BG.has(p)) { s += p + ':' + core.cached(P, kind, v, 't', { base }) + bang + ';'; continue; }
       // (a caret's picture, a dropdown's: an icon still)
-      if (caret && (p === 'background' || p === 'background-image' || p === 'background-color')) { s += p + ':' + core.cached(P, 'v', v, 't', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
-      if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, 'v', v, 't', { base }) + bang + ';'; continue; }
-      if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
+      if (caret && BG.has(p)) { s += p + ':' + core.cached(P, kind, v, 't', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
+      if (caret && core.ROLE.get(p) === 'd') { s += p + ':' + core.cached(P, kind, v, 't', { base }) + bang + ';'; continue; }
+      if (p === 'background' || p === 'background-image') { s += p + ':' + core.cached(P, kind, v, 'b', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
       // (a picture drawn as what's there, an icon's: Docs' and Sheets' toolbars draw theirs from Google's sheet of
       // icons so, each an element as big as the sheet, in a box an icon's size)
-      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen }) + bang + ';'; continue; }
-      if (isCustom(p)) {
-        const codes = S.codes.get(p);
-        if (codes) for (const c of codes) s += core.twin(p, c) + ':' + core.cached(P, 't', v, c, { base }) + bang + ';';
-        continue;
-      }
+      if (p === 'content') { s += p + ':' + core.cached(P, 'v', v, 'b', { base, icon: S.iconOf, iv: S.iconGen, hrefs: S.hrefs }) + bang + ';'; continue; }
+      if (isCustom(p)) continue;
       if (p === 'color-scheme') { s += 'color-scheme:' + (P.dark ? 'dark' : 'light') + bang + ';'; continue; }
       if (p === 'scrollbar-color') { s += p + ':' + core.scrollbar(P, v, { base }) + bang + ';'; continue; }
-      s += p + ':' + core.cached(P, 'v', v, core.ROLE.get(p), { base }) + bang + ';';
+      s += p + ':' + core.cached(P, kind, v, core.ROLE.get(p), { base }) + bang + ';';
     }
     return s;
   }
-  function emitNodes(nodes, base) {
+  function emitNodes(nodes, base, twins = false) {
     let s = '';
     for (const n of nodes) {
       if (n.frames) {
+        if (twins) continue;
         let body = '';
         for (const f of n.frames) {
           let b = '';
@@ -2800,16 +3342,21 @@ function makeEngine(core, win, env) {
         }
         s += n.head + '{' + body + '}';
       } else if (n.sel !== undefined) {
-        let body = emitDecls(n.decls, base, n.sel);
-        if (n.kids) body += emitNodes(n.kids, base);
+        let body = emitDecls(n.decls, base, n.sel, twins);
+        if (n.kids) body += emitNodes(n.kids, base, twins);
         if (body) s += n.sel + '{' + body + '}';
       } else if (n.head !== undefined) {
-        const inner = emitNodes(n.kids, n.base || base);
+        const inner = emitNodes(n.kids, n.base || base, twins);
         if (inner) s += n.head ? n.head + '{' + inner + '}' : inner;
       } else if (n.property) {
+        if (!twins) continue;
         const codes = S.codes.get(n.property);
-        if (codes) for (const c of codes) if (c.length === 1) s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
-      } else if (n.decls) s += emitDecls(n.decls, base);
+        // (a color's pictures: none)
+        if (codes) for (const c of codes) {
+          if (c.length === 1 || c[1] === 'p') s += `@property ${core.twin(n.property, c)}{syntax:'<color>';inherits:${n.inherits};initial-value:${core.cached(S.P, 't', n.decls[0][1], c, { base })}}`;
+          else if (c[1] === 'i') s += `@property ${core.twin(n.property, c)}{syntax:'*';inherits:${n.inherits};initial-value:none}`;
+        }
+      } else if (n.decls) s += emitDecls(n.decls, base, undefined, twins);
     }
     return s;
   }
@@ -2835,25 +3382,50 @@ function makeEngine(core, win, env) {
     return out.length ? out.join(', ') : 'not all';
   }
   function mediaOf(sheet) { try { return sheet.media ? sheet.media.mediaText : ''; } catch { return ''; } }
+  // A source's stylesheets, Bifrost's: its rules' colors (src.chunk) and its variables' twins (src.twins), apart:
+  // a variable found used for something new, in a stylesheet read later, has its twins written again, not all
+  // of the rules where it's set (Google's, a few megabytes of CSS, were written again five times and more as
+  // Sheets loaded, each read again and the page's styles worked out again).
   function write(src) {
-    const text = src.ir ? emitNodes(src.ir, src.base) : '';
+    S.hrefs = new Set();
+    let text = '';
+    try { text = src.ir ? emitNodes(src.ir, src.base) : ''; } finally { src.hrefs = S.hrefs; S.hrefs = null; }
     S.stats.chars += text.length;
+    S.stats.writes = (S.stats.writes || 0) + 1;
+    if (text.length > (S.stats.biggest || 0)) S.stats.biggest = text.length;
     src.added = null;
+    writeTwins(src);
     if (!text) { if (src.chunk) { try { src.chunk.replaceSync(''); } catch { /* gone */ } } src.text = ''; return; }
     if (text === src.text && src.chunk) return;
     if (!src.chunk) { src.chunk = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.chunk); }
     try { src.chunk.replaceSync(text); } catch { /* left as it was */ }
     src.text = text;
   }
+  function writeTwins(src) {
+    const text = src.ir && src.defs.size ? emitNodes(src.ir, src.base, true) : '';
+    S.stats.chars += text.length;
+    if (!text) { if (src.twins) { try { src.twins.replaceSync(''); } catch { /* gone */ } } src.twinText = ''; return; }
+    if (text === src.twinText && src.twins) return;
+    if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); }
+    try { src.twins.replaceSync(text); } catch { /* left as it was */ }
+    src.twinText = text;
+  }
   // Rules added at the end of one already written (CSS-in-JS): just those, added at the end of Bifrost's.
   function append(src) {
     const nodes = src.added;
     src.added = null;
     if (!src.chunk) { write(src); return; }
+    S.hrefs = src.hrefs || new Set();
+    try { appendNodes(src, nodes); } finally { src.hrefs = S.hrefs; S.hrefs = null; }
+  }
+  function appendNodes(src, nodes) {
     for (const n of nodes) {
       const t = emitNodes([n], src.base);
-      if (!t) continue;
-      try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      if (t) try { src.chunk.insertRule(t, src.chunk.cssRules.length); src.text += t; } catch { /* a rule this Chromium can't read back */ }
+      const w = src.defs.size ? emitNodes([n], src.base, true) : '';
+      if (!w) continue;
+      if (!src.twins) { src.twins = new CSSStyleSheet({ media: screenOnly(mediaOf(src.sheet)) }); S.ours.add(src.twins); src.twinText = ''; }
+      try { src.twins.insertRule(w, src.twins.cssRules.length); src.twinText += w; } catch { /* a rule this Chromium can't read back */ }
     }
   }
 
@@ -2905,10 +3477,11 @@ function makeEngine(core, win, env) {
         if (src.added) { analyze(src, src.added, false); if (!S.dirty.has(src)) append(src); }
         else { analyze(src, src.ir, true); S.dirty.add(src); }
       }
-      if (src.chunk) {
-        try { if (src.chunk.disabled !== sh.disabled) src.chunk.disabled = sh.disabled; } catch { /* fine */ }
+      for (const own of [src.chunk, src.twins]) {
+        if (!own) continue;
+        try { if (own.disabled !== sh.disabled) own.disabled = sh.disabled; } catch { /* fine */ }
         const m = screenOnly(mediaOf(sh));
-        try { if (src.chunk.media.mediaText !== m) src.chunk.media.mediaText = m; } catch { /* fine */ }
+        try { if (own.media.mediaText !== m) own.media.mediaText = m; } catch { /* fine */ }
       }
     }
   }
@@ -2942,9 +3515,14 @@ function makeEngine(core, win, env) {
   // (the cover while the page loads, the base, one for each of the page's in its order), then your styles for
   // the site (tab.js's), last.
   function flush() {
-    for (const src of S.dirty) write(src);
-    S.dirty.clear();
-    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); for (const src of S.dirty) write(src); S.dirty.clear(); }
+    const writeAll = () => {
+      for (const src of S.dirty) { write(src); S.twinDirty.delete(src); }
+      S.dirty.clear();
+      for (const src of S.twinDirty) writeTwins(src);
+      S.twinDirty.clear();
+    };
+    writeAll();
+    for (let k = 0; S.inlineAgain && k < 5; k++) { S.inlineAgain = false; reinline(false); writeAll(); }
     eachScope(arrange);
   }
   function arrange(sc) {
@@ -2956,7 +3534,12 @@ function makeEngine(core, win, env) {
     for (const sh of cur) if (!S.ours.has(sh) && sh !== site) want.push(sh);
     if (sc.doc && S.cover) want.push(S.cover);
     want.push(sc.base);
-    for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.chunk && src.text) want.push(src.chunk); }
+    for (const sh of sc.list) {
+      const src = S.sources.get(sh);
+      if (!src) continue;
+      if (src.chunk && src.text) want.push(src.chunk);
+      if (src.twins && src.twinText) want.push(src.twins);
+    }
     if (site && cur.includes(site)) want.push(site);
     if (want.length === cur.length && want.every((x, i) => x === cur[i])) return;
     try { root.adoptedStyleSheets = want; } catch { /* a document that's gone */ }
@@ -2993,9 +3576,7 @@ function makeEngine(core, win, env) {
     ['border-top-color', 'btc', 'd'], ['border-right-color', 'brc', 'd'], ['border-bottom-color', 'bbc', 'd'], ['border-left-color', 'blc', 'd'],
     ['outline-color', 'oc', 'd'], ['box-shadow', 'bs', 's'], ['text-shadow', 'ts', 's'], ['fill', 'f', 't'], ['stroke', 's', 't'],
     ['text-decoration-color', 'tdc', 't'], ['-webkit-text-fill-color', 'wtf', 't'], ['caret-color', 'cc', 't'], ['column-rule-color', 'crc', 'd'],
-    ['accent-color', 'ac', 't'], ['stop-color', 'sc', 't'],
-    ['background', 'bg', 'b'], ['border', 'bd', 'd'], ['border-color', 'bdc', 'd'], ['border-top', 'bt', 'd'], ['border-right', 'br', 'd'],
-    ['border-bottom', 'bb', 'd'], ['border-left', 'bl', 'd'], ['outline', 'ol', 'd'],
+    ['accent-color', 'ac', 't'], ['stop-color', 'sc', 't'], ['border-color', 'bdc', 'd'],
   ];
   const TOKEN = new Map(INLINE.map(([p, t, r]) => [p, { t, r }]));
   const COLORISH = /color|background|border|outline|shadow|fill|stroke|--/i;
@@ -3034,23 +3615,30 @@ function makeEngine(core, win, env) {
         let tok = TOKEN.get(p);
         if (!tok) continue;
         let prop = p;
+        let kind = 'v';
         let v = st.getPropertyValue(p);
         if (!v) {
+          // (a shorthand with a variable in it: its longhands wait for it. This one's color, from the shorthand,
+          // core.longhands; a shorthand that's only colors, border-color: var(--x), whole)
           const sh = core.SHORT.get(p);
           if (!sh) continue;
           let found = null;
           for (const s of sh) { const sv = st.getPropertyValue(s); if (sv) { found = s; v = sv; break; } }
-          if (!found || !TOKEN.has(found) || (shorts && shorts.has(found))) continue;
-          (shorts || (shorts = new Set())).add(found);
-          prop = found;
-          tok = TOKEN.get(found);
+          if (!found) continue;
+          if (core.LONG.has(found) || found === 'background') kind = p === 'background-image' ? 'i' : found === 'background' ? 'q' : 'p';
+          else {
+            if (!TOKEN.has(found) || (shorts && shorts.has(found))) continue;
+            (shorts || (shorts = new Set())).add(found);
+            prop = found;
+            tok = TOKEN.get(found);
+          }
         }
         if (st.getPropertyPriority(prop) === 'important') continue;
         const uses = [];
         let role = letters && (prop === 'background-image' || prop === 'background-color') ? 't' : tok.r;
         if (caret) role = caretRole(role, prop);
         const icon = (role === 'b' || caret) && (prop === 'background' || prop === 'background-image') ? S.iconOf : null;
-        want.set('--bifrost-c-' + tok.t, core.cached(S.P, 'v', v, role, { uses, base, icon, iv: S.iconGen }));
+        want.set('--bifrost-c-' + tok.t, core.cached(S.P, kind, v, role, { uses, base, icon, iv: S.iconGen }));
         for (const [nn, cc] of uses) addCode(nn, cc);
         tokens.push(tok.t);
       }
@@ -3172,11 +3760,15 @@ function makeEngine(core, win, env) {
       try { els = document.querySelectorAll(sel); } catch { S.picSels.delete(sel); continue; }
       for (const el of els) {
         if (S.picDone.has(el)) continue;
-        S.picDone.add(el);
-        const cs = getComputedStyle(el);
-        if (!/url\(/i.test(cs.backgroundImage)) continue;
+        // (its box first: what isn't shown has its styles worked out afresh each time they're asked for — Sheets'
+        // hidden menus are full of its sheet of icons' rules: a quarter of a second of its first load. Looked at
+        // again by the next look, once it's shown)
         const r = el.getBoundingClientRect();
-        if (r.width < 120 || r.height < 40 || backdrop(cs, r) !== true) continue;
+        if (!r.width) continue;
+        S.picDone.add(el);
+        if (r.width < 120 || r.height < 40) continue;
+        const cs = getComputedStyle(el);
+        if (!/url\(/i.test(cs.backgroundImage) || backdrop(cs, r) !== true) continue;
         const walk = document.createTreeWalker(el, 4);
         const seen = new Set();
         for (let t = walk.nextNode(), k = 0; t && k < 300; t = walk.nextNode(), k++) {
@@ -3326,9 +3918,11 @@ function makeEngine(core, win, env) {
       if (Math.max(rb, rt) < now + 1.5) return null;
       return rb > rt ? 'base' : 'text';
     };
+    // (marked once all's read: a mark between two reads had the page's styles worked out again for the second)
+    const fixes = [];
     const fix = (el, fg, bg) => {
       const k = low(fg, bg);
-      if (k && el.getAttribute('data-bifrost-fg') !== k) el.setAttribute('data-bifrost-fg', k);
+      if (k && el.getAttribute('data-bifrost-fg') !== k) fixes.push([el, k]);
     };
     let n = 0;
     const walk = document.createTreeWalker(document.body, 4);
@@ -3336,6 +3930,8 @@ function makeEngine(core, win, env) {
     for (let t = walk.nextNode(); t && n < FG_MAX; t = walk.nextNode()) {
       const el = t.parentElement;
       if (!el || done.has(el) || !t.nodeValue.trim()) continue;
+      // (not shown, a menu's: looked at once it is — what isn't shown has its styles worked out afresh each time)
+      if (!el.getClientRects().length && !(el.parentElement && el.parentElement.getClientRects().length)) continue;
       done.add(el);
       n++;
       if (el.closest('[data-bifrost-pic],[data-bifrost-art]')) continue;
@@ -3343,10 +3939,12 @@ function makeEngine(core, win, env) {
       const bg = fg && behind(el);
       if (bg) fix(el, fg, bg);
     }
+    for (const [el, k] of fixes) el.setAttribute('data-bifrost-fg', k);
     const svgs = [];
     for (const svg of document.querySelectorAll('svg')) {
       if (n >= FG_MAX || svgs.length >= 400) break;
       if (done.has(svg) || svg.hasAttribute('data-bifrost-art')) continue;
+      if (!svg.getClientRects().length) continue;
       done.add(svg);
       n++;
       // (an icon drawn in one color: every shape the same fill, and no stroke or <use> or text in another: Notion's
@@ -3448,8 +4046,8 @@ function makeEngine(core, win, env) {
     e = { data: null };
     S.icons.set(href, e);
     const icons = S.icons;
-    env.icon(href, S.cfg && S.cfg.key).then((data) => {
-      if (!data || !S.on || S.icons !== icons) return;
+    env.icon(href, S.cfg && S.cfg.key).then((data) => (data === 'here' && S.P ? pictureHere(win, href).then((p) => (p && S.P && core.recolorIcon(S.P, p.px, p.w, p.h) ? p.data() : null)) : data)).then((data) => {
+      if (!data || data === 'here' || !S.on || S.icons !== icons) return;
       if (data.length > ICON_BIG) {
         const name = '--bifrost-icon-' + ++S.iconN;
         const rule = `:root{${name}:url("${data.replace(/["\\\n\r]/g, '')}")}`;
@@ -3458,12 +4056,17 @@ function makeEngine(core, win, env) {
         e.data = 'var(' + name + ')';
       } else e.data = 'url("' + data + '")';
       S.iconGen++;
-      // (all the icons that come in together: the page's stylesheets written once again for them)
+      (S.iconsIn || (S.iconsIn = new Set())).add(href);
+      // (all the icons that come in together: the page's stylesheets that use one of them written once again —
+      // only those: Docs' big one was written again for each handful of its icons, its sheet of icons' rules)
       if (!S.iconTimer) S.iconTimer = setTimeout(() => {
         S.iconTimer = 0;
+        const arrived = S.iconsIn || new Set();
+        S.iconsIn = null;
         if (!S.on) return;
+        const uses = (src) => !src.hrefs ? src.text.indexOf('url(') >= 0 : [...arrived].some((h) => src.hrefs.has(h));
         eachScope((sc) => {
-          for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.text && src.text.indexOf('url(') >= 0) S.dirty.add(src); }
+          for (const sh of sc.list) { const src = S.sources.get(sh); if (src && src.text && uses(src)) S.dirty.add(src); }
           try { for (const el of sc.root.querySelectorAll('[style*="url("]')) { S.seen.delete(el); inline(el); } } catch { /* none */ }
         });
         for (const [src, rule] of [...S.imgRules]) if (rule === null) imgRule(src);
@@ -3473,13 +4076,18 @@ function makeEngine(core, win, env) {
     return null;
   }
   S.iconOf = iconOf;
-  const IMG_MAX = 600;   // (bigger than this either way: a picture, not an icon)
+  // (an icon's size, at three times its size on the screen: bigger, a picture — a photo of a product, which was
+  // downloaded again by the main process to be looked at; or a picture of words, as wide as a name or wider, no
+  // taller than a heading: Drive's "Google Drive" by its mark, 966x156, Gmail's name by its M, its gray dim on
+  // the dark base. Not a JPEG: a photo, never see-through)
+  const IMG_ICON = 256, IMG_WORDS = 320;
   function imgIcon(img) {
     const src = img.getAttribute('src');
-    if (!src || S.imgRules.has(src)) return;
+    if (!src || S.imgRules.has(src) || /\.jpe?g(?:[?#]|$)|^data:image\/jpe?g/i.test(src)) return;
     const look = () => {
       if (S.imgRules.has(src) || img.getAttribute('src') !== src) return;
-      if (!img.naturalWidth || img.naturalWidth > IMG_MAX || img.naturalHeight > IMG_MAX) return;
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (!w || !h || !((w <= IMG_ICON && h <= IMG_ICON) || (h <= IMG_WORDS && w >= h * 2 && w <= IMG_WORDS * 8))) return;
       S.imgRules.set(src, null);
       S.imgHref.set(src, img.currentSrc || img.src);
       imgRule(src);
@@ -3685,6 +4293,8 @@ function makeEngine(core, win, env) {
       if (t.localName === 'img' && t.naturalWidth >= 200) { S.overDone = new WeakSet(); overSoon(150); }
     }, true);
     win.addEventListener('scroll', () => { if (S.on && S.overPending) overSoon(250); }, { capture: true, passive: true });
+    // (a click may show what wasn't, a menu: its text looked at, contrastPass, which leaves what isn't shown)
+    win.addEventListener('pointerup', () => { if (S.on && S.domReady) fgSoon(450); }, { capture: true, passive: true });
     const ready = () => {
       S.domReady = true;
       if (!S.on) return;
@@ -3755,7 +4365,7 @@ function makeEngine(core, win, env) {
     });
     Object.assign(S, {
       cfg: null, P: null, roots: [], scopes: new WeakMap(), sources: new WeakMap(), live: new Set(), codes: new Map(), defSources: new Map(),
-      dirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
+      dirty: new Set(), twinDirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
       icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(),
       picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(), overDone: new WeakSet(), overPending: false,
     });
