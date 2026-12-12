@@ -2422,6 +2422,9 @@ function makeInk(core, win, own, look, mainWorld, sprite) {
     try { stack = (root && root.elementsFromPoint ? root : document).elementsFromPoint(x, y); } catch { return undefined; }
     for (const e of stack) {
       if (e === el || el.contains(e)) continue;
+      // (a <picture> around the picture itself is the same picture, not one under it: Drive's "Google Drive" is in
+      // one, and was taken for a logo over a photo)
+      if (e.localName === 'picture' && e.contains(el)) continue;
       if (/^(img|video|canvas|picture|iframe)$/.test(e.localName)) return 'picture';
       const f = fillAt(e, false);
       if (f) return f;

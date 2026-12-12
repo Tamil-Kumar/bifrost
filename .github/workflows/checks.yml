@@ -29,7 +29,7 @@ jobs:
           OUT: /home/runner/bf-test/shots
           PROFILES: /home/runner/bf-test/profiles
           RUNS: 'off,dark,every'
-          PROBES: '[["drive", "https://workspace.google.com/products/drive/", [], [], 0, {"html": "img.Template5050Hero_productLockupEyebrow"}], ["duckduckgo", "https://duckduckgo.com/?q=catppuccin", [], [], 0, {}], ["gmail", "https://workspace.google.com/gmail/", [], ["header img, img[alt*=Gmail]"], 0, {}]]'
+          PROBES: '[["gmail", "https://workspace.google.com/gmail/", [], [], 0, {"busy": true}], ["drive", "https://workspace.google.com/products/drive/", [], [], 0, {"busy": true}], ["docs", "https://docs.google.com/document/d/14YBYKgk-uSfjfwpKFlp_omgUq5hwMVazy_M965s_1KA/edit", [], [], 0, {"busy": true}], ["cnn", "https://www.cnn.com/", [], [], 0, {"busy": true}], ["amazon", "https://www.amazon.com/", [], [], 0, {"busy": true}]]'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           timeout 2700 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-probe.mjs 2>&1 | grep -v '^\s*$' | grep -v 'dbus\|NameHasOwner' | cut -c1-4100

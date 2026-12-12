@@ -90,6 +90,25 @@ try {
           w.on('console-message', (e, level, message) => { const m = typeof e === 'object' && e.message ? e.message : message; if (/Content.Security|Refused|violat/i.test(String(m))) global.__probeSaid.push(String(m).slice(0, 300)); });
         }, id);
         await sleep(11000);
+        // (how busy the page stays once it's loaded: Chromium's own counts over six quiet seconds)
+        if (extra && extra.busy) {
+          const m = await t.main(async ({ webContents }, id) => {
+            const w = webContents.fromId(id);
+            const d = w.debugger;
+            let mine = false;
+            try { if (!d.isAttached()) { d.attach('1.3'); mine = true; } } catch { return 'no debugger'; }
+            const get = async () => { const r = await d.sendCommand('Performance.getMetrics'); return Object.fromEntries(r.metrics.map((x) => [x.name, x.value])); };
+            try {
+              await d.sendCommand('Performance.enable');
+              const a = await get();
+              await new Promise((r) => setTimeout(r, 6000));
+              const b = await get();
+              const k = ['TaskDuration', 'ScriptDuration', 'RecalcStyleDuration', 'LayoutDuration', 'RecalcStyleCount', 'LayoutCount', 'Nodes'];
+              return k.map((x) => x + '=' + (x === 'Nodes' ? b[x] : (x.endsWith('Duration') ? Math.round((b[x] - a[x]) * 1000) + 'ms' : b[x] - a[x]))).join(' ');
+            } catch (e) { return 'error ' + e.message; } finally { if (mine) { try { d.detach(); } catch {} } }
+          }, id);
+          log(run, name, 'busy', JSON.stringify(m));
+        }
         const r = await t.main(async ({ webContents }, [id, js]) => webContents.fromId(id).executeJavaScript(js), [id, LOOK(texts, pics, extra)]);
         for (const [k, v] of Object.entries(JSON.parse(r))) log(run, name, JSON.stringify(k), JSON.stringify(v).slice(0, 3000));
         // (pictures X.fetch picks: as the main process reads them for Bifrost — their type, size, whether they decode)
