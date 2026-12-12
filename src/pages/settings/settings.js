@@ -7,7 +7,6 @@ import { animate, anim, timeAgo, faviconEl, hostOf, fmtBytes } from '/_/common/u
 import { layoutEditor } from './layout-editor.js';
 import { importExtensionsDialog, importExtensionsMenu } from '/_/common/import-extensions.js';
 import { LANGUAGES, languageName, translateCode } from '/_/common/translate.js';
-import { countryName as vpnCountry, whereSeen, placeOf as vpnPlace, codeOf, flagTile, speed, mb, since, troubleText, details as vpnDetails } from '/_/common/vpn-view.js';
 
 const D = window.WBDefaults;
 // Translate into: the language Windows uses, or any other (by name).
@@ -816,156 +815,6 @@ function launcherBackup() {
 }
 
 // ------------------------------------------------------------ privacy
-// The VPN (main/vpn.js): on or off, through Cloudflare WARP or a WireGuard file of yours, how it is; WARP's
-// sign-up and your file forgotten here. On and off, which one and Cloudflare's terms are settings (vpn.*).
-let vpnState = null;
-const vpnListeners = new Set();
-wb.on('vpn-state', (s) => { vpnState = s; for (const f of vpnListeners) f(); });
-const VPN_TERMS = 'https://www.cloudflare.com/application/terms/';
-const VPN_PROTON = 'https://account.protonvpn.com/downloads#wireguard-configuration';
-
-function vpnWidget() {
-  const el = h('div.vpn-set');
-  let found = []; // (WireGuard files in Downloads not yet locations)
-  const look = async () => { found = await wb.invoke('vpn:find-downloads').catch(() => []); draw(); };
-  // The ones found, imported; their originals then to the Recycle Bin if you like (they hold keys).
-  const importFound = async () => {
-    let r;
-    try { r = await wb.invoke('vpn:import-downloads', found.map((f) => f.path), false); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); return; }
-    const actions = r.files ? [{ label: r.files === 1 ? 'Move the file to the Recycle Bin' : 'Move the files to the Recycle Bin', action: async () => {
-      const t = await wb.invoke('vpn:trash-imported').catch(() => null);
-      if (t) toast({ text: t.moved === 1 ? 'The file’s in the Recycle Bin' : `${t.moved} files moved to the Recycle Bin`, iconName: 'trash', timeout: 3000 });
-    } }] : [];
-    if (r.added.length) toast({ text: r.added.length === 1 ? `${vpnPlace(r.added[0])} is one of your VPN’s locations` : `${r.added.length} locations added: ${r.added.map(vpnPlace).join(', ')}`, iconName: 'vpn', timeout: 12000, actions });
-    for (const e of r.errors.slice(0, 3)) toast({ text: `${e.name} isn’t a WireGuard file you can use: ${e.error}`, iconName: 'warn', timeout: 7000 });
-    vpnState = r.status;
-    look();
-  };
-  const plain = (e) => String(e && e.message || e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-  const report = (r) => {
-    if (!r) return;
-    if (r.added.length) toast({ text: r.added.length === 1 ? `${vpnPlace(r.added[0])} is one of your VPN’s locations` : `${r.added.length} locations added: ${r.added.map(vpnPlace).join(', ')}`, iconName: 'vpn', timeout: 5000 });
-    for (const e of r.errors.slice(0, 3)) toast({ text: `${e.name} isn’t a WireGuard file you can use: ${e.error}`, iconName: 'warn', timeout: 7000 });
-    vpnState = r.status; draw();
-  };
-  const add = async (use) => { try { report(await wb.invoke('vpn:import', { use })); look(); } catch (e) { toast({ text: plain(e), iconName: 'warn', timeout: 6000 }); } };
-  const copy = (s) => { navigator.clipboard.writeText(vpnDetails(s)).then(() => toast({ text: 'The VPN’s details are copied: no keys in them', iconName: 'check', timeout: 2500 })).catch(() => {}); };
-  // To a location: WARP, or one of your files (turned on, if it's off: picking one is asking for it).
-  const go = async (s, id) => {
-    if (id === 'warp') { if (!s.warpTerms) await set('vpn.warpTerms', true); await set('vpn.source', 'warp'); }
-    else { await set('vpn.file', id); await set('vpn.source', 'file'); }
-    if (!s.on) await set('vpn.on', true);
-  };
-  const turn = (s, on) => {
-    if (on && s.source === 'file' && !s.files.length) { add(true); draw(); return; }
-    // (WARP: turning it on, with Cloudflare's terms shown right there, is agreeing to them)
-    if (on && s.source === 'warp' && !s.warpTerms) set('vpn.warpTerms', true);
-    set('vpn.on', on);
-  };
-  // How it is: the location (where sites see you, once pages get through), the switch, what's wrong if anything.
-  const card = (s) => {
-    const warp = s.location === 'warp';
-    const f = warp ? null : s.file;
-    const live = s.on && s.state === 'connected';
-    const w = live ? whereSeen(s.seen) : null;
-    const name = warp ? 'Cloudflare WARP' : f ? vpnPlace(f) : 'your WireGuard file';
-    const k = !s.on ? 'off' : live ? 'on' : s.state === 'error' || s.state === 'stalled' ? 'error' : 'connecting';
-    const head = !s.on ? 'Off: Bifrost goes straight to sites'
-      : live ? (w ? `Sites see you in ${w.label}` : `On, through ${name}`)
-        : s.state === 'stalled' ? `Connected to ${name}, but pages aren’t getting through`
-          : s.state === 'error' ? 'Not connected'
-            : s.state === 'checking' ? 'Checking that pages get through…' : s.state === 'signing-up' ? 'Signing up with Cloudflare…' : (s.note || `Connecting to ${name}…`);
-    const sub = !s.on ? (warp ? 'Cloudflare WARP, near you, when it’s on' : f ? `${vpnPlace(f)} when it’s on` : 'Add a location below')
-      : live ? [s.seen && s.seen.ip, warp ? 'Cloudflare WARP' : f && (f.server || f.name), `connected ${since(s.since)}`, `${mb(s.rx)} in, ${mb(s.tx)} out`].filter(Boolean).join(' · ')
-        : s.state === 'stalled' ? troubleText(s.trouble && s.trouble.kind, s.location === 'warp' ? null : s.file) + ' Pages wait: nothing goes around the VPN.'
-          : s.state === 'error' ? `${s.error}${s.note ? '. ' + s.note : ''}. Pages wait for it: nothing goes around it.` : name;
-    return h('div.vpn-card.' + k, null,
-      h('div.vpn-card-row', null,
-        flagTile(warp && !live ? '' : w ? w.country : f ? codeOf(f) : '', 'lg', { icon: icon('location') }),
-        h('div.vpn-set-main', null, h('b', null, head), h('p.status-line', null, sub)),
-        switchEl(s.on, (v) => turn(s, v), { label: 'Use the VPN' })),
-      w && w.others.length ? h('p.hint.vpn-warn', null, icon('info'), `Not every site agrees: ${w.others.map((o) => `${o.by} puts this address in ${o.label}`).join('; ')}. Sites that use that database will too; another server of this country may not.`) : null,
-      live && s.dnsNote ? h('p.hint', null, 'Its own DNS server didn’t answer, so names are looked up with Cloudflare’s and Quad9’s, still through the VPN.') : null,
-      s.on && (s.state === 'stalled' || s.state === 'error') ? h('div.btn-row', null,
-        h('button.btn.small', { type: 'button', onclick: () => { set('vpn.on', false).then(() => set('vpn.on', true)); } }, icon('reload'), 'Reconnect'),
-        h('button.btn.small', { type: 'button', onclick: () => copy(s) }, icon('copy'), 'Copy details')) : null);
-  };
-  const locRow = (s, f) => {
-    const id = f ? f.id : 'warp';
-    const sel = s.location === id;
-    const live = sel && s.on && s.state === 'connected';
-    const w = f ? whereSeen(f.seen) : s.warpSeen && whereSeen(s.warpSeen);
-    const title = f ? vpnPlace(f) : 'Near you';
-    const sub = f
-      ? [f.server && f.server !== title ? f.server : f.name, w && w.city, f.endpoint, f.problem ? troubleText(f.problemKind, f) : '', f.guessed && !f.problem ? 'country from its server’s name until it’s used' : ''].filter(Boolean).join(' · ')
-      : [w ? w.label : '', 'Cloudflare WARP: free, the fastest, keeps your country'].filter(Boolean).join(' · ');
-    const chip = !f ? h('span.vpn-chip.fast', null, 'Fastest')
-      : f.probing ? h('span.vpn-chip.wait', null, 'Checking…')
-        : f.problem ? h('span.vpn-chip.bad', { title: f.problem }, f.problemKind === 'answer' ? 'No answer' : 'No pages')
-          : f.ms ? h('span.vpn-chip.' + speed(f.ms), { title: 'How long its handshake took when it was tried' }, `${f.ms} ms`) : null;
-    const pick = h('button.vpn-loc-main', { type: 'button', role: 'radio', 'aria-checked': String(sel), title: sel ? 'Where the VPN goes' : 'Go there', onclick: () => { if (!sel || !s.on) go(s, id); } },
-      flagTile(f ? codeOf(f) : '', 'md', { guess: f && f.guessed, icon: icon('location'), cls: live ? 'live' : '' }),
-      h('span.vpn-loc-text', null, h('b', null, title, sel ? h('span.vpn-badge-sel', null, live ? 'In use' : 'Chosen') : null), h('small', null, sub)), chip);
-    return h('div.vpn-loc' + (sel ? '.sel' : ''), { dataset: { loc: id }, title: f && f.problem ? f.problem : null }, pick,
-      f ? h('button.icon-btn', { type: 'button', title: s.running && s.running.startsWith('file:') ? 'Test it once the VPN isn’t on one of your files (a free plan has one connection)' : 'Test it: does it answer, where does it put you', disabled: f.probing || s.files.some((x) => x.probing) || (s.running && s.running.startsWith('file:')), onclick: async () => { try { await wb.invoke('vpn:probe', f.id); } catch (e) { toast({ text: plain(e), iconName: 'warn' }); } } }, icon('reload')) : null,
-      f ? h('button.icon-btn', { type: 'button', title: 'Forget this location', onclick: async () => {
-        if (!(await confirmDialog(`Forget ${vpnPlace(f)}?`, { detail: `Bifrost keeps its own copy of ${f.name}.conf; this deletes that copy.${sel && s.on ? ' The VPN turns off: it was using it.' : ''}`, ok: 'Forget' }))) return;
-        vpnState = await wb.invoke('vpn:forget', 'file', f.id); draw();
-      } }, icon('trash')) : h('span.icon-btn-space'));
-  };
-  const sites = (s) => {
-    const input = h('input.field', { type: 'text', placeholder: 'example.com', 'aria-label': 'A site that skips the VPN', spellcheck: false });
-    const addSite = async () => {
-      if (!input.value.trim()) return;
-      try { vpnState = await wb.invoke('vpn:skip-site', input.value, true); draw(); } catch (e) { toast({ text: plain(e), iconName: 'warn' }); }
-    };
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') addSite(); });
-    return h('div.vpn-sites', null,
-      s.bypass.length ? h('ul.vpn-site-list', null, s.bypass.map((host) => h('li', null, h('span', null, host),
-        h('button.icon-btn', { type: 'button', title: `${host} goes through the VPN again`, onclick: async () => { vpnState = await wb.invoke('vpn:skip-site', host, false); draw(); } }, icon('close'))))) : null,
-      h('div.btn-row', null, input, h('button.btn.small', { type: 'button', onclick: addSite }, icon('plus'), 'Add')));
-  };
-  const draw = () => {
-    const s = vpnState;
-    if (!s) return;
-    if (!s.available) { el.replaceChildren(h('p.status-line', null, 'The VPN isn’t in this build of Bifrost. It comes with Bifrost for Windows.')); return; }
-    el.replaceChildren(
-      card(s),
-      h('div.vpn-set-block', null,
-        h('b', null, 'Locations'),
-        h('p.hint', null, 'Cloudflare WARP keeps you near where you are. To appear in another country, add WireGuard files from a VPN. Proton VPN’s free plan has servers in 10 countries (the Netherlands, Japan, the United States, Canada, Mexico, Norway, Poland, Romania, Switzerland, Singapore): sign in at Proton VPN, go to Downloads → WireGuard configuration, pick the free server with the lowest load for each country, Create, then Download. Bifrost offers to add each file as it downloads; downloaded in another browser, Import from Downloads finds them. Proton’s free plan carries one device at a time: its files share one key here, as its app has one, and are for one computer at a time.'),
-        h('div.vpn-locs', { role: 'radiogroup', 'aria-label': 'Locations' }, locRow(s, null), ...s.files.map((f) => locRow(s, f))),
-        h('div.btn-row', null,
-          h('button.btn.small' + (found.length ? '.primary' : ''), { type: 'button', disabled: !found.length, title: found.length ? found.map((f) => f.name + '.conf').join('\n') : 'No WireGuard files in Downloads that aren’t locations already',
-            onclick: importFound }, icon('download'), found.length ? `Import ${found.length === 1 ? 'a file' : found.length + ' files'} from Downloads` : 'Nothing new in Downloads'),
-          h('button.btn.small', { type: 'button', onclick: () => add(!s.files.length && s.source === 'file') }, icon('import'), 'Import .conf files…'),
-          h('button.btn.small', { type: 'button', onclick: () => openUrl(VPN_PROTON) }, icon('external'), 'Proton VPN’s downloads')),
-        s.warpTerms ? null : h('p.hint', null, 'WARP is Cloudflare’s: going there signs this computer up with Cloudflare and means you agree to ',
-          h('a', { href: VPN_TERMS, onclick: (e) => { e.preventDefault(); openUrl(VPN_TERMS); } }, 'Cloudflare’s terms'), '.')),
-      h('div.vpn-set-block', null,
-        h('b', null, 'Which windows'),
-        h('div.vpn-set-row', null, segmented([['all', 'Every window', icon('window')], ['private', 'Only private windows', icon('mask')]], s.scope, (v) => set('vpn.scope', v))),
-        h('p.hint', null, s.scope === 'private' ? 'Your other windows go straight to sites; private windows go through the VPN.' : 'Every window goes through it, private ones too.')),
-      h('div.vpn-set-block', null,
-        h('b', null, 'Sites that skip the VPN'),
-        h('p.hint', null, 'For a site that turns VPNs away (some banks, school or streaming sites): it’s reached directly, with your own address, and its subdomains too. The VPN’s popover can do this for the site you’re on.'),
-        sites(s)),
-      h('div.vpn-set-block', null,
-        h('p.hint', null, 'Only Bifrost’s browsing goes through it (tabs, private windows, the side panel), not other apps. Your home network’s own addresses, like a router’s page, are reached directly. Where sites see you is checked through the VPN, with Cloudflare’s trace page and two IP-location services (GeoJS and ipinfo); databases don’t always agree on a server’s city or even its country.'),
-        h('div.btn-row', null,
-          h('button.btn.small', { type: 'button', onclick: () => copy(s) }, icon('copy'), 'Copy details'),
-          s.warp ? h('button.btn.small', { type: 'button', onclick: async () => {
-            if (!(await confirmDialog('Forget WARP’s sign-up?', { detail: 'This computer is taken off Cloudflare’s list. Going to WARP again signs it up afresh.', ok: 'Forget' }))) return;
-            vpnState = await wb.invoke('vpn:forget', 'warp'); draw();
-          } }, icon('trash'), 'Forget WARP’s sign-up') : null)));
-  };
-  vpnListeners.add(draw);
-  wb.invoke('vpn:status').then((s) => { vpnState = s; draw(); look(); }).catch(() => {});
-  // (back from downloading them in another window or browser: looked for again)
-  window.addEventListener('focus', () => { if (el.isConnected) look(); });
-  return { el, update: draw };
-}
-
 function adblockStatus() {
   const line = h('span.status-line');
   const btn = h('button.btn.small', { type: 'button' }, icon('reload'), 'Update filter lists now');
@@ -2309,9 +2158,6 @@ function sections() {
     { id: 'privacy', title: 'Privacy & security', icon: 'shield', desc: 'Ad blocking, tracking protection and your data.', groups: () => [
       { title: 'Dangerous sites', items: [
         I.toggle('privacy.dangerousSites', 'Warn me about dangerous sites', 'Pages known for phishing, malware or scams are stopped before they load, with a warning (and a way through if you’re sure); downloads from them are blocked. Uses the Phishing URL and Malicious URL blocklists and uBlock Origin’s “Badware risks”, updated twice a day. Works even with ad blocking off.', { keywords: 'safe browsing phishing malware scam security deceptive' }),
-      ] },
-      { title: 'VPN', id: 'vpn', items: [
-        I.custom('Browse through a VPN', 'Cloudflare WARP, free and built in, or locations of your own: WireGuard files from a VPN (Proton VPN’s free plan has 10 countries) to appear somewhere else.', vpnWidget, { stack: true, keywords: 'vpn warp cloudflare wireguard proton mullvad tunnel proxy ip location country region change location appear hide privacy bypass exceptions private windows' }),
       ] },
       { title: 'Ad and tracker blocking', id: 'adblock', items: [
         I.toggle('privacy.adblock.enabled', 'Block ads and trackers', 'Uses EasyList, EasyPrivacy, uBlock Origin’s lists and HaGeZi’s DNS blocklists.', { keywords: 'adblock ublock hagezi' }),

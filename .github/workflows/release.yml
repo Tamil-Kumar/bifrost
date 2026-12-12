@@ -45,9 +45,10 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "release=$release" >> "$GITHUB_OUTPUT"
 
-  # Linux: tools/release-linux.mjs on castlabs' Linux runtimes, with the VPN helper built for Linux; the
-  # .tar.gz's Bifrost and the AppImage started under Xvfb (their window, their app menu entry). The release
-  # job publishes them with the Windows builds; if this job fails, the release goes out without them.
+  # Linux: tools/release-linux.mjs on castlabs' Linux runtimes; the .tar.gz's Bifrost and the AppImage started
+  # under Xvfb (their window, their app menu entry), and dark mode and Catppuccin for every site tried on the
+  # files the .tar.gz has (tests/e2e/webstyles.mjs). The release job publishes them with the Windows builds; if
+  # this job fails, the release goes out without them.
   linux:
     needs: check
     if: needs.check.outputs.release == 'true'
@@ -59,11 +60,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/vpn/go.mod
-          cache: false
 
       - name: Version
         run: echo "VERSION=${{ needs.check.outputs.version }}" >> "$GITHUB_ENV"
@@ -78,16 +74,7 @@ jobs:
       - name: Tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q squashfs-tools xvfb imagemagick > /dev/null
-
-      - name: VPN helper (Linux)
-        working-directory: tools/vpn
-        run: |
-          go vet ./... && go test ./...
-          for a in amd64:x64 arm64:arm64; do
-            GOOS=linux GOARCH=${a%%:*} CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../../assets/bin/bifrost-vpn-linux-${a##*:} .
-          done
-          ls -la ../../assets/bin
+          sudo apt-get install -y -q squashfs-tools xvfb imagemagick libxtst6 libxfixes3 > /dev/null
 
       - name: Build
         run: node tools/release-linux.mjs --out=dist/linux
@@ -105,10 +92,24 @@ jobs:
             APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1440x900x24' node tools/linux/smoke.mjs --label="the AppImage, unpacked" --home=/tmp/h3 --shot=/tmp/appimage.png -- /tmp/Bifrost.AppImage
           fi
 
-      # (Doesn't hold up a release: Cloudflare may turn sign-ups from GitHub's machines away now and then.)
-      - name: VPN through Cloudflare WARP (Linux)
+      # Dark mode and Catppuccin for every site (tests/e2e/webstyles.mjs) on the files the .tar.gz has, on
+      # castlabs' Linux runtime as it comes (the build's own has --inspect switched off, which the test driver
+      # needs). Once more if a step fails (a screen capture now and then does under Xvfb); and it doesn't hold
+      # up the Linux builds: what it found is in the log.
+      - name: Dark mode and Catppuccin on Linux
         continue-on-error: true
-        run: node tools/vpn/check.mjs assets/bin/bifrost-vpn-linux-x64
+        run: |
+          npm install --no-save --no-package-lock playwright-core@1.63.0 > /dev/null
+          mkdir -p /tmp/electron && unzip -q -o ~/cache/electron-v"$(node -p "require('./package.json').engines.electron")"-linux-x64.zip -d /tmp/electron
+          sudo chown root:root /tmp/electron/chrome-sandbox && sudo chmod 4755 /tmp/electron/chrome-sandbox
+          export ELECTRON=/tmp/electron/electron BIFROST_APP=/tmp/run/Bifrost/resources/app OUT=/tmp/shots PROFILES=/tmp/profiles
+          cd tests/e2e
+          for i in 1 2; do
+            if timeout 900 xvfb-run -a -s '-screen 0 1920x1080x24 -ac' node webstyles.mjs > /tmp/webstyles.out 2>&1; then ok=1; else ok=0; fi
+            grep -E "✓|✗|^webstyles: " /tmp/webstyles.out | cut -c1-200
+            [ "$ok" = 1 ] && break
+          done
+          [ "$ok" = 1 ] && echo "[linux-webstyles] ✓ $(grep '^webstyles: ' /tmp/webstyles.out)" || { echo "[linux-webstyles] ✗ $(grep '^webstyles: ' /tmp/webstyles.out)"; tail -40 /tmp/webstyles.out; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
@@ -135,12 +136,6 @@ jobs:
         with:
           python-version: '3.12'
 
-      # (the VPN helper: Go, at the version tools/vpn/go.mod names)
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: tools/vpn/go.mod
-          cache: false
-
       - name: Version
         shell: bash
         run: |
@@ -160,18 +155,6 @@ jobs:
       - name: castlabs EVS
         if: env.EVS_ACCOUNT_NAME != '' && env.EVS_PASSWD != ''
         run: python -m pip install --upgrade castlabs-evs
-
-      # Bifrost's VPN helper (tools/vpn: WireGuard in user space, and a SOCKS5 proxy into it), for each build, from
-      # exactly the libraries go.sum names; into assets/bin, where the build takes it from.
-      - name: VPN helper
-        shell: bash
-        working-directory: tools/vpn
-        run: |
-          go vet ./... && go test ./...
-          for a in amd64:x64 arm64:arm64; do
-            GOOS=windows GOARCH=${a%%:*} CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags "-s -w -X main.version=$VERSION" -o ../../assets/bin/bifrost-vpn-${a##*:}.exe .
-          done
-          ls -la ../../assets/bin
 
       # (the linux job's builds, when it got them made)
       - name: Linux builds
@@ -200,24 +183,6 @@ jobs:
       # it's running or not: Windows' own way in (ShellExecuteEx, Bifrost's command), a path with spaces.
       - name: Files open in Bifrost
         run: node tools/open-check.mjs dist/release --timeout=90
-
-      # The VPN helper against the real Cloudflare WARP: signs up, connects, Cloudflare's trace page says warp=on
-      # through it, and a download through it and straight (tools/vpn/check.mjs). Doesn't hold up a release:
-      # Cloudflare may turn sign-ups from GitHub's machines away now and then.
-      - name: VPN through Cloudflare WARP
-        continue-on-error: true
-        shell: bash
-        run: node tools/vpn/check.mjs assets/bin/bifrost-vpn-x64.exe
-
-      # The same in Bifrost itself: turned on, a tab's page through WARP, WebRTC only through it, off again
-      # (tools/vpn/bifrost-check.mjs). And the builds have their helpers: each installer's own, the update both.
-      - name: The VPN in Bifrost
-        continue-on-error: true
-        shell: bash
-        run: |
-          npm install --no-save --no-package-lock playwright-core@1.63.0
-          node tools/vpn/bifrost-check.mjs
-          node -e "const b = require('fs').readFileSync(process.argv[1]).toString('latin1'); const ok = ['x64', 'arm64'].every((a) => new RegExp('assets[\\\\/]bin[\\\\/]bifrost-vpn-' + a + '\\\\.exe').test(b)); console.log('[vpn-in-bifrost] ' + (ok ? '✓ the update has both helpers' : '✗ the update lacks a helper')); process.exit(ok ? 0 : 1)" "dist/release/Bifrost-$VERSION-app.zip"
 
       - name: Publish
         shell: bash

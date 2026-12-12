@@ -2,7 +2,9 @@
 // menus that really are see-through, the command palette and launcher, error pages that help, downloads
 // from links, and the task manager.
 import http from 'node:http';
-import { launch, startSite, reporter, assert, sleep, xinput, freePort } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { launch, startSite, reporter, assert, sleep, xinput, freePort, PROFILES } from './lib.mjs';
 
 const R = reporter('core');
 const site = await startSite(undefined, { routes: {
@@ -297,6 +299,39 @@ try {
   const errs = (await t.pageLogs()).filter((l) => /pageerror|Uncaught/i.test(l));
   if (errs.length) console.log('page errors:\n  ' + errs.slice(0, 10).join('\n  '));
   await t.close();
-  site.stop();
+}
+
+// Bifrost had a VPN up to 0.49: started on a profile it was on in, what it kept is deleted (its WARP sign-up,
+// your WireGuard files), and its button, settings and shortcut are gone; pages go straight.
+{
+  const dir = path.join(PROFILES, 'core-vpn');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'vpn.json'), JSON.stringify({ v: 1, enc: false, data: { warp: { id: 'x', token: 'y' }, files: [{ id: 'f1', name: 'JP-FREE#3', conf: '[Interface]' }] } }));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({
+    settingsVersion: 7, onboarding: { done: true },
+    appearance: { toolbar: ['back', 'forward', 'reload', 'address', 'vpn', 'adblock', 'extensions', 'downloads', 'menu'] },
+    vpn: { on: true, source: 'warp', file: '', warpTerms: true, bypass: [], scope: 'all' },
+    keyboard: { shortcuts: { toggleVpn: ['Ctrl+Alt+V'] } },
+  }));
+  const t2 = await launch({ profile: dir, fresh: false, args: [site.url + '/colors.html'] });
+  try {
+    await R.step('a profile 0.49’s VPN was on in: what it kept deleted, its button, settings and shortcut gone, pages straight', async () => {
+      assert(!fs.existsSync(path.join(dir, 'vpn.json')), 'vpn.json is still there');
+      const tb = await t2.until(() => { const b = [...document.querySelectorAll('#toolbar [data-tb], .toolbar [data-tb]')].map((e) => e.dataset.tb); return b.length ? b : null; }, null, 15000, 'the toolbar');
+      assert(!tb.includes('vpn') && tb.includes('adblock') && tb.includes('menu'), 'the toolbar: ' + tb.join());
+      const s = await t2.main(() => { const s = global.__bifrost.settings.get(); return { vpn: 'vpn' in s, tb: s.appearance.toolbar, sc: s.keyboard.shortcuts }; });
+      assert(!s.vpn && !s.tb.includes('vpn') && !('toggleVpn' in s.sc), JSON.stringify(s));
+      const cmds = await t2.ui(() => window.WBDefaults.COMMANDS.map((c) => c.id));
+      assert(cmds.includes('toggleVim') && !cmds.some((c) => /vpn/i.test(c)), 'commands: ' + cmds.filter((c) => /vpn/i.test(c)).join());
+      // (the page came, and not through a proxy of the VPN's)
+      await t2.until(() => window.__wbTest.state.tabs.some((x) => /colors\.html/.test(x.url) && !x.loading), null, 15000, 'the page');
+      const proxy = await t2.main(() => global.__bifrost.mainSession.resolveProxy('http://example.test/'));
+      assert(!/SOCKS/i.test(proxy), 'the proxy: ' + proxy);
+    });
+  } finally {
+    await t2.close();
+    site.stop();
+  }
 }
 process.exit(R.summary() ? 1 : 0);

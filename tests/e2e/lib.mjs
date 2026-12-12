@@ -12,11 +12,14 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 let playwright;
-try { playwright = require('playwright'); } catch { playwright = require('/opt/npm-tools/node_modules/playwright'); }
+try { playwright = require('playwright'); } catch { try { playwright = require('playwright-core'); } catch { playwright = require('/opt/npm-tools/node_modules/playwright'); } }
 const { _electron } = playwright;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(HERE, '..', '..');
+// The app started: this checkout's, or (BIFROST_APP) the files a build has (the release workflow's linux job
+// tries a suite on its .tar.gz's).
+export const APP = process.env.BIFROST_APP ? path.resolve(process.env.BIFROST_APP) : ROOT;
 export const ELECTRON = process.env.ELECTRON || '/home/claude/cache/electron-linux/electron';
 export const OUT = process.env.OUT || '/home/claude/bf-test/shots';
 export const PROFILES = process.env.PROFILES || '/home/claude/bf-test/profiles';
@@ -120,7 +123,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   if (settings && fresh) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings, null, 2));
   const app = await _electron.launch({
     executablePath: ELECTRON,
-    args: [ROOT, `--profile=${dir}`, ...args],
+    args: [APP, `--profile=${dir}`, ...args],
     env: { ...process.env, BIFROST_TEST: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env },
     timeout: 60000,
   });

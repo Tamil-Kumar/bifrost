@@ -11,7 +11,6 @@ import { openLauncher, closeLauncher, isOpen as launcherOpen, editAddress } from
 import { openFind, findNext } from './findbar.js';
 import { newGroup, selectedTabs } from './tabstrip.js';
 import * as Tr from '/_/common/translate.js';
-import { countryName } from './vpn.js';
 
 const wb = window.wb;
 const set = (path, value) => wb.invoke('settings:set', path, value).catch((e) => toast({ text: e.message, iconName: 'warn' }));
@@ -191,20 +190,6 @@ function duplicateNav(id, args) {
   return false;
 }
 
-// The VPN on or off (the first time with WARP, or with a file still to choose: its popover, where that's done).
-async function toggleVpn() {
-  const vpn = await wb.invoke('vpn:status').catch(() => null);
-  const btn = document.querySelector('[data-tb="vpn"]');
-  if (!vpn || !vpn.available) { toast({ text: 'The VPN isn’t in this build of Bifrost', iconName: 'warn', timeout: 2500 }); return; }
-  if (!vpn.on && ((vpn.source === 'warp' && !vpn.warpTerms) || (vpn.source === 'file' && !vpn.file))) {
-    if (btn) emit('vpn-popover', btn); else emit('command', 'openSettings', { section: 'privacy', anchor: 'vpn' });
-    return;
-  }
-  set('vpn.on', !vpn.on);
-  const where = vpn.location === 'warp' ? 'Cloudflare WARP' : vpn.file ? countryName(vpn.file.country) || vpn.file.name : '';
-  toast({ text: !vpn.on ? `VPN on${where ? ' · ' + where : ''}` : 'VPN off', iconName: !vpn.on ? 'vpn' : 'vpnOff', timeout: 1600 });
-}
-
 export function run(id, args = {}) {
   const t = activeTab();
   if (duplicateNav(id, args)) return;
@@ -343,7 +328,6 @@ export function run(id, args = {}) {
       toast({ text: on ? 'Vim keys are on. Press ? on a page for help.' : 'Vim keys are off', iconName: 'vim', timeout: 2200 });
       return;
     }
-    case 'toggleVpn': toggleVpn(); return;
     case 'toggleAnimations': {
       const on = !setting('animations.enabled');
       set('animations.enabled', on);

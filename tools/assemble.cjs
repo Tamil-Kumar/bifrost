@@ -147,8 +147,8 @@ If it doesn't start because of Chromium's sandbox, your system blocks unprivileg
 
 Your data
 ---------
-Your profile (bookmarks, history, settings, extensions, cookies) is in ~/.config/Bifrost. Passwords and
-VPN keys are encrypted with your desktop's keyring (GNOME Keyring, KWallet) where there is one.
+Your profile (bookmarks, history, settings, extensions, cookies) is in ~/.config/Bifrost. Passwords are
+encrypted with your desktop's keyring (GNOME Keyring, KWallet) where there is one.
 
 First steps
 -----------

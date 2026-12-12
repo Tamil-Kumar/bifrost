@@ -113,10 +113,15 @@ function start() {
     ctx.extensions = new Extensions();
     const sessions = require('./sessions');
     ctx.setupBrowsingSession = (ses, opts) => sessions.setup(ses, opts);
-    // The VPN (main/vpn.js): on before any page asks for anything, if it was on.
-    const { Vpn } = require('./vpn');
-    ctx.vpn = new Vpn();
-    try { ctx.vpn.init(); } catch (e) { console.error('[vpn] couldn’t start', e); }
+    // (Bifrost had a VPN up to 0.49: what it kept in the profile, its Cloudflare WARP sign-up and the WireGuard
+    // files you added, with their keys, deleted; and its helper, left where an older Bifrost was unzipped over,
+    // a portable one say: an update or the installer replace the whole folder)
+    {
+      const fs = require('node:fs');
+      const gone = [...['vpn.json', 'vpn.json.tmp'].map((f) => path.join(profile.dir, f)),
+        ...['bifrost-vpn-x64.exe', 'bifrost-vpn-arm64.exe', 'bifrost-vpn-linux-x64', 'bifrost-vpn-linux-arm64'].map((f) => path.join(app.getAppPath(), 'assets', 'bin', f))];
+      for (const f of gone) { try { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); } catch (e) { console.warn('[vpn] what it left', e.message); } }
+    }
     // The browser UI runs in the default session; pages run in persist:main (or private sessions).
     protocol.attach(session.defaultSession);
     protocol.setWallpaperGetter(() => settings.get('appearance.newTab.image'));
@@ -175,8 +180,6 @@ function start() {
     // (Automated tests run offline: they don't wait, unless they ask to.)
     const drmIn = await drm.waitBriefly(process.env.BIFROST_TEST === '1' ? Number(process.env.BIFROST_DRM_WAIT_MS || 0) : 4000);
     timing.mark(drmIn === 'installed' ? 'drm-installed' : 'drm');
-    // (the VPN's proxy there before the first pages go through it)
-    await ctx.vpn.whenListening(3000);
     // (automated tests: a start that takes this much longer, to look at the window meanwhile)
     if (process.env.BIFROST_TEST === '1' && process.env.BIFROST_START_HOLD_MS) await new Promise((resolve) => setTimeout(resolve, Number(process.env.BIFROST_START_HOLD_MS) || 0));
     timing.mark('started');

@@ -7,13 +7,12 @@
 //
 // 1. the Electron runtime (castlabs' Electron with Widevine, package.json's engines.electron) for Linux,
 //    checked against the release's SHASUMS256.txt
-// 2. Bifrost put together on it (tools/assemble.cjs, layout 'linux'), with its own VPN helper
-//    (assets/bin/bifrost-vpn-linux-<arch>, built by the workflow) and Electron's fuses set as in the portable
-//    builds (Linux builds aren't signed for Widevine: no signature to keep)
+// 2. Bifrost put together on it (tools/assemble.cjs, layout 'linux'), with Electron's fuses set as in the
+//    portable builds (Linux builds aren't signed for Widevine: no signature to keep)
 // 3. into <out>: Bifrost-<v>-linux-<arch>.tar.gz (a Bifrost folder), Bifrost-<v>-<x86_64|aarch64>.AppImage
 //    (needs mksquashfs, and AppImage's type2 runtime: --appimage-runtime, or downloaded at the version below
-//    and checked), Bifrost-<v>-linux-app.zip (Bifrost's own files, both helpers: the update when only
-//    those change) and linux.json (their part of latest.json)
+//    and checked), Bifrost-<v>-linux-app.zip (Bifrost's own files: the update when only those
+//    change) and linux.json (their part of latest.json)
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -83,13 +82,8 @@ function assemble(arch, rt) {
   const out = path.join(WORK, 'build-' + arch, 'Bifrost');
   A.assemble({ runtime: rt, app: ROOT, out, layout: 'linux', log: () => {} });
   const bin = path.join(out, 'resources', 'app', 'assets', 'bin');
-  // Linux builds have their own VPN helper only (not Windows' .exe, nor the other architecture's), nor the
-  // touchpad watcher (Windows').
-  for (const f of fs.existsSync(bin) ? fs.readdirSync(bin) : []) {
-    if (f === `bifrost-vpn-linux-${arch}`) { fs.chmodSync(path.join(bin, f), 0o755); continue; }
-    if (/^bifrost-vpn|^touchpad|\.exe$/i.test(f)) fs.rmSync(path.join(bin, f), { force: true });
-  }
-  if (!fs.existsSync(path.join(bin, `bifrost-vpn-linux-${arch}`))) log(`(no VPN helper for linux-${arch} in assets/bin: this build has no VPN)`);
+  // (without Windows' programs: the touchpad watcher)
+  for (const f of fs.existsSync(bin) ? fs.readdirSync(bin) : []) if (/^touchpad|\.exe$/i.test(f)) fs.rmSync(path.join(bin, f), { force: true });
   for (const f of ['bifrost', 'chrome-sandbox', 'chrome_crashpad_handler']) if (fs.existsSync(path.join(out, f))) fs.chmodSync(path.join(out, f), 0o755);
   log(`linux-${arch}: assembled`);
   return out;
@@ -154,13 +148,8 @@ function appImage(arch, folder) {
 }
 
 function appZip(folders) {
-  // (both helpers: one update for both builds, each uses its own)
-  const app = path.join(WORK, 'app');
-  fs.cpSync(path.join(folders[ARCHES[0]], 'resources', 'app'), app, { recursive: true });
-  for (const arch of ARCHES) {
-    const h = path.join(folders[arch], 'resources', 'app', 'assets', 'bin', `bifrost-vpn-linux-${arch}`);
-    if (fs.existsSync(h)) fs.copyFileSync(h, path.join(app, 'assets', 'bin', `bifrost-vpn-linux-${arch}`));
-  }
+  // (one update for both builds: Bifrost's own files are the same in each)
+  const app = path.join(folders[ARCHES[0]], 'resources', 'app');
   const file = path.join(OUT, `Bifrost-${VERSION}-linux-app.zip`);
   fs.rmSync(file, { force: true });
   const fd = fs.openSync(file, 'w');

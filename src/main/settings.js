@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const { DEFAULTS, deepMerge, setPath, getPath, clone } = require('../shared/defaults');
 
 // One-time changes to settings saved by older versions. settingsVersion records which have run.
-const SETTINGS_VERSION = 7;
+const SETTINGS_VERSION = 8;
 function migrate(raw) {
   const v = Number(raw.settingsVersion) || 1;
   if (v < 2) {
@@ -42,22 +42,20 @@ function migrate(raw) {
     // does next to bright pages; dark pages give the bars their own color.
     raw.appearance.blendTone = 'soft';
   }
-  if (v < 6 && raw.appearance && Array.isArray(raw.appearance.toolbar)) {
-    // 0.41.0's VPN: its button on a toolbar of your own too (before the ad blocker's, or the menu), unless it's
-    // somewhere already.
-    const ap = raw.appearance;
-    const lists = [ap.toolbar, ap.sidebarTop, ap.sidebarBottom].filter(Array.isArray);
-    if (!lists.some((l) => l.includes('vpn'))) {
-      const at = ap.toolbar.indexOf('adblock') >= 0 ? ap.toolbar.indexOf('adblock') : ap.toolbar.indexOf('menu');
-      if (at >= 0) ap.toolbar.splice(at, 0, 'vpn'); else ap.toolbar.push('vpn');
-    }
-  }
+  // (6: 0.41.0 put the VPN's button on toolbars of your own; the VPN's gone: 8)
   if (v < 7 && raw.appearance && raw.appearance.webTheme === 'light') {
     // Up to 0.46, websites were told Bifrost's theme's light or dark where dark mode for websites was off (the
     // default, "Like Bifrost's theme"): with a dark theme, turning dark mode off changed nothing on a site with a
     // dark theme of its own. Now dark mode for websites decides, and where it's off they're light by default
     // ('browser'), which is what "Light" was.
     raw.appearance.webTheme = 'browser';
+  }
+  if (v < 8) {
+    // Bifrost had a VPN up to 0.49: its button off your toolbar and sidebar, its settings and its shortcut gone.
+    const ap = raw.appearance;
+    if (ap) for (const k of ['toolbar', 'sidebarTop', 'sidebarBottom']) if (Array.isArray(ap[k])) ap[k] = ap[k].filter((id) => id !== 'vpn');
+    delete raw.vpn;
+    if (raw.keyboard && raw.keyboard.shortcuts && typeof raw.keyboard.shortcuts === 'object') delete raw.keyboard.shortcuts.toggleVpn;
   }
   raw.settingsVersion = SETTINGS_VERSION;
   return raw;

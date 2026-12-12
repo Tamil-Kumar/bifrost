@@ -1,6 +1,5 @@
 'use strict';
 // Configures a browsing session (persist:main, or an in-memory one per private window).
-const { session } = require('electron');
 const ctx = require('./context');
 const protocol = require('./protocol');
 const ua = require('./useragent');
@@ -9,7 +8,6 @@ const permissions = require('./permissions');
 const downloads = require('./downloads');
 
 const configured = new WeakSet();
-const privateOnes = new WeakSet(); // (private windows' sessions)
 const LOCAL = /^(localhost|127\.\d+\.\d+\.\d+|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[^.]+)$/i;
 
 // (the privacy settings, for every request: looked up again only after the settings have changed)
@@ -23,7 +21,6 @@ function privacy() {
 function setup(ses, { isPrivate = false } = {}) {
   if (configured.has(ses)) return ses;
   configured.add(ses);
-  if (isPrivate) privateOnes.add(ses);
   protocol.attach(ses);
   ses.setUserAgent(ua.defaultUA());
   const hub = hubFor(ses);
@@ -85,30 +82,14 @@ function applySpellcheck(ses) {
   } catch (e) { console.warn('[spellcheck]', e.message); }
 }
 
-// Whether a session is a private window's.
-function isPrivate(ses) { return !!ses && privateOnes.has(ses); }
-
-// The proxy: the VPN's while it's on for this session (main/vpn.js: every session, or private windows' only),
-// otherwise the one in Settings. close: the connections already open closed too (the VPN turned on or off: none
-// stay outside it, or in it).
-function applyProxy(ses, { close = false } = {}) {
+// The proxy: the one in Settings.
+function applyProxy(ses) {
   const p = ctx.settings.get('advanced.proxy');
-  const vpn = ctx.vpn ? ctx.vpn.proxyConfig({ isPrivate: isPrivate(ses) }) : null;
-  const cfg = vpn ? vpn
-    : p.mode === 'direct' ? { mode: 'direct' }
-      : p.mode === 'fixed' && p.rules ? { mode: 'fixed_servers', proxyRules: p.rules, proxyBypassRules: p.bypass || '' }
-        : p.mode === 'pac' && p.rules ? { mode: 'pac_script', pacScript: p.rules }
-          : { mode: 'system' };
-  return ses.setProxy(cfg)
-    .then(() => (close ? ses.closeAllConnections() : null))
-    .catch((e) => console.warn('[proxy]', e.message));
-}
-
-// Every browsing session's proxy (the VPN turned on or off, or its port picked).
-function refreshProxies({ close = false } = {}) {
-  const list = [ctx.mainSession, ...(ctx.registry ? ctx.registry.list().filter((c) => c.isPrivate).map((c) => c.ses) : [])].filter((s) => s && configured.has(s));
-  try { list.push(session.fromPartition('bifrost-icons')); } catch { /* not ready */ }
-  return Promise.all(list.map((ses) => applyProxy(ses, { close })));
+  const cfg = p.mode === 'direct' ? { mode: 'direct' }
+    : p.mode === 'fixed' && p.rules ? { mode: 'fixed_servers', proxyRules: p.rules, proxyBypassRules: p.bypass || '' }
+      : p.mode === 'pac' && p.rules ? { mode: 'pac_script', pacScript: p.rules }
+        : { mode: 'system' };
+  return ses.setProxy(cfg).catch((e) => console.warn('[proxy]', e.message));
 }
 
 // Re-applies settings that live on sessions after they change.
@@ -127,4 +108,4 @@ function refreshAll(changedPath) {
   }
 }
 
-module.exports = { setup, refreshAll, applyProxy, refreshProxies, isPrivate };
+module.exports = { setup, refreshAll, applyProxy };

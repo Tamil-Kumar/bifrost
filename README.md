@@ -5,7 +5,7 @@ for bookmarks, history, websites and extensions (with a side bar, as in Firefox)
 that searches bookmarks, tabs, history and the web, a built-in ad blocker (EasyList, EasyPrivacy, uBlock
 Origin's lists and HaGeZi's DNS blocklists), dark mode for websites and userstyles (as Dark Reader and Stylus
 do, styles written in LESS too; Catppuccin's styles in Bifrost's theme, and Catppuccin's colors on every site
-that has no style of its own), a VPN (Cloudflare WARP, free, or a WireGuard file of yours), warnings for dangerous sites, your choice of which Google account Google's sites open with, page translation, Chrome extensions (Manifest V2 and V3), sync between
+that has no style of its own), warnings for dangerous sites, your choice of which Google account Google's sites open with, page translation, Chrome extensions (Manifest V2 and V3), sync between
 your computers through a cloud folder, and a lot of settings — every animation can be turned off. For Windows
 and Linux (x64 and ARM64 each).
 
@@ -25,10 +25,8 @@ src/main        main process: windows, tabs (guests.js), settings, history/bookm
                 Catppuccin's in your theme, which pages get Catppuccin's colors and the other sites' stylesheets
                 read for them; less-builder.js: userstyles written in LESS, built in a worker, less-worker.js, and
                 the files they import; web-theme.js: their color scheme, and Chromium's dark mode, per tab, and the
-                sites whose own dark theme is partly white), the VPN (vpn.js: its helper, WARP's sign-up, your
-                locations, every browsing session through it; vpn-conf.js: WireGuard files checked, their
-                countries guessed, sites that skip it), timing.js (when each part of
-                starting up happened, for tests/bench)
+                sites whose own dark theme is partly white), timing.js (when each part of starting up happened,
+                for tests/bench)
 src/preload     tab.js (every web page: shortcuts, Vim keys, swipes, dialogs, pop-up blocker, site styles),
                 sw.js (websites' service workers: their notifications), ui.js (the browser window),
                 adblock.js (cosmetic filtering, scriptlets, YouTube's ads), recolor.js (Catppuccin for every
@@ -46,12 +44,10 @@ src/shared      defaults.js (every setting and command), themes.js (the themes, 
                 Catppuccin's colors, and the filters that turn icons those colors)
 src/vendor      electron-chrome-extensions, electron-chrome-web-store, Ghostery's adblocker, Readability
 assets          icons, bundled filter lists (adblock/: domains.txt.gz is HaGeZi's, domains-keep.txt Bifrost's
-                exceptions to it), bin/ (the touchpad watcher for Windows, x64 and ARM64, and the VPN helper, built
-                by the release workflow), userstyles/catppuccin
+                exceptions to it), bin/ (the touchpad watcher for Windows, x64 and ARM64), userstyles/catppuccin
                 (Catppuccin's userstyle libraries, for building their styles offline)
 tools           packaging: package.mjs, assemble.cjs, setup/ (the Windows setup), win/ (launcher and
-                installer stubs, and the touchpad watcher, touchpad.c; built with llvm-mingw), vpn/ (the VPN
-                helper, in Go: see "The VPN")
+                installer stubs, and the touchpad watcher, touchpad.c; built with llvm-mingw)
 tests           e2e/ (Playwright + Electron under Xvfb, real pointer and keys through XTest), setup/,
                 unit/, site/ (local test pages), fixtures/, bench/ (how long starting up and loading a
                 page take)
@@ -176,13 +172,7 @@ in a white button, left white; a black icon, a badge) and Notion's two-tone logo
 Catppuccin's colors, that tile's headline and the background picture's text in the page's own, the switch's word
 turned, Notion's logo not blended into the page; a frame of the page's own site that the page reaches into before
 it has loaded (Docs' picker) in Catppuccin's colors and dark in dark mode; `@property` colors turned),
-`vpn` (the VPN with a stand-in helper: its button and popover, WARP's terms, pages through it and where sites see
-you, nothing around it when its helper stops, off again, your WireGuard files as locations: their countries, tried
-on their own, picked in the popover, one downloaded in Bifrost offered, ones in Downloads imported and binned; a
-location whose pages don't get
-through (stalled, said, pages held), big packets lost (smaller ones tried), a database that disagrees; a site that
-skips it, private windows only, WARP's next port and starting on it next time, started with it on, Settings and
-the command palette), `sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
+`sync` (two Bifrosts sharing a folder), `updates` (the updater against a local release feed: checks,
 downloads, checksums, restarting into the update; on Linux, the folder's and the AppImage's updates swapped in by
 the real script), `notifications` (tabs behind others hidden to their pages
 and without the focus, as in Chrome: opened behind, after going to another page, with the window hidden, the
@@ -281,108 +271,6 @@ Bifrost before 0.44: its worker read chrome.tabGroups as it started and stopped 
 Pages on the sites an extension names in externally_connectable already get chrome.runtime.sendMessage to it
 from Chromium, and its worker hears onMessageExternal (claude.ai hands Claude's extension its sign-in this
 way); the `extensions` suite checks that it still does.
-
-### The VPN
-
-Bifrost's browsing (tabs, private windows, the side panel's websites, the icons it fetches) through a
-WireGuard tunnel, only Bifrost's, not the rest of the computer: Cloudflare WARP's (free, no account; Bifrost
-signs this computer up with Cloudflare once you've agreed to its terms, by turning it on with WARP chosen),
-which keeps you near where you are, or one of your locations, WireGuard files from a VPN, to appear somewhere
-else. Proton VPN's free plan has servers in 10 countries and gives out a file for each (account.protonvpn.com →
-Downloads → WireGuard configuration); its own free app picks the server for you, Bifrost lets you pick. Mullvad
-and others' files work too. The toolbar's VPN button and its popover turn it on and off, show where sites see
-you, and pick where you appear; Settings → Privacy & security → VPN too, and the command palette's "Turn the VPN
-on or off".
-
-Your locations: files added several at once (Import .conf files…), offered as they're downloaded in Bifrost (a
-`.conf` that's a WireGuard file, not already one of them), or found in Downloads (Bifrost's folder and the
-system's, for files downloaded in another browser): the popover and Settings show how many there are and Import
-takes them, each once however many copies, and then offers to move them all to the Recycle Bin (they hold keys;
-Bifrost keeps its own copy). Only files it found or offered are taken, never a path a window names. Each is named by its country, guessed from its
-server's name (Proton's "JP-FREE#3", "US-NY#12", "CH-US#1" through Secure Core; Mullvad's "jp-tyo-wg-001"),
-then as seen through it, with its flag (common/flags.js: simplified, Windows has no flag emoji). The same file
-again (the same key, server and endpoint) replaces its copy rather than adding a second.
-
-Connected means pages get through, not only that the server answered: a WireGuard handshake can succeed while
-nothing comes back (a server's IPv6 that's broken, its DNS server down, big packets that don't fit the path, a
-server that takes the connection and sends nothing: Proton's free plan when another device has its one
-connection). After the handshake the helper checks for itself (tools/vpn/seen.go): a name looked up, then, all
-at once, Cloudflare's trace page (`ip`, `loc`, `warp`; from 1.1.1.1 and from www.cloudflare.com), two
-IP-location services, GeoJS (MaxMind's GeoLite2, which most sites use: the city) and ipinfo, and Google's empty
-page, fetched through the tunnel. Any answer from any of them means pages get through, even one that isn't what
-was asked for (a service that turns VPNs' addresses away, or has had too many requests from one, still
-answered). Then it's connected, and the popover says where sites see you ("Sites see you in Tokyo, Japan", the
-address), by the country most of them agree on, or only what it's connected to if none said; one that disagrees
-is said too (ipinfo puts some Canadian servers of M247, a Manchester hosting company, in Manchester), since a
-site that uses that database will too. Otherwise the state is `stalled`, with what's wrong (`dns`: Cloudflare's
-and Quad9's DNS servers are asked through the tunnel instead first; `silent`: nothing at all comes back from the
-server after its handshake; `connect`: nothing gets through; `mtu`: connections open but big packets don't come
-back, and Bifrost starts it again with MTU 1280; `http`: encrypted connections fail), pages wait rather than
-going around it, the helper checks again every 10 s, and after 30 s it's started again once. For a Proton file
-the popover says what its free plan's one connection means (Proton VPN on somewhere else: its app, a phone,
-Bifrost on another computer). "Copy details" copies how it is for a report, without keys. The tunnel's packet
-size is 1280 unless a file says (wg-quick's 1420 needs a full 1500 on the way), and sites' IPv4 addresses are
-tried first (IPv6 after 0.3 s): IPv6 inside VPNs is hit or miss.
-
-Proton VPN's files (its addresses: 10.2.0.2 in the tunnel, DNS 10.2.0.1) share one key, as Proton VPN's own app
-has one key for whichever server. Each file Proton's site makes has a key of its own, and to Proton each key is a
-device: the free plan carries one at a time, and a key just let go of still counts for a few minutes, so going
-from one file to another on their own keys got the new one nothing back until then. The key of the Proton file
-that last got pages through (vpn.json's `protonKey`) is used with every Proton file's server; one whose server
-doesn't answer it in 7 s, or sends nothing back on it, gets its own key, which is then the one they share. Forgetting the file a key is from
-forgets the key too. A file just added isn't tried on its own (another connection): its country is its server's
-name's until it's used; Settings' test button tries one (`bifrost-vpn probe`: its handshake's time, where it puts
-you, what's wrong, or that it didn't answer), never while one of your files is in use.
-
-Sites that skip it (`vpn.bypass`: a bank or a school's site that turns VPNs away) go straight, their subdomains
-too, with WebRTC as usual on them: the popover's switch for the site you're on, or Settings. `vpn.scope`
-`private` puts only private windows through it; the others go straight (each session's proxy, its WebRTC
-policy by its session).
-
-The tunnel is tools/vpn's helper, `bifrost-vpn` (Go: wireguard-go with gVisor's network stack, in user space,
-so no driver and no administrator rights), which gives Bifrost a SOCKS5 proxy on 127.0.0.1; every browsing
-session's proxy is pointed at it (src/main/vpn.js, sessions.js). Nothing goes around it while it's on: the
-sessions point at the proxy's port from the moment it's on (Bifrost picks the port and the helper listens on it
-before its tunnel is up, so connections wait for it); if the helper stops, connections are refused until it's
-back, never sent straight; names are looked up inside the tunnel (SOCKS5: Chromium sends the name, the helper
-asks the tunnel's DNS); WebRTC only uses the proxy (disable_non_proxied_udp); connections already open are
-closed when it's turned on or off. This computer's own network (a router's page, a printer: private addresses,
-`.local`, `.lan`, names with no dot) is reached directly.
-
-WARP's sign-up is the one Cloudflare's Android app makes, as wgcf makes it (https://github.com/ViRb3/wgcf,
-MIT): Cloudflare turns sign-ups away (429) whose TLS ClientHello isn't that app's, so the helper sends its
-(uTLS). If WARP's port (2408) gets no answer in 7 s, the next of 500, 1701 and 4500 is tried, and the one that
-answered is started on next time. The sign-up (its key) and your files are kept in the profile's vpn.json,
-encrypted with Windows' DPAPI (safeStorage); the settings (`vpn.*`) stay on each computer, not synced.
-
-The helper's network stack is wireguard-go's (tools/vpn/netstack, its tun/netstack copied, MIT), set up for speed
-in tools/vpn/tuning.go: TCP's RACK loss detection off (gVisor's resends needlessly; uploads through WARP 3 to 14
-times faster), receive buffers that grow to 8 MB (downloads 15-70% faster, for less processor time); a
-name looked up once for all the connections a page opens to it and kept for its TTL (15 s to 5 min), the next DNS
-server asked when one hasn't answered in half a second (not after 5 s), and a site's IPv4 address tried too when
-IPv6 hasn't connected in 0.3 s. `node tools/vpn/bench.mjs <rounds> name=<helper>[:ENV=value] ...` measures builds
-of it against each other and straight, through the real WARP: how soon sites answer, downloads near and far, one
-connection and four, an upload, dropped UDP packets, the helper's processor time per GB. What made no difference
-there isn't used: packets handed to WireGuard in batches, a batching Windows UDP bind, bigger copies, an MTU of
-1420, the garbage collector run less.
-
-The helper is built by the release workflow, for x64 and ARM64, from the exact libraries tools/vpn/go.sum
-names (each build packages only its own); `tools/vpn/check.mjs` then signs up, connects and fetches
-Cloudflare's trace page through it (warp=on), checks where the helper says sites see you against it, and tries
-`probe`; `tools/vpn/bifrost-check.mjs` does the same in Bifrost itself, the popover's country against a tab's
-trace page. `go test` in tools/vpn checks its WireGuard files, its proxy and its network stack (two of them wired to
-each other: downloads, an echo, names kept, a DNS server that loses questions, IPv6 that doesn't get through;
-`-bench .` for how fast, near and up to 50 ms away), the trace page and the location services read, and the
-check's verdicts (pages through; the trace page or every site turning it away, still through; its DNS down,
-Cloudflare's through it instead; no DNS at all; nothing through; nothing back from the server; big packets lost;
-encrypted connections failing), and other DNS servers asked at once, not after the old ones' look-up.
-tests/unit/vpn-view.test.mjs: which country the popover says, the one that disagrees, and what's wrong said
-(Proton's one connection where it's probably that); tests/unit/vpn.test.mjs: Proton's files told apart and one
-used with another's key. The e2e suite (tests/e2e/vpn.mjs) uses a stand-in helper, tests/e2e/tools/fake-vpn.mjs
-(the same commands, a real SOCKS5 proxy, no tunnel; from its control file, where each endpoint "puts you", where
-a database disagrees, which endpoints' pages don't get through: their connections held, which say nowhere, and
-which only answer one key; it writes down the key each run used).
-`BIFROST_VPN_DEBUG=1` makes the helper say everything WireGuard does.
 
 ### Dark mode for websites
 
@@ -573,23 +461,21 @@ checks that protected video plays (on the first start, which installs Widevine, 
 wait for it: it prints how long that start took), `tools/notify-check.mjs` that the portable build's notifications reach
 Windows (it says what it found in the log; it doesn't hold up a release), `tools/open-check.mjs` that a PDF, a
 page and a link opened with Bifrost open in it, running or not (Windows asked as Explorer asks it, for a path
-with spaces), the VPN helper (built there: see "The VPN") against Cloudflare WARP, on its own and in Bifrost
-(neither holds up a release: Cloudflare may turn GitHub's machines away now and then), and the release is
-published with RELEASE_NOTES.md. Bifrost's updater
+with spaces), and the release is published with RELEASE_NOTES.md. Bifrost's updater
 (src/main/updater.js) reads the newest release's latest.json: when only Bifrost's own files changed it
 downloads just those, otherwise the installer or the portable builds, and the helpers in tools/win swap
 them in when Bifrost restarts.
 
-Its `linux` job, on an Ubuntu runner, builds Bifrost for Linux at the same time: the VPN helper for Linux
-(x64, ARM64), then `tools/release-linux.mjs`: castlabs' Linux runtimes (checked against their SHASUMS256.txt),
+Its `linux` job, on an Ubuntu runner, builds Bifrost for Linux at the same time with `tools/release-linux.mjs`: castlabs' Linux runtimes (checked against their SHASUMS256.txt),
 Bifrost put together on each (tools/assemble.cjs, layout `linux`: the profile in ~/.config/Bifrost, Electron's
 fuses turned off as in the portable builds; Linux builds aren't signed for Widevine, castlabs signs only
 Windows and macOS ones), and for each a `.tar.gz` (a Bifrost folder) and an AppImage (AppImage's static type2
 runtime, release 20251108, checked; tools/linux/AppRun runs Bifrost without Chromium's sandbox where the
 system turns off unprivileged user namespaces, as Ubuntu 24.04 does), plus `Bifrost-<v>-linux-app.zip` and
 the Linux part of latest.json. `tools/linux/smoke.mjs` starts the .tar.gz's Bifrost and the AppImage under
-Xvfb (their window, their app menu entry), and the Linux VPN helper goes through Cloudflare WARP. The
-Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
+Xvfb (their window, their app menu entry), and the `webstyles` suite runs on the files the .tar.gz has, on
+castlabs' Linux runtime as it comes (`BIFROST_APP`: the build's own runtime has `--inspect` switched off, which
+the test driver needs; once more if a step fails; it doesn't hold up the Linux builds). The Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
 release goes out without them.
 
 On Linux, Bifrost puts itself in your app menu as it starts (~/.local/share/applications/bifrost.desktop,

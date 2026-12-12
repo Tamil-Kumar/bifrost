@@ -354,28 +354,3 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
 :root[data-menus="glass"] .menu-sep { background: var(--float-line); }
 :root[data-menus="glass"] .si-ico, :root[data-menus="glass"] .si-fav, :root[data-menus="glass"] .r-ico.fav { background: color-mix(in srgb, var(--mantle) 55%, transparent); }
 :root[data-menus="glass"] .si-section { border-top-color: var(--float-line); }
-
-/* Flags (common/flags.js) in tiles: a country's flag, its code when there's no flag for it, or WARP's pin ("near
-   you"); guessed from a server's name: dimmer until seen. Shared by the VPN's popover and its Settings. */
-.vf { display: inline-grid; place-items: center; flex: none; overflow: hidden; background: var(--s0); color: var(--text);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
-.vf .flag-svg { width: 100%; height: 100%; display: block; }
-.vf.vf-sm { width: 27px; height: 18px; border-radius: 4px; }
-.vf.vf-md { width: 33px; height: 22px; border-radius: 5px; }
-.vf.vf-lg { width: 48px; height: 32px; border-radius: 7px; }
-.vf.code { font-size: .66rem; font-weight: 800; letter-spacing: .04em; }
-.vf.vf-lg.code { font-size: .9rem; }
-.vf.near { color: var(--accent); background: linear-gradient(135deg, color-mix(in srgb, var(--accent) 34%, var(--s0)), color-mix(in srgb, var(--accent) 14%, var(--s0))); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
-.vf.near svg.i { width: 62%; height: 62%; }
-.vf.guess { opacity: .7; }
-/* (on a flag, the inset line sits on top) */
-.vf:not(.code):not(.near) { position: relative; }
-.vf:not(.code):not(.near)::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px color-mix(in srgb, #000 22%, transparent); pointer-events: none; }
-/* A handshake time or a state, in a pill. */
-.vpn-chip { flex: none; padding: 2px 8px; border-radius: 999px; font-size: .74rem; font-weight: 650; font-variant-numeric: tabular-nums; background: var(--s0); color: var(--subtext); white-space: nowrap; }
-.vpn-chip.good, .vpn-chip.fast { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
-.vpn-chip.ok { color: var(--yellow); background: color-mix(in srgb, var(--yellow) 16%, transparent); }
-.vpn-chip.slow, .vpn-chip.bad { color: var(--peach); background: color-mix(in srgb, var(--peach) 15%, transparent); }
-.vpn-chip.wait { color: var(--overlay); }
-.btn.quiet { background: none; border-color: transparent; box-shadow: none; color: var(--subtext); }
-.btn.quiet:hover { background: var(--hover); color: var(--text); }

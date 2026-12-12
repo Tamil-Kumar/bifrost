@@ -350,30 +350,6 @@ function register() {
   });
 
   // ------------------------------------------------------------------ adblock
-  // The VPN (main/vpn.js): how it is, your locations (WireGuard files: added, tried, forgotten), sites that skip
-  // it, forgetting WARP's sign-up. On and off, which location, the terms: settings (vpn.*).
-  ipc.handle('vpn:status', 'internal', () => ctx.vpn.status());
-  // WireGuard files chosen (several at once) for your locations; use: the first is the VPN's now.
-  ipc.handle('vpn:import', 'internal', async (event, opts) => {
-    const win = BrowserWindow.fromWebContents(event.sender.hostWebContents || event.sender);
-    const r = await dialog.showOpenDialog(win, { title: 'WireGuard files for the VPN’s locations', properties: ['openFile', 'multiSelections'], filters: [{ name: 'WireGuard', extensions: ['conf'] }, { name: 'All files', extensions: ['*'] }] });
-    if (r.canceled || !r.filePaths.length) return null;
-    const items = r.filePaths.slice(0, 60).map((file) => {
-      try { return fs.statSync(file).size > 64 * 1024 ? { name: path.basename(file), error: 'it’s too big to be a WireGuard file' } : { name: path.basename(file), text: fs.readFileSync(file, 'utf8') }; }
-      catch (e) { return { name: path.basename(file), error: e.message }; }
-    });
-    return ctx.vpn.importFiles(items, { use: !!(opts && opts.use) });
-  });
-  // A WireGuard file downloaded in Bifrost that it offered to add (vpn-offer).
-  ipc.handle('vpn:add-downloaded', 'internal', (event, file, use) => ctx.vpn.addDownloaded(String(file), !!use));
-  ipc.handle('vpn:probe', 'internal', (event, id) => ctx.vpn.probe(String(id)));
-  // WireGuard files in Downloads (Bifrost's folder and the system's) not yet locations; importing them (only
-  // the ones found); their originals to the Recycle Bin after.
-  ipc.handle('vpn:find-downloads', 'internal', () => ctx.vpn.findDownloaded().map(({ path: file, name, server, country }) => ({ path: file, name, server, country })));
-  ipc.handle('vpn:import-downloads', 'internal', (event, paths, use) => ctx.vpn.importDownloaded(Array.isArray(paths) ? paths : [], { use: !!use }));
-  ipc.handle('vpn:trash-imported', 'internal', () => ctx.vpn.trashImported());
-  ipc.handle('vpn:skip-site', 'internal', (event, site, skip) => ctx.vpn.setSkipped(String(site), !!skip));
-  ipc.handle('vpn:forget', 'internal', (event, what, id) => ctx.vpn.forget(what === 'file' ? 'file' : 'warp', id ? String(id) : ''));
   ipc.handle('adblock:status', 'internal', () => Object.assign(ctx.adblock ? ctx.adblock.status() : { enabled: false }, { youtube: ctx.youtubeRules ? ctx.youtubeRules.info() : null }));
   ipc.handle('adblock:set-site', 'internal', (event, host, allowed) => { ctx.adblock.setAllowed(String(host), !!allowed); return true; });
   // A dangerous site you chose to visit anyway (until Bifrost quits); the warnings' lists.
@@ -614,7 +590,6 @@ function register() {
   ipc.handle('google:reorder-done', ['settings'], () => ctx.googleAccounts.endReorder());
   if (ctx.googleAccounts) ctx.googleAccounts.on('changed', (s) => broadcastToPages('google-accounts-changed', s, 'settings'));
   require('./icons').onChange((e) => broadcastAll('site-icon', e));
-  if (ctx.vpn) ctx.vpn.on('changed', (st) => broadcastAll('vpn-state', st));
   nativeTheme.on('updated', () => broadcastAll('system-theme', { dark: nativeTheme.shouldUseDarkColors }));
 }
 
