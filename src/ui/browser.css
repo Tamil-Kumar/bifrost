@@ -786,8 +786,10 @@ webview.view.hidden { visibility: hidden; pointer-events: none; z-index: -1; }
 .pane-progress::before {
   content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 40%;
   background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: progress 1.1s var(--ease) infinite;
 }
+/* (only while a page loads: an animation running under a bar no one sees still has every frame drawn, all the
+   time the window is open) */
+.pane.loading .pane-progress::before { animation: progress 1.1s var(--ease) infinite; }
 :root.no-loadingIndicator .pane-progress::before { animation: none; width: 100%; opacity: .5; }
 @keyframes progress { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 .pane-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: var(--base); overflow: auto; }
@@ -1055,6 +1057,7 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .r-url { flex: 1 1 0; min-width: 0; color: var(--overlay); overflow: hidden; text-overflow: ellipsis; }
 .r-meta { flex: none; display: flex; align-items: center; gap: 8px; }
 .r-badge { font-size: .74em; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--rowc); background: color-mix(in srgb, var(--rowc) 13%, transparent); }
+:root[data-scheme="light"] .r-badge { color: color-mix(in srgb, var(--rowc) 60%, var(--text)); }
 .rrow:not(.sel) .r-badge { opacity: 0; }
 .r-flag { display: grid; place-items: center; color: var(--c-tab); }
 .r-flag svg.i { width: 14px; height: 14px; }

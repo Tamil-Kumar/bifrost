@@ -98,6 +98,7 @@ await boot({ title: 'Reader view' });
 applyPrefs();
 let data = null;
 try { data = await wb.invoke('reader:get', token, pageUrl); } catch (e) { fail(e.message.replace(/^.*Error: /, ''), pageUrl); }
+if (data && data.error) { fail(data.error, /^https?:/i.test(pageUrl || '') ? pageUrl : ''); data = null; }
 if (data) {
   const doc = new DOMParser().parseFromString(data.html, 'text/html');
   // The page's relative links and images are resolved against its own address before Readability runs

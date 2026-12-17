@@ -67,13 +67,14 @@ export function makeSearcher(onResults, { answers = true } = {}) {
 // look: () => what to show (the launcher's settings: showUrls, showFolders, showBadges, favicons); without
 // it, everything (the address bar's list).
 export class ResultList {
-  constructor({ onPick, onDelete, className = '', look = null } = {}) {
+  constructor({ onPick, onDelete, onSelect = null, className = '', look = null } = {}) {
     this.el = h('ul.results' + (className ? '.' + className : ''), { role: 'listbox' });
     this.items = [];
     this.sel = 0;
     this.query = null;
     this.onPick = onPick;
     this.onDelete = onDelete;
+    this.onSelect = onSelect;
     this.look = look;
     this.el.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the input
   }
@@ -160,6 +161,7 @@ export class ResultList {
       rows[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
     if (scroll && rows[this.sel]) rows[this.sel].scrollIntoView({ block: 'nearest' });
+    if (this.onSelect) this.onSelect(this.current());
   }
 
   // (past the last result, the first: or, with Settings → Launcher → "Wrap around" off, stay on the last)

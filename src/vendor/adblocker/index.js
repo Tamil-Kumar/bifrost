@@ -2833,6 +2833,12 @@ var [T0, T1, T2, T3, T4, T5, T6, T7] = (() => {
   }
   return tables;
 })();
+// (Bifrost: a whole engine's checksum, megabytes of it as Bifrost starts, by Node's own CRC-32 where it has one —
+// the same sum, written in C: 30 ms sooner on a slow computer. The short ones hashed below stay as they are.)
+var zlibCrc32 = (() => { try { const z = require("zlib"); return typeof z.crc32 === "function" ? z.crc32 : null; } catch { return null; } })();
+function crc32Whole(buf, start, end) {
+  return zlibCrc32 ? zlibCrc32(buf.subarray(start, end)) >>> 0 : crc32(buf, start, end);
+}
 function crc32(buf, start, end) {
   const L = end - 7;
   let C = -1;
@@ -2977,7 +2983,7 @@ var StaticDataView = class _StaticDataView {
     this.compression = getCompressionSingleton();
   }
   checksum() {
-    return crc32(this.buffer, 0, this.pos);
+    return crc32Whole(this.buffer, 0, this.pos);
   }
   dataAvailable() {
     return this.pos < this.buffer.byteLength;

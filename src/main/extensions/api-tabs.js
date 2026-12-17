@@ -4,6 +4,7 @@
 // electron-chrome-extensions handles the rest (create, update, remove, reload, navigation, events).
 const { webContents: WC, BrowserWindow } = require('electron');
 const ctx = require('../context');
+const { capture } = require('../capture');
 const patterns = require('./patterns');
 
 const WINDOW_ID_CURRENT = -2;
@@ -188,7 +189,7 @@ function install({ handle, router, extensions }) {
     const hosts = patterns.hostPatterns(m);
     const allowed = (m.permissions || []).includes('activeTab') || patterns.matchesAny(hosts, wc.getURL()) || wc.getURL().startsWith(`chrome-extension://${ev.extension.id}/`);
     if (!allowed) throw new Error("Either the '<all_urls>' or 'activeTab' permission is required.");
-    const img = await wc.capturePage();
+    const img = await capture(wc);
     if (opts.format === 'png') return img.toDataURL();
     const q = Number.isFinite(opts.quality) ? Math.max(0, Math.min(100, opts.quality)) : 92;
     return 'data:image/jpeg;base64,' + img.toJPEG(q).toString('base64');

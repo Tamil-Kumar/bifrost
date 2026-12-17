@@ -39,6 +39,7 @@ const crypto = require('node:crypto');
 const { net, webContents, nativeTheme, nativeImage } = require('electron');
 const { EventEmitter } = require('node:events');
 const ctx = require('./context');
+const { capture } = require('./capture');
 const U = require('../shared/usercss');
 const C = require('../shared/catppuccin');
 const Themes = require('../shared/themes');
@@ -654,7 +655,7 @@ class WebStyles extends EventEmitter {
       if (n.count >= 300) { out.push(false); continue; }
       n.count++;
       try {
-        const img = await wc.capturePage({ x: Math.round(x * zoom), y: Math.round(y * zoom), width: Math.round(w * zoom), height: Math.round(h * zoom) });
+        const img = await capture(wc, { x: Math.round(x * zoom), y: Math.round(y * zoom), width: Math.round(w * zoom), height: Math.round(h * zoom) });
         if (!img || img.isEmpty()) { out.push(null); continue; }
         const bmp = img.resize({ width: 40, height: 40, quality: 'good' }).toBitmap();
         out.push(bmp.length >= 1600 ? core.paperOf(bmp, w, h, true) : null);

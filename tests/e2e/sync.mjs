@@ -125,8 +125,15 @@ try {
 
   await R.step('the other computer’s open tabs are found in the launcher too (“&” for only those)', async () => {
     const rows = () => B.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, title: (r.querySelector('.r-title') || {}).textContent || '', badge: (r.querySelector('.r-badge') || {}).textContent || '' })));
-    await B.ui(() => window.__wbTest.command('launcher', { text: '& page b' }));
-    const got = await until(async () => { const r = await rows(); return r.length && r[0].type === 'remote' ? r : null; }, 5000, 'a tab on the other computer in the launcher');
+    // (B's window in front first: the two computers share one screen here, and a launcher whose window loses
+    // the focus closes; opened again if it did)
+    await B.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); w.show(); w.focus(); });
+    await sleep(300);
+    const got = await until(async () => {
+      if (!(await B.ui(() => !!document.querySelector('.launcher-layer:not(.closing)')))) { await B.ui(() => window.__wbTest.command('launcher', { text: '& page b' })); return null; }
+      const r = await rows();
+      return r.length && r[0].type === 'remote' ? r : null;
+    }, 6000, 'a tab on the other computer in the launcher');
     assert(got[0].title === 'Page B' && got[0].badge === 'On Desk', 'the result: ' + JSON.stringify(got[0]));
     await B.shot('sync-02b-launcher');
     await B.ui(() => { const q = document.querySelector('.launcher .l-q'); if (q) q.value = ''; window.__wbTest.command('launcher'); });

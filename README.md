@@ -68,11 +68,15 @@ End to end (as a normal user, under Xvfb):
 
 ```
 xvfb-run -a -s '-screen 0 1920x1080x24' node tests/e2e/core.mjs
+ONLY='the window draws nothing|task manager' xvfb-run -a -s '-screen 0 1920x1080x24' node tests/e2e/core.mjs
 ```
+
+`ONLY` runs just the steps with those words in their titles (several, between `|` marks). Steps that build on
+what earlier ones left can't run alone.
 
 Suites: `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
-task manager), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
+task manager, the window drawing nothing while nothing happens), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
 you see and building the rest after; its side navigation scrolling on its own when it's taller than the window; a box of text too big to show, and My filters' Clear button; "Match the page": a dark page's color taken as it is, the bars staying dark next to a bright one with the page in its frame, or going light, or taking it exactly, with text that reads on each; "Blur the page": the page's picture behind the bars, under dark glass next to a bright page), `everyday` (video, full screen and what shows
 over it, a video that hides the pointer as it goes full screen (the pointer really gone, also when Chromium last saw the
 mouse over Bifrost's own window), PDFs, pop-ups, Leave site?, permissions and the permissions shield (in the address bar and in the compact toolbar's title pill), notifications, the keyboard following the tab on screen,
@@ -258,8 +262,9 @@ xvfb-run -a node tests/bench/pageload.mjs [runs] [--only=default,bare] [--no-ads
 ```
 
 `startup` starts Bifrost with a profile that's been used (its ad blocker's lists built and kept) and prints
-when the window was shown, when its UI had loaded and when the first page was in, then the marks Bifrost
-keeps itself (src/main/timing.js; `BIFROST_TIMING=1` prints them on any start). `pageload` loads a local page
+when the window was shown, when its UI had loaded and when the first page was in (and when the window's own
+scripts had run, as the window saw it: the main process's events about it wait while it's busy starting the
+rest), then the marks Bifrost keeps itself (src/main/timing.js; `BIFROST_TIMING=1` prints them on any start). `pageload` loads a local page
 of about 200 requests over five origins in a tab, as Bifrost comes, with the ad blocker off, and with nothing
 of Bifrost's on the requests (the floor). `--root` measures another checkout (an older version) the same way.
 

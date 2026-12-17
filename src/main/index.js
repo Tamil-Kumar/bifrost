@@ -68,6 +68,7 @@ function start() {
   app.whenReady().then(async () => {
     timing.mark('ready');
     Menu.setApplicationMenu(null);
+    try { require('./web-theme').applyThemeSource(); } catch (e) { console.warn('[theme]', e.message); }
     if (process.platform === 'win32') {
       app.setAppUserModelId('Bifrost.Browser');
       // (and Windows told who that is, or notifications don't show without a Start menu shortcut, as in

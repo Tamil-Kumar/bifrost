@@ -358,6 +358,9 @@
       for (const c of ctx.commands) {
         const m = matchPrepped(q.tokens, full, palette && c.palette ? c.palette : c, L.fuzzy);
         if (!m) continue;
+        // (among everything else, a command its letters are only scattered through isn't what was meant: "exa"
+        // brought up "Next tab" and "Split view with the next tab". After ">", every match counts)
+        if (!palette && m < 0.37) continue;
         // (a command you run from here comes up first for what you typed to find it)
         const p = learned ? learned.get('cmd:' + c.id) || 0 : 0;
         const s = m * L.sources.commands.weight * base * (1 + wPicks * p);

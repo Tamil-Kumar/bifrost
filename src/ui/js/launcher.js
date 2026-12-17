@@ -14,6 +14,8 @@ const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs',
 const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion', closed: '--c-history', remote: '--c-tab', downloads: '--c-suggestion', spaces: '--c-command', answers: '--c-command' };
 // (results that open no page: what "where" means doesn't apply, and they don't stay for background tabs)
 const NOT_PAGES = new Set(['command', 'answer', 'space', 'download']);
+// (what Enter does with a result that isn't a page, whatever the keys)
+const ENTER_DOES = { answer: 'Copy', command: 'Run', space: 'Switch to it', download: 'Open the file' };
 const ACTION_LABEL = { current: 'This tab', newtab: 'New tab', background: 'Background tab', window: 'New window', private: 'Private window', split: 'Split view', copy: 'Copy address', web: 'Search the web' };
 
 let L = null; // the open launcher
@@ -116,7 +118,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   const clear = h('button.l-clear', { type: 'button', title: 'Clear', 'aria-label': 'Clear', hidden: true }, icon('close'));
   const chip = h('span.l-mode', { hidden: true });
   // (picking a tab for split view, a tab result doesn't switch to that tab: it goes beside this one)
-  const results = new ResultList({ onPick: (it, how, e) => pick(it, e), className: 'l-results', look: () => (curMode === 'split' ? Object.assign({}, setting('launcher'), { tabBadge: 'Split view' }) : setting('launcher')) });
+  const results = new ResultList({ onPick: (it, how, e) => pick(it, e), onSelect: (it) => renderHints(it), className: 'l-results', look: () => (curMode === 'split' ? Object.assign({}, setting('launcher'), { tabBadge: 'Split view' }) : setting('launcher')) });
   const empty = h('p.l-empty.empty', { hidden: true });
   const hints = h('div.l-hints.hints');
   const gear = h('button.l-gear', { type: 'button', title: 'Launcher settings', onclick: () => openSettings() }, icon('sliders'));
@@ -206,9 +208,19 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     return LS.openAction(cfg, e, middle);
   }
 
-  // Along the bottom: what Enter does with each key held (the first four that do something different).
-  function renderHints() {
+  // Along the bottom: what Enter does with each key held (the first four that do something different). A result
+  // that isn't a page says what Enter does with it instead: a sum's answer was shown with "↵ New tab" under it.
+  let hintsFor = null;
+  function renderHints(it = results.current()) {
     const k = (key, label) => h('span', null, h('kbd', null, key), label);
+    const own = it && curMode !== 'address' ? ENTER_DOES[it.type] : null;
+    const key = own || curMode;
+    if (it !== undefined && key === hintsFor) return;
+    hintsFor = key;
+    if (own) {
+      hints.replaceChildren(k('↵', own), k(setting('launcher.prefixes.commands') || '>', 'Commands'));
+      return;
+    }
     const keys = [['↵', {}], ['Shift+↵', { shiftKey: true }], ['Ctrl+↵', { ctrlKey: true }], ['Alt+↵', { altKey: true }],
       ['Ctrl+Shift+↵', { ctrlKey: true, shiftKey: true }], ['Alt+Shift+↵', { altKey: true, shiftKey: true }], ['Ctrl+Alt+↵', { ctrlKey: true, altKey: true }]];
     const out = [], seen = new Set();
@@ -410,7 +422,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     closed: false,
     close,
     get where() { return where; },
-    setMode(m) { curMode = m; renderHints(); updateChip(lastQuery); },
+    setMode(m) { curMode = m; hintsFor = null; renderHints(); updateChip(lastQuery); },
     setText(t, sel) {
       input.value = t || '';
       clear.hidden = !input.value || cfg.clearButton === false;

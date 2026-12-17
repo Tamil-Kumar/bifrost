@@ -66,6 +66,30 @@ function resolveFile(host, pathname) {
   return null;
 }
 
+// Bifrost's own files, kept once read (as long as they're the same file: its size and when it was written). Read
+// at once, not a step at a time between the main process's other work: as Bifrost starts, a window's forty-odd
+// files were each read in four steps (open, size, read, close), each waiting its turn behind the startup's
+// work, and the window took a third of a second longer to show its tabs. (Small files only: the new tab's own
+// picture, say, is read each time.)
+const FILES = new Map();
+let filesBytes = 0;
+function fileBody(file) {
+  let st;
+  try { st = fs.statSync(file); } catch { return null; }
+  if (!st.isFile()) return null;
+  const had = FILES.get(file);
+  if (had && had.mtime === st.mtimeMs && had.size === st.size) return had.body;
+  let body;
+  try { body = fs.readFileSync(file); } catch { return null; }
+  if (st.size <= 4e6) {
+    if (had) filesBytes -= had.size;
+    FILES.set(file, { body, mtime: st.mtimeMs, size: st.size });
+    filesBytes += st.size;
+    for (const [k, v] of FILES) { if (filesBytes <= 24e6) break; FILES.delete(k); filesBytes -= v.size; }
+  }
+  return body;
+}
+
 async function handle(request) {
   let url;
   try { url = new URL(request.url); } catch { return new Response('Bad request', { status: 400 }); }
@@ -83,8 +107,8 @@ async function handle(request) {
 
   const file = resolveFile(host, url.pathname);
   if (!file) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
-  let body;
-  try { body = await fs.promises.readFile(file); } catch { return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } }); }
+  const body = fileBody(file);
+  if (!body) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
   const ext = path.extname(file).toLowerCase();
   const headers = {
     'content-type': MIME[ext] || 'application/octet-stream',

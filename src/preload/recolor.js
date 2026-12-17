@@ -1416,11 +1416,15 @@ function startEngine() {
   let engine = null;
   // (Bifrost's other stylesheets in the page, makeInk's: not the page's, so not turned)
   const own = new WeakSet();
-  const get = () => engine || (engine = makeEngine(makeCore(), window, {
+  // (the color work, made once for this page: the engine and makeInk use the same, and it keeps no page's state)
+  let core = null;
+  const coreOnce = () => core || (core = makeCore());
+  const get = () => engine || (engine = makeEngine(coreOnce(), window, {
     main: true,
     own,
     // another site's stylesheet: what the main process has read already (at once), or read now
     cssNow: (url) => { try { return ipcRenderer.sendSync('recolor:css-now', url); } catch { return null; } },
+    cssNowMany: (urls) => { try { return ipcRenderer.sendSync('recolor:css-now-many', urls); } catch { return null; } },
     css: (url) => ipcRenderer.invoke('recolor:css', url).catch(() => null),
     // what was read of a big stylesheet on an earlier page of this site (irOf's nodes), and keeping it for the next
     // (as JSON: the main process keeps and gives back text, which costs it nothing to pass on, where nodes by
@@ -1447,7 +1451,7 @@ function startEngine() {
     if (key === inkKey) return;
     inkKey = key;
     if (!ink && !m) return;
-    if (!ink) ink = makeInk(makeCore(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null, (func, args) => contextBridge.executeInMainWorld({ func, args }), (url) => ipcRenderer.invoke('recolor:dark-icon', url).catch(() => null));
+    if (!ink) ink = makeInk(coreOnce(), window, own, isTop ? (rects) => ipcRenderer.invoke('recolor:look', rects).catch(() => null) : null, (func, args) => contextBridge.executeInMainWorld({ func, args }), (url) => ipcRenderer.invoke('recolor:dark-icon', url).catch(() => null));
     ink.set(m);
   };
   const set = (cfg) => {
@@ -3058,12 +3062,13 @@ function makeEngine(core, win, env) {
   // A page can't read a stylesheet from another site (its rules are closed to scripts), so the main process
   // reads it for Bifrost (without your cookies, only CSS, and not from your own network for a site on the web:
   // main/web-styles.js). What it read before comes back at once; the rest, a moment later.
-  function xoGet(url) {
+  // (now: what the main process said it has of it, asked along with others: collect)
+  function xoGet(url, now) {
     let x = S.xo.get(url);
     if (x) return x;
     x = { state: 'wait', text: '', ir: null, waiters: new Set() };
     S.xo.set(url, x);
-    const text = env.cssNow(url);
+    const text = now !== undefined ? now : env.cssNow(url);
     if (typeof text === 'string') { x.state = 'done'; x.text = text; return x; }
     S.xoPending++;
     env.css(url).then((t) => {
@@ -3177,18 +3182,27 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined };
+      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined, closed: null };
       S.sources.set(sheet, src);
     }
     return src;
+  }
+
+  // (whether its rules are closed to the page: another site's stylesheet; found out once)
+  function closedOf(src) {
+    if (src.closed === null) { try { void src.sheet.cssRules; src.closed = false; } catch { src.closed = true; } }
+    return src.closed;
   }
 
   // Reads it if it's new or changed since (rules added at its end, as CSS-in-JS adds them: only those). true
   // when there's something new.
   function read(src) {
     const sh = src.sheet;
+    // (another site's, read already: its rules stay closed to the page, and asking for them throws, which costs
+    // something every time, on every one of a page's stylesheets each time any of them loads)
+    if (src.closed && src.ir) return false;
     let rules = null;
-    try { rules = sh.cssRules; } catch { rules = null; }
+    if (!closedOf(src)) { try { rules = sh.cssRules; } catch { rules = null; src.closed = true; } }
     S.reading = src;
     try {
       if (!rules) {
@@ -3470,6 +3484,21 @@ function makeEngine(core, win, env) {
     try { for (const sh of root.adoptedStyleSheets) if (!S.ours.has(sh) && sh !== site && !(env.own && env.own.has(sh))) list.push(sh); } catch { /* none */ }
     if (list.length !== sc.list.length || list.some((x, i) => x !== sc.list[i])) S.liveChanged = true;
     sc.list = list;
+    // (other sites' stylesheets new here: what the main process has of them, asked for together rather than
+    // one at a time, the page waiting for each answer)
+    if (env.cssNowMany) {
+      let urls = null;
+      for (const sh of list) {
+        const src = sourceOf(sh);
+        if (src.ir || !closedOf(src)) continue;
+        const url = sh.href;
+        if (url && !S.xo.has(url)) (urls || (urls = [])).push(url);
+      }
+      if (urls && urls.length > 1) {
+        const texts = env.cssNowMany(urls);
+        urls.forEach((u, i) => xoGet(u, Array.isArray(texts) && (typeof texts[i] === 'string' || texts[i] === null) ? texts[i] : undefined));
+      }
+    }
     for (const sh of list) {
       const src = sourceOf(sh);
       if (!S.live.has(src)) { S.live.add(src); S.liveChanged = true; }
@@ -4114,6 +4143,8 @@ function makeEngine(core, win, env) {
   // A frame this page writes into itself (an <iframe> with no address, or about:blank: Bifrost's page script
   // doesn't run in those): an engine for its document from here, in the same colors (and another for the next
   // document it gets; none once it has an address of its own, whose page has Bifrost's script itself).
+  // (an address on this page's own site: another site's frame can't be reached from here, and trying throws)
+  const sameOrigin = (src) => { try { return new URL(src, document.baseURI).origin === location.origin; } catch { return false; } };
   function frameIn(f, again = false) {
     const src = (f.getAttribute('src') || '').trim();
     const ours = S.on && !f.hasAttribute('srcdoc') && (!src || /^about:blank$/i.test(src) || /^javascript:/i.test(src));
@@ -4125,7 +4156,7 @@ function makeEngine(core, win, env) {
     // that window, as HTML says, and Electron runs no page script for it. The picker was left in its own light
     // colors, on Docs in Catppuccin's. Once it's loaded: an engine for it from here, as for a frame this page
     // writes itself. (One from another site can't be reached from here; nor needs to be: it has a window of its own.)
-    else if (S.on && src && !f.hasAttribute('srcdoc')) {
+    else if (S.on && src && !f.hasAttribute('srcdoc') && sameOrigin(src)) {
       try {
         const cw = f.contentWindow;
         if (cw && cw.document && /^https?:$/.test(cw.location.protocol) && cw.document.readyState !== 'loading' && !cw.__bifrostRecolorStarted) w = cw;
@@ -4139,7 +4170,7 @@ function makeEngine(core, win, env) {
     if (had) { try { had.engine.setConfig(null); } catch { /* its document went */ } kidOf.delete(f); }
     if (!w) return;
     let engine;
-    try { engine = makeEngine(core, w, { main: false, cssNow: env.cssNow, css: env.css, irGet: env.irGet, irPut: env.irPut, icon: env.icon, pageWorld: null }); } catch { return; }
+    try { engine = makeEngine(core, w, { main: false, cssNow: env.cssNow, cssNowMany: env.cssNowMany, css: env.css, irGet: env.irGet, irPut: env.irPut, icon: env.icon, pageWorld: null }); } catch { return; }
     kidOf.set(f, { win: w, engine });
     S.kids.push(new WeakRef(f));
     try { engine.setConfig(S.cfg); } catch { /* its document went */ }

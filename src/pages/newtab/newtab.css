@@ -132,6 +132,7 @@ body.tiles-large { --tile: 136px; }
 .tile-face { position: relative; }
 .tile-face.icon-small img { position: relative; }
 .tile-letter { width: 46%; aspect-ratio: 1 / 1; display: grid; place-items: center; border-radius: 30%; background: color-mix(in srgb, var(--tc) 24%, transparent); color: var(--tc); font-weight: 800; font-size: calc(var(--tile) * .26); }
+:root[data-scheme="light"] .tile-letter { color: color-mix(in srgb, var(--tc) 55%, var(--text)); background: color-mix(in srgb, var(--tc) 16%, transparent); }
 .tile-face svg.i { width: 40%; height: 40%; color: var(--yellow); stroke-width: 1.5; }
 .tile-label { width: 100%; text-align: center; font-size: .9rem; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--subtext); }
 body.on-image .tile-label { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }

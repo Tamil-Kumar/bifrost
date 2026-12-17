@@ -1,5 +1,6 @@
 // Bifrost — Task manager: memory and CPU for every process, with the tabs and extensions in each.
 import { boot, wb, h, icon, fmtBytes, toast, isInternal, pageIcon } from '/_/common/page.js';
+const noIcon = new Set();
 
 const KIND = { Browser: 'Browser', Tab: 'Tab', GPU: 'GPU', Utility: 'Utility', Zygote: 'Helper', 'Pepper Plugin': 'Plugin', Unknown: 'Process' };
 // Renderer processes ("Tab" to Chromium) are named after what they show: tabs, the window, extensions.
@@ -23,11 +24,13 @@ async function refresh() {
     const labels = p.items.length ? p.items : [{ kind: p.type === 'Browser' ? 'browser' : 'process', title: p.type === 'Browser' ? 'Bifrost (main process)' : (p.name || KIND[p.type] || p.type) }];
     const killable = p.items.some((i) => i.kind === 'tab');
     const glyph = (l) => {
-      if (l.favicon) {
+      // (an icon that didn't load isn't asked for again on each refresh: its row went blank every two seconds)
+      if (l.favicon && !noIcon.has(l.favicon)) {
         const img = h('img.t-fav', { src: l.favicon, alt: '', draggable: 'false' });
-        img.addEventListener('error', () => img.replaceWith(icon(l.kind === 'extension' ? 'puzzle' : 'globe')), { once: true });
+        img.addEventListener('error', () => { noIcon.add(l.favicon); img.replaceWith(icon(l.kind === 'extension' ? 'puzzle' : 'globe')); }, { once: true });
         return img;
       }
+      if (l.favicon) return icon(l.kind === 'extension' ? 'puzzle' : 'globe');
       if (l.kind === 'tab' && isInternal(l.url)) return icon(pageIcon(l.url));
       return icon(l.kind === 'tab' ? 'globe' : l.kind === 'extension' ? 'puzzle' : l.kind === 'ui' ? 'window' : l.kind === 'browser' ? 'compass' : 'cpu');
     };

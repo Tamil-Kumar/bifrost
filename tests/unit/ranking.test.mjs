@@ -138,6 +138,20 @@ check('a command you run from the launcher comes first for what you typed to fin
   assert(after.command === other.id, `${before.command} stayed first, not ${other.id}`);
 });
 
+check('a command only scattered through by what you typed stays out (after ">" it comes up)', () => {
+  const ctx = world();
+  ctx.commands = D.COMMANDS.map((c) => E.prep({ id: c.id, title: c.title, category: c.category, url: '', keys: c.keys }));
+  const L = L0();
+  const cmds = (text) => { const q = E.parseQuery(text, L, []); ctx.cache = {}; return E.rank(q, L, E.searchLocal(q, L, ctx), [], ctx, ENGINE).filter((it) => it.type === 'command').map((it) => it.command); };
+  // "exa" is in "nEXt tAb" only letter by letter: not what was meant
+  assert(!cmds('exa').includes('nextTab'), 'exa brought up: ' + cmds('exa').join());
+  // the letters close together still find it: "splt" → Split view
+  assert(cmds('splt').some((id) => /split/i.test(id)), 'splt found: ' + cmds('splt').join());
+  // a word's start does: "next t"
+  assert(cmds('next t').includes('nextTab'), 'next t found: ' + cmds('next t').join());
+  assert(cmds('> exa').includes('nextTab'), 'after ">": ' + cmds('> exa').join());
+});
+
 // ---------------------------------------------------------------- the sources beyond Waypoint's
 const C = require(path.join(ROOT, 'src', 'shared', 'calc.js'));
 function more({ closed = [], remote = [], downloads = [], spaces = [] } = {}) {

@@ -288,7 +288,10 @@ async function fromPage(guest) {
   if (!host) return;
   const now = Date.now();
   if (now - (pageSeen.get(host) || 0) < PAGE_COOLDOWN_MS) return;
+  pageSeen.delete(host);
   pageSeen.set(host, now);
+  // (the sites looked at longest ago forgotten: one per site you've been to, for as long as Bifrost runs)
+  if (pageSeen.size > 2000) for (const k of pageSeen.keys()) { pageSeen.delete(k); if (pageSeen.size <= 1500) break; }
   const cur = ctx.db.siteIcon(host);
   if (cur && cur.data && quality({ width: cur.width }) >= GOOD_ENOUGH && now - cur.updated < REFRESH_MS) return;
   let links = [];

@@ -6,6 +6,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const ctx = require('./context');
+const { capture } = require('./capture');
 const touchpad = require('./touchpad');
 const protocol = require('./protocol');
 const { compileShortcuts, findCommand, VIM_KEYS } = require('../shared/defaults');
@@ -156,6 +157,12 @@ function init() {
     let text = null;
     try { text = ctx.webStyles ? ctx.webStyles.cssNow(event, String(url || '')) : null; } catch { text = null; }
     event.returnValue = text;
+  });
+  // …several at once (the stylesheets a page has from other sites, as they load together: one wait, not one each)
+  ipcMain.on('recolor:css-now-many', (event, urls) => {
+    let out = null;
+    try { out = Array.isArray(urls) && ctx.webStyles ? urls.slice(0, 300).map((u) => ctx.webStyles.cssNow(event, String(u || ''))) : null; } catch { out = null; }
+    event.returnValue = out;
   });
   ipcMain.handle('recolor:css', (event, url) => (ctx.webStyles ? ctx.webStyles.cssFetch(event, String(url || '')) : null));
   // …what it read of a big stylesheet on an earlier page of the site, and keeping that (web-styles.js irGet/irPut).
@@ -788,7 +795,7 @@ function guestAction(wcId, action, args = {}) {
       const index = Math.max(0, Math.min(entries.length - 1, Number.isFinite(want) ? want : entries.length - 1));
       return guest.navigationHistory.restore({ entries: entries.map((e) => ({ url: e.url, title: e.title || '' })), index }).then(() => true, () => false);
     }
-    case 'captureThumb': return guest.capturePage().then((img) => (img.isEmpty() ? null : img.resize({ width: Math.min(360, img.getSize().width) }).toDataURL()));
+    case 'captureThumb': return capture(guest).then((img) => (img.isEmpty() ? null : img.resize({ width: Math.min(360, img.getSize().width) }).toDataURL()));
     case 'pageLook': return pageLook(guest, args);
     case 'memory': return guest.getOSProcessId();
     case 'captureKeyboard': if (args.on) capturing.add(guest.id); else capturing.delete(guest.id); return true;
@@ -857,7 +864,7 @@ async function pageLook(guest, { thumb = false } = {}) {
   // (made small here, that was a moment of this process's time, longer the bigger the screen, every time the
   // page was scrolled). "Blur the page" needs all of it.
   if (!thumb) return pageEdges(guest);
-  const img = await guest.capturePage();
+  const img = await capture(guest);
   if (!img || img.isEmpty()) return null;
   const small = img.resize({ width: 120, quality: 'good' });
   const { width: w, height: h } = small.getSize();
@@ -888,7 +895,7 @@ async function pageEdges(guest) {
   const w = 120, h = Math.max(8, Math.round(H * w / W));
   const cell = W / w;   // (a pixel of the small page, in the page's own)
   const strip = async (x, y, width, height, sw, sh) => {
-    const img = await guest.capturePage({ x: Math.round(x), y: Math.round(y), width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
+    const img = await capture(guest, { x: Math.round(x), y: Math.round(y), width: Math.max(1, Math.round(width)), height: Math.max(1, Math.round(height)) });
     return img && !img.isEmpty() ? pixels(img.resize({ width: sw, height: sh, quality: 'good' })) : null;
   };
   const [L, R, T] = await Promise.all([strip(0, 0, cell * 2, H, 2, h), strip(cell * (w - 4), 0, cell * 2, H, 2, h), strip(0, 0, W, cell * 2, w, 2)]);
@@ -937,7 +944,7 @@ function edgesOf({ left, right, top }, w, h) {
 async function screenshot(guest, { full = false } = {}) {
   let img = null;
   if (full) img = await fullPageCapture(guest).catch(() => null);
-  if (!img || img.isEmpty()) img = await guest.capturePage();
+  if (!img || img.isEmpty()) img = await capture(guest);
   if (!img || img.isEmpty()) throw new Error('there was nothing to capture');
   // (this Electron's clipboard takes items, as the web's does: the picture as a PNG. It refuses write({ image })
   // as it was written before, and the screenshot was saved but never copied)
@@ -975,9 +982,11 @@ async function readerSnapshot(guest) {
 async function readerData(token, url) {
   const d = token && readerStore.get(token);
   if (d) return { html: d.html, url: d.url, title: d.title };
-  if (!/^https?:/i.test(url)) throw new Error('no page to show');
-  const r = await ctx.mainSession.fetch(url, { headers: { accept: 'text/html,application/xhtml+xml' } });
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  // (what it can't show, said to the page in words: a thrown error was printed as one in the main process too)
+  if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press F9 on one, or use the reader button in the address bar.' };
+  let r;
+  try { r = await ctx.mainSession.fetch(url, { headers: { accept: 'text/html,application/xhtml+xml' } }); } catch (e) { return { error: 'The page couldn’t be loaded (' + String(e && e.message || e).replace(/^net::/, '') + ').' }; }
+  if (!r.ok) return { error: 'The page answered with an error (HTTP ' + r.status + ').' };
   return { html: (await r.text()).slice(0, 8e6), url: r.url || url, title: '' };
 }
 

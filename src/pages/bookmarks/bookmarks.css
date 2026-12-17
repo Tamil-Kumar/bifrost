@@ -6,7 +6,7 @@
 .tnode > svg.i { width: 16px; height: 16px; color: var(--yellow); flex: none; }
 .tnode.on > svg.i { color: var(--accent); }
 .tname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.tcount { color: var(--overlay); font-size: .8rem; }
+.tcount { color: var(--subtext); font-size: .8rem; }
 .tchev { width: 18px; height: 18px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--overlay); transition: transform var(--t-fast); }
 .tchev svg.i { width: 12px; height: 12px; }
 .tchev.open { transform: rotate(90deg); }

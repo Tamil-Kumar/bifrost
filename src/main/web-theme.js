@@ -259,7 +259,9 @@ function darkModeOn(wc) { return pageDark(wc && state.get(wc)); }
 // #121212, what it turns white into) or one in Catppuccin's colors (their base): a page with no background of its
 // own had light text in dark mode over that white, unreadable, and every new tab flashed white before its page.
 const backdrops = new WeakMap();   // webContents -> the color its window was last told ('' for the white)
-function backdropFor(wc, url, want) {
+// again: said again though it's what was said last (a page committed: the window may not have had its <webview>
+// when it was first said — a website in the side panel stayed on the window's white, its light text on it).
+function backdropFor(wc, url, want, again = false) {
   let color = '';
   if (!isOwnPage(url) && /^(https?|file):/i.test(String(url || ''))) {
     const turned = ctx.webStyles ? ctx.webStyles.recolorFor(url) : null;
@@ -267,12 +269,13 @@ function backdropFor(wc, url, want) {
     else if (ctx.webStyles && want.dark && ctx.webStyles.ctpStyledFor(url)) color = ctx.webStyles.recolorPalette(url).palette.base;
     else if (want.dark) color = '#121212';
   }
-  if (backdrops.get(wc) === color) return;
+  if (!again && backdrops.get(wc) === color) return;
+  let ctl = null;
+  try { ctl = require('./guests').ownerOf(wc); } catch { ctl = null; }
+  // (no window to tell yet: told the next time, not taken as told)
+  if (!ctl) return;
   backdrops.set(wc, color);
-  try {
-    const ctl = require('./guests').ownerOf(wc);
-    if (ctl) ctl.send('tab-backdrop', { wcId: wc.id, color });
-  } catch { /* no window */ }
+  ctl.send('tab-backdrop', { wcId: wc.id, color });
 }
 
 // force: say it all again though Bifrost last told it the same (a new page; a page that says it isn't).
@@ -281,7 +284,7 @@ async function emulate(wc, url, { force = false } = {}) {
   const u = url == null ? wc.getURL() : url;
   const want = perTab(u, wc);
   want.kids = needKids(want);
-  backdropFor(wc, u, want);
+  backdropFor(wc, u, want, force);
   const known = state.get(wc);
   const was = known && !force ? known : NONE;
   if (known && !force && was.scheme === want.scheme && was.dark === want.dark && !!was.chosen === !!want.chosen && was.kids === want.kids) return;
@@ -320,11 +323,18 @@ async function emulate(wc, url, { force = false } = {}) {
 
 const tabs = () => webContents.getAllWebContents().filter((w) => !w.isDestroyed() && w.getType() === 'webview');
 
-function apply() {
+// Light or dark for Bifrost's own pages and the window (and what sites get by default): the theme's, or the
+// system's. Set as Bifrost starts, before its window is made (index.js): set later, the window, its page loading
+// by then, works all its colors out again.
+function applyThemeSource() {
   const scheme = wanted();
   const a = ctx.settings.get('appearance') || {};
   const src = scheme && a.theme !== 'auto' ? scheme : 'system';
   if (nativeTheme.themeSource !== src) nativeTheme.themeSource = src;
+}
+
+function apply() {
+  applyThemeSource();
   for (const wc of tabs()) emulate(wc);
 }
 
@@ -361,4 +371,4 @@ function init() {
   nativeTheme.on('updated', () => { for (const wc of tabs()) emulate(wc); });
 }
 
-module.exports = { init, apply, attach, wanted, offScheme, learnedList, forget, events, darkModeOn, perTab };
+module.exports = { init, apply, applyThemeSource, attach, wanted, offScheme, learnedList, forget, events, darkModeOn, perTab };

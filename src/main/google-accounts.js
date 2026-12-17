@@ -137,6 +137,7 @@ class GoogleAccounts extends EventEmitter {
     } else {
       opened = !(moved && Date.now() - moved < 15000) && !this.isHistory(wc, d.url);
     }
+    if (!this.starts.has(wc.id)) wc.once('destroyed', () => { this.starts.delete(wc.id); this.history.delete(wc.id); });
     this.starts.set(wc.id, { key, opened, referrer, at: Date.now() });
   }
 

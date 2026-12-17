@@ -59,9 +59,9 @@ export async function startSite(dir = path.join(ROOT, 'tests', 'site'), { routes
 export function reporter(name) {
   const results = [];
   return {
-    // ONLY=<words>: just the steps whose titles have them in.
+    // ONLY=<words>: just the steps whose titles have them in (or any of several, between | marks).
     async step(title, fn) {
-      if (process.env.ONLY && !title.includes(process.env.ONLY)) return;
+      if (process.env.ONLY && !process.env.ONLY.split('|').some((w) => title.includes(w))) return;
       const t0 = Date.now();
       try {
         await fn();
@@ -199,6 +199,22 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
     if (w.isMaximized()) w.unmaximize();
     w.setContentBounds({ x: 0, y: 0, width, height });
     w.focus();
+    // (the tests' pictures of pages asked for again when Chromium's compositor drops the request, as Bifrost asks
+    // for its own again: main/capture.js. With nothing moving in the window, one now and then fails at once,
+    // "UnknownVizError", where the same one a moment later works)
+    const proto = Object.getPrototypeOf(w.webContents);
+    if (!proto.__testRetry) {
+      const once = proto.capturePage;
+      proto.capturePage = async function (...a) {
+        for (let k = 0; ; k++) {
+          try { return await once.apply(this, a); } catch (e) {
+            if (k >= 2 || this.isDestroyed()) throw e;
+            await new Promise((resolve) => setTimeout(resolve, 150 * (k + 1)));
+          }
+        }
+      };
+      proto.__testRetry = true;
+    }
   }, [width, height]);
   await sleep(300);
   return t;

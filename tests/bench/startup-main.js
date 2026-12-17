@@ -17,6 +17,12 @@ app.on('web-contents-created', (_e, wc) => {
     if (type === 'window') set('ui');
     if (type !== 'webview' || out.page != null) return;
     set('page');
+    // (and as the window itself saw it: when its document was read and its scripts had run — they ask the main
+    // process for what to show then, and wait while it's busy starting the rest — which the main process's own
+    // events, held up the same way, can't say)
+    const ui = require('electron').BrowserWindow.getAllWindows()[0];
+    const seenByUi = ui ? ui.webContents.executeJavaScript('(() => { const n = performance.getEntriesByType("navigation")[0]; return n ? { origin: performance.timeOrigin, dcl: n.domContentLoadedEventStart } : null; })()').catch(() => null) : Promise.resolve(null);
+    seenByUi.then((n) => { if (n) out.uiScripts = Math.round(n.origin + n.dcl - began); });
     // (after main/timing.js has printed its own; BENCH_STAY_MS: longer, for the start that makes the profile)
     setTimeout(() => { console.log('[startup] ' + JSON.stringify(out)); app.quit(); }, Number(process.env.BENCH_STAY_MS) || 400);
   });

@@ -10,6 +10,8 @@ const R = reporter('core');
 const site = await startSite(undefined, { routes: {
   '/dl/report.pdf': (req, res) => { res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="report.pdf"' }); res.end('%PDF-1.4\n% test\n'); },
   '/links.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Links</title><body style="font:16px sans-serif;padding:40px"><a id="dl" href="/dl/report.pdf" target="_blank">Download the report</a></body>'); },
+  // (a page that takes four seconds to finish: its last part comes late)
+  '/slow.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.write('<!doctype html><title>Slow</title><body style="font:16px sans-serif;padding:40px">Coming…'); setTimeout(() => res.end('<p>Done.</p></body>'), 4000); },
 } });
 const t = await launch({ profile: 'core', args: [site.url + '/colors.html'] });
 const x = xinput();
@@ -179,6 +181,25 @@ try {
     assert(after === before, `tabs: ${before} before, ${after} after`);
     const dl = await t.main(() => global.__bifrost.downloads.list().map((d) => d.filename));
     assert(dl.some((f) => /report/.test(f)), 'the download isn’t listed: ' + dl.join(', '));
+  });
+
+  // The loading bar under the toolbar was animated all the time, hidden: the window drew every frame, using the
+  // processor and the graphics card the whole time Bifrost was open, doing nothing.
+  await R.step('the window draws nothing while it waits; the loading bar moves only while a page loads', async () => {
+    const running = () => t.ui(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.animationName || a.constructor.name) + ' on ' + ((a.effect && a.effect.target && a.effect.target.className) || '?') + ((a.effect && a.effect.pseudoElement) || '')));
+    await sleep(800);
+    const idle = await running();
+    assert(!idle.length, 'running while idle: ' + idle.join(', '));
+    await t.ui((u) => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); S.tabs.find((y) => y.id === ws.activeTabId).wv.loadURL(u); }, site.url + '/slow.html');
+    await sleep(1200);
+    const loading = await running();
+    assert(loading.some((a) => /progress/.test(a)), 'no loading bar while the page loads: ' + loading.join(', '));
+    await t.until(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const tb = S.tabs.find((y) => y.id === ws.activeTabId); return tb && !tb.loading; }, null, 9000, 'the slow page to finish');
+    await sleep(800);
+    const after = await running();
+    assert(!after.length, 'still running after the page loaded: ' + after.join(', '));
+    await t.ui(() => window.__wbTest.command('back'));
+    await sleep(600);
   });
 
   await R.step('the task manager names every process and shows tab icons', async () => {

@@ -1267,7 +1267,7 @@ try {
     }
   });
 
-  await R.step('launcher, more to find: a sum’s answer (Enter copies it), a tab you closed (back with its history), a download, another space, the link you copied', async () => {
+  await R.step('launcher, more to find: a sum’s answer (Enter copies it, and the hints say so), a tab you closed (back with its history), a download, another space, the link you copied', async () => {
     const clip = () => t.main(({ clipboard }) => clipboard.readText());
     const rowsOf = () => t.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, title: (r.querySelector('.r-title') || {}).textContent || '', badge: (r.querySelector('.r-badge') || {}).textContent || '' })));
     const firstIs = (type) => t.until((type) => { const r = document.querySelector('.launcher .rrow'); return !!r && r.dataset.type === type; }, type, 4000, 'a ' + type + ' row first');
@@ -1282,6 +1282,14 @@ try {
       await firstIs('answer');
       let rows = await rowsOf();
       assert(rows[0].title === '90' && rows[1].type === 'search', 'rows: ' + JSON.stringify(rows.slice(0, 3)));
+      // (the hints along the bottom say what Enter does with it: not "New tab")
+      const hintsNow = () => t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((s) => s.textContent).join(' | '));
+      let hints = await hintsNow();
+      assert(/Copy/.test(hints) && !/New tab/.test(hints), 'the hints for the answer: ' + hints);
+      await x.key('Down'); await sleep(200);
+      hints = await hintsNow();
+      assert(/New tab|This tab/.test(hints) && !/Copy/.test(hints), 'the hints for the search row: ' + hints);
+      await x.key('Up'); await sleep(200);
       await x.key('Return'); await sleep(700);
       assert(await clip() === '90' && !(await lOpen()) && await tabCount() === n, 'Enter on the answer: ' + JSON.stringify({ clip: await clip(), open: await lOpen(), tabs: await tabCount() }));
       await openL('5 km to mi');

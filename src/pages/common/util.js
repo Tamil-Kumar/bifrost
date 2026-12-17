@@ -185,8 +185,19 @@ function letterEl(url) {
     g.innerHTML = GLOBE_SVG;
     return g;
   }
-  const ch = (host || '?').charAt(0).toUpperCase();
-  return h('span.letter', { style: { '--lc': `var(--${hashColor(host)})` } }, ch);
+  const name = siteName(host);
+  return h('span.letter', { style: { '--lc': `var(--${hashColor(name)})` } }, name.charAt(0).toUpperCase());
+}
+// The site's own name in its address, for its letter (as Chrome takes it): wikipedia in en.wikipedia.org, google in
+// docs.google.com, bbc in bbc.co.uk — Wikipedia's was an E. Its subdomains all get the same letter and color.
+const SECOND_LEVEL = new Set(['co', 'com', 'org', 'net', 'ac', 'gov', 'edu', 'ne', 'or', 'go', 'gob', 'nic', 'mil', 'ltd', 'plc', 'sch']);
+export function siteName(host) {
+  const parts = String(host || '').toLowerCase().split('.').filter(Boolean);
+  if (parts.length < 2) return parts[0] || '?';
+  let i = parts.length - 2;
+  // (a country's own second level: co.uk, com.au, ac.jp)
+  if (i > 0 && parts[parts.length - 1].length === 2 && SECOND_LEVEL.has(parts[i])) i--;
+  return parts[i];
 }
 
 // ------------------------------------------------------------- animations

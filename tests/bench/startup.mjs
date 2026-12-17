@@ -35,7 +35,8 @@ const url = (args.find((a) => a.startsWith('--url=')) || '').slice(6) || base + 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-bench-'));
 function once(extra = [], more = {}) {
   return new Promise((resolve, reject) => {
-    const p = spawn(ELECTRON, ['-r', path.join(HERE, 'startup-main.js'), ROOT, '--profile=' + dir, ...extra], { env: { ...process.env, BIFROST_TIMING: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env, ...more } });
+    // (BENCH_EXTRA_R: a script of your own loaded in the main process before Bifrost, a profiler's say)
+    const p = spawn(ELECTRON, [...(process.env.BENCH_EXTRA_R ? ['-r', process.env.BENCH_EXTRA_R] : []), '-r', path.join(HERE, 'startup-main.js'), ROOT, '--profile=' + dir, ...extra], { env: { ...process.env, BIFROST_TIMING: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env, ...more } });
     let out = '';
     const t = setTimeout(() => { p.kill('SIGKILL'); reject(new Error('timed out\n' + out.slice(-2000))); }, 60000);
     const on = (d) => { out += d; };
@@ -89,7 +90,7 @@ for (let i = 0; i < runs; i++) {
 const names = all[0].marks.map((m) => m[0]);
 console.log((label ? label + ': ' : '') + runs + ' starts' + (fresh ? ' (a new profile each)' : '') + (tabs ? ', ' + tabs + ' tabs' : '') + (history ? ', ' + history + ' pages in history' : ''));
 const seen = (k) => String(median(all.map((r) => r.seen[k]))).padStart(5);
-console.log('  window shown ' + seen('shown') + ' ms   UI loaded ' + seen('ui') + ' ms   first page in ' + seen('page') + ' ms');
+console.log('  window shown ' + seen('shown') + ' ms   UI loaded ' + seen('ui') + ' ms   first page in ' + seen('page') + ' ms' + (all.some((r) => r.seen.uiScripts) ? '   (its scripts ran at ' + seen('uiScripts').trim() + ' ms)' : ''));
 // (--each: every start's, to see how far apart they are)
 if (args.includes('--each')) for (const r of all) console.log('    ' + String(r.seen.shown).padStart(5) + '  ' + String(r.seen.ui).padStart(5) + '  ' + String(r.seen.page).padStart(5));
 let prev = 0;
