@@ -218,8 +218,17 @@
         history: { enabled: true, weight: 1.0, max: 8 },
         commands: { enabled: true, weight: 0.9, max: 4 },
         suggestions: { enabled: true, weight: 0.55, max: 5 },
+        // Beyond Waypoint's: tabs you closed (picked, one comes back with its back and forward), tabs open on
+        // your other computers (sync), downloads (picked, the file opens), this window's other spaces.
+        closed: { enabled: true, weight: 1.1, max: 3 },
+        remote: { enabled: true, weight: 0.8, max: 4 },
+        downloads: { enabled: true, weight: 1.0, max: 3 },
+        spaces: { enabled: true, weight: 1.3, max: 3 },
       },
-      prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?' },
+      // answers: "= 2^16", the answer to a sum or a conversion even for a plain number.
+      prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?', closed: '<', remote: '&', downloads: '~', spaces: '', answers: '=' },
+      answers: true,                 // a sum or a conversion ("15% of 240", "5 km to mi"): its answer first; Enter copies it (shared/calc.js)
+      clipboardLink: true,           // before you type: a web address you copied, first
       boosts: { domains: [], folders: [] },
       bookmarkFolders: { mode: 'all', ids: [] },
       // Keys & behavior

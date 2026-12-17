@@ -1,25 +1,45 @@
 // Bifrost browser UI — the result list shared by the launcher and the address bar, the search
 // requests behind it, and what happens when a result is chosen.
 import { S, emit, activeTab, setting, tabById, accelFor } from './state.js';
-import { h, highlight, displayUrl, faviconEl } from './util.js';
+import { h, highlight, displayUrl, faviconEl, copyText } from './util.js';
 import { icon, ICONS } from './icons.js';
+import { toast } from '/_/common/dialogs.js';
 import * as T from './tabs.js';
 
 const wb = window.wb;
 
-const GLYPH = { bookmark: 'star', history: 'clock', tab: 'window', suggestion: 'search', search: 'search', engine: 'search', url: 'globe', command: 'bolt' };
-const BADGE = { bookmark: 'Bookmark', history: 'History', tab: 'Switch to tab', suggestion: 'Suggestion', search: 'Search', engine: 'Search', url: 'Open', command: 'Command' };
+const GLYPH = { bookmark: 'star', history: 'clock', tab: 'window', suggestion: 'search', search: 'search', engine: 'search', url: 'globe', command: 'bolt',
+  answer: 'calc', closed: 'rotate', remote: 'laptop', download: 'download', space: 'layers', clip: 'link' };
+const BADGE = { bookmark: 'Bookmark', history: 'History', tab: 'Switch to tab', suggestion: 'Suggestion', search: 'Search', engine: 'Search', url: 'Open', command: 'Command',
+  answer: 'Copy', closed: 'Reopen', remote: 'Other computer', download: 'Download', space: 'Switch to space', clip: 'Copied link' };
+const PAGES = new Set(['bookmark', 'history', 'tab', 'closed', 'remote']);   // (results that are a page: its site's icon)
+
+// The window's other spaces, for the launcher to find by name.
+function spacesArg() {
+  return S.workspaces.filter((w) => w.id !== S.activeWorkspaceId)
+    .map((w) => ({ id: w.id, name: w.name || '', icon: w.icon || '', color: w.color || '', tabCount: S.tabs.reduce((n, t) => n + (t.workspaceId === w.id ? 1 : 0), 0) }));
+}
+const bytes = (n) => (!n ? '' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(0) + ' KB' : n < 1073741824 ? (n / 1048576).toFixed(1) + ' MB' : (n / 1073741824).toFixed(2) + ' GB');
+// How a download is, under its name.
+function downloadLine(it) {
+  if (it.exists === false && it.state === 'completed') return 'Deleted from your computer';
+  const st = { interrupted: 'Didn’t finish', cancelled: 'Cancelled', progressing: 'Downloading' }[it.state];
+  let host = '';
+  try { host = new URL(it.url).hostname.replace(/^www\./, ''); } catch { /* none */ }
+  return [st, host, bytes(it.size)].filter(Boolean).join(' · ');
+}
 const CMD_ICON = { Tabs: 'window', Groups: 'tag', Workspaces: 'layers', 'Split view': 'split', Navigation: 'compass', Page: 'file', Window: 'window', Panels: 'sidebar', Pages: 'book', Tools: 'wrench' };
 
 // Two-pass search: the instant in-memory answer, then web suggestions and older history. Settings →
 // Launcher → Typing delay holds the first pass until you pause (0: every key); Suggestion delay, the second.
-export function makeSearcher(onResults) {
+// answers: false, no answer to a sum (the address bar: Enter there searches what you typed, "what is 2+2?" too).
+export function makeSearcher(onResults, { answers = true } = {}) {
   let seq = 0, timer = null, typing = null;
   return {
     run(raw) {
       const my = ++seq;
       const act = activeTab();
-      const args = { raw, activeWcId: act ? act.wcId : null };
+      const args = { raw, activeWcId: act ? act.wcId : null, spaces: spacesArg(), answers };
       clearTimeout(timer);
       clearTimeout(typing);
       const wait = raw.trim() ? Math.max(0, Math.min(1000, Number(setting('launcher.typingDelayMs')) || 0)) : 0;
@@ -39,7 +59,7 @@ export function makeSearcher(onResults) {
       const act = activeTab();
       clearTimeout(timer);
       clearTimeout(typing);
-      return wb.invoke('search:query', { raw, activeWcId: act ? act.wcId : null }).then((r) => (my === seq ? r : null), () => null);
+      return wb.invoke('search:query', { raw, activeWcId: act ? act.wcId : null, spaces: spacesArg(), answers }).then((r) => (my === seq ? r : null), () => null);
     },
   };
 }
@@ -94,11 +114,16 @@ export class ResultList {
     li.append(iconFor(it, look.favicons));
     const title = h('span.r-title.title');
     if (it.type === 'engine' && !it.title) { title.classList.add('ghost'); title.textContent = 'Type to search ' + it.engineName; }
+    else if (it.type === 'answer') title.textContent = it.title;   // (an answer isn't what you typed: nothing in it lit up)
     else title.append(highlight(it.title || displayUrl(it.url) || '', tokens));
     const sub = h('span.r-sub.sub');
     if (it.type === 'search' || it.type === 'engine') sub.append(h('span.r-url.url', null, 'Search ' + (it.engineName || 'the web')));
     else if (it.type === 'url') sub.append(h('span.r-url.url', null, 'Open this address'));
     else if (it.type === 'command') sub.append(h('span.r-url.url', null, it.category || 'Command'));
+    else if (it.type === 'answer') sub.append(h('span.r-url.url', null, it.query || ''));
+    else if (it.type === 'download') sub.append(h('span.r-url.url', null, downloadLine(it)));
+    else if (it.type === 'space') sub.append(h('span.r-url.url', null, it.tabCount === 1 ? '1 tab' : (it.tabCount || 0) + ' tabs'));
+    else if (it.type === 'clip') sub.append(h('span.r-url.url', null, 'The link you copied'));
     else if (it.type !== 'suggestion') {
       if (look.showFolders !== false && it.folder && it.folder.length) sub.append(h('span.r-folder.folder', null, icon('folder'), h('span.r-ftext.ftext', null, it.folder.slice(-2).join(' › '))));
       if (look.showUrls !== false) sub.append(h('span.r-url.url', null, displayUrl(it.url)));
@@ -109,7 +134,10 @@ export class ResultList {
     if (it.type === 'command') {
       const acc = accelFor(it.command);
       if (acc) meta.append(h('kbd', null, acc));
-    } else if (it.type !== 'suggestion' && look.showBadges !== false) meta.append(h('span.r-badge.badge', null, (it.type === 'tab' && look.tabBadge) || BADGE[it.type] || ''));
+    } else if (it.type !== 'suggestion' && look.showBadges !== false) {
+      const badge = (it.type === 'tab' && look.tabBadge) || (it.type === 'remote' && it.device ? 'On ' + it.device : '') || BADGE[it.type] || '';
+      meta.append(h('span.r-badge.badge', null, badge));
+    }
     if (showScores && Number.isFinite(it.score) && it.breakdown) {
       const b = it.breakdown, f = (n) => (Number.isFinite(n) ? n.toFixed(2) : '');
       meta.append(h('span.r-score.score', { title: `match ${f(b.m)} · visits ${f(b.v)} · recency ${f(b.r)}\nsource ×${f(b.sw)} · domain ×${f(b.df)} · folder ×${f(b.ff)}` + (b.p ? `\nopened before for this ×${f(1 + (setting('launcher.wPicks') ?? 1) * b.p)}` : '') }, f(it.score)));
@@ -172,7 +200,12 @@ const ICON_SERVICE = {
 };
 function iconFor(it, favicons = 'browser') {
   const box = h('span.r-ico.ico');
-  const local = it.type === 'bookmark' || it.type === 'history' || it.type === 'tab';
+  if (it.type === 'space') {
+    box.append(icon(ICONS[it.icon] ? it.icon : 'layers'));
+    if (it.color) box.style.color = it.color;
+    return box;
+  }
+  const local = PAGES.has(it.type);
   let host = '';
   try { host = /^https?:/i.test(it.url || '') ? new URL(it.url).hostname : ''; } catch { /* not an address */ }
   if (local && it.url && favicons !== 'none') {
@@ -209,6 +242,23 @@ export function howFromEvent(e, fallback = null) {
 // typed: what was typed to find it (the launcher learns what you pick for it; search.js picks).
 export function openResult(it, how = 'current', typed = '') {
   if (!it) return;
+  // The launcher's own: a sum's answer is copied; a space is switched to; a download's file opens (as the
+  // Downloads panel opens it); a tab you closed comes back with its back and forward.
+  if (it.type === 'answer') {
+    copyText(it.copy);
+    toast({ text: 'Copied ' + it.title, iconName: 'copy', timeout: 1600 });
+    return;
+  }
+  if (it.type === 'space') { T.switchWorkspace(it.spaceId); return; }
+  if (it.type === 'download') {
+    wb.invoke('search:download', it.downloadId, 'open').catch((e) => toast({ text: String((e && e.message) || e).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, ''), iconName: 'warn', timeout: 3000 }));
+    return;
+  }
+  if (it.type === 'closed' && !it.tab && (how === 'newtab' || how === 'background')) {
+    const plainly = () => T.openUrl(it.url, { where: how });
+    wb.invoke('closed:take', it.closedId).then((data) => { if (data && data.url) T.reopenClosed(data, { active: how !== 'background' }); else plainly(); }).catch(plainly);
+    return;
+  }
   if (!S.isPrivate && (it.type === 'command' || it.type === 'bookmark' || it.type === 'history' || it.type === 'tab')) {
     wb.send('search:picked', { raw: String(typed || ''), url: it.url || '', command: it.type === 'command' ? it.command : undefined });
   }

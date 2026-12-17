@@ -2,7 +2,8 @@
 
 A keyboard-first browser built on Electron: vertical or horizontal tabs, spaces, split view, a side panel
 for bookmarks, history, websites and extensions (with a side bar, as in Firefox), a launcher
-that searches bookmarks, tabs, history and the web, a built-in ad blocker (EasyList, EasyPrivacy, uBlock
+that searches bookmarks, tabs, history, tabs you closed, your other computers' tabs, downloads and the web (and
+does sums and conversions), a built-in ad blocker (EasyList, EasyPrivacy, uBlock
 Origin's lists and HaGeZi's DNS blocklists), dark mode for websites and userstyles (as Dark Reader and Stylus
 do, styles written in LESS too; Catppuccin's styles in Bifrost's theme, and Catppuccin's colors on every site
 that has no style of its own), warnings for dangerous sites, your choice of which Google account Google's sites open with, page translation, Chrome extensions (Manifest V2 and V3), sync between
@@ -204,11 +205,35 @@ shade of one in the middle, the theme's own shade next
 to a bright one, "Go light" and "Exactly the page's"), `settings-migrate` what settings saved by older versions
 turn into, `ui-preload`
 that browser.html preloads every script the window's UI imports, `ranking` the launcher's ranking (what you
-use and open comes first), `launcher-settings` that every setting
+use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
+conversions (and what isn't one), `launcher-settings` that every setting
 of the Waypoint extension has a place in Settings → Launcher, that its settings files import whole, and
 what Enter and the launcher's other keys do; `side-bar` the side bar's order, yours or the usual one;
 `touchpad` the touchpad watcher, counting fingers in made-up touchpad reports and running the program
 itself, both under Wine; it's skipped without llvm-mingw and Wine).
+
+### The launcher
+
+Ctrl+Space opens it (and, by default, Ctrl+T and the + button: what you pick then opens in a new tab). It
+searches bookmarks, open tabs, history, commands and web suggestions, ranked by `shared/engine.js` (what you
+use and open comes first, most of all for what you typed to find it), and also:
+
+- tabs you closed (`<` for only those): one you pick comes back where it was, with its back and forward;
+- tabs open on your other computers (`&`), while Sync shares tabs;
+- downloads (`~`), by file name: a pick opens the file (asking first for one that runs programs, as the
+  Downloads panel does); Ctrl+Shift+C copies where it is, and Shift+Delete takes it off the list;
+- this window's other spaces, by name;
+- sums and conversions (`shared/calc.js`; `=` for only the answer): "15% of 240", "100 + 10%", "2^10",
+  "sqrt(2)", "5 km to mi", "72 f in c", "3 cups in ml", "1.5 GB in MB", "255 to hex". The answer comes first
+  and Enter copies it (in the launcher: the address bar searches what you typed, "what is 2+2?" too). It's a parser of its own, so nothing typed is ever run as code, and a plain number, a
+  date, a phone number, a version number or a search like "24/7" isn't taken for a sum;
+- before you type, a web address you copied (unless it's the page you're on).
+
+Each source has its weight, how many of its results show and its prefix in Settings → Launcher → Sources.
+Where Enter opens a result is Settings → Launcher → Opening results, for each set of keys held with it.
+Opened with Ctrl+T, Enter on its own opens a new tab whatever it's set to, and a key set to "This tab"
+(Shift+Enter, by default) opens in the tab you were on; before 0.51, Ctrl+T made every key's "this tab" the
+new one.
 
 ### YouTube's ads
 
@@ -473,7 +498,8 @@ Windows and macOS ones), and for each a `.tar.gz` (a Bifrost folder) and an AppI
 runtime, release 20251108, checked; tools/linux/AppRun runs Bifrost without Chromium's sandbox where the
 system turns off unprivileged user namespaces, as Ubuntu 24.04 does), plus `Bifrost-<v>-linux-app.zip` and
 the Linux part of latest.json. `tools/linux/smoke.mjs` starts the .tar.gz's Bifrost and the AppImage under
-Xvfb (their window, their app menu entry), and the `webstyles` suite runs on the files the .tar.gz has, on
+Xvfb (their window, their app menu entry), and the `webstyles` suite and `behavior`'s launcher steps run on
+the files the .tar.gz has, on
 castlabs' Linux runtime as it comes (`BIFROST_APP`: the build's own runtime has `--inspect` switched off, which
 the test driver needs; once more if a step fails; it doesn't hold up the Linux builds). The Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
 release goes out without them.

@@ -123,6 +123,16 @@ try {
     await until(() => B.ui(() => window.__wbTest.state.tabs.some((x) => /from-a/.test(x.url))), 5000, 'the tab opened from the menu');
   });
 
+  await R.step('the other computer’s open tabs are found in the launcher too (“&” for only those)', async () => {
+    const rows = () => B.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, title: (r.querySelector('.r-title') || {}).textContent || '', badge: (r.querySelector('.r-badge') || {}).textContent || '' })));
+    await B.ui(() => window.__wbTest.command('launcher', { text: '& page b' }));
+    const got = await until(async () => { const r = await rows(); return r.length && r[0].type === 'remote' ? r : null; }, 5000, 'a tab on the other computer in the launcher');
+    assert(got[0].title === 'Page B' && got[0].badge === 'On Desk', 'the result: ' + JSON.stringify(got[0]));
+    await B.shot('sync-02b-launcher');
+    await B.ui(() => { const q = document.querySelector('.launcher .l-q'); if (q) q.value = ''; window.__wbTest.command('launcher'); });
+    await sleep(400);
+  });
+
   await R.step('changes on either computer reach the other within seconds', async () => {
     await B.main(() => {
       const db = global.__bifrost.db;

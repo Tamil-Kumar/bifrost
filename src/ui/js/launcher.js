@@ -10,8 +10,10 @@ import { toast } from './prompts.js';
 import * as T from './tabs.js';
 
 const wb = window.wb;
-const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions' };
-const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion' };
+const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions', closed: 'Recently closed', remote: 'Other computers', downloads: 'Downloads', spaces: 'Spaces', answers: 'Sums' };
+const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion', closed: '--c-history', remote: '--c-tab', downloads: '--c-suggestion', spaces: '--c-command', answers: '--c-command' };
+// (results that open no page: what "where" means doesn't apply, and they don't stay for background tabs)
+const NOT_PAGES = new Set(['command', 'answer', 'space', 'download']);
 const ACTION_LABEL = { current: 'This tab', newtab: 'New tab', background: 'Background tab', window: 'New window', private: 'Private window', split: 'Split view', copy: 'Copy address', web: 'Search the web' };
 
 let L = null; // the open launcher
@@ -179,18 +181,22 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     chip.style.setProperty('--chip', `var(${color})`);
   }
 
-  // Where an action opens in this launcher: opened for a new tab (Ctrl+T), "this tab" is the new one; opened
-  // to pick a tab for split view, both this tab and a new one mean split view.
-  function inMode(action) {
-    if (curMode === 'newtab' && (action === 'current' || action === 'newtab')) {
+  // Where an action opens in this launcher. Opened for a new tab (Ctrl+T), Enter itself (and a click, or
+  // Alt+1…9) opens a new tab, whatever it's set to; a key held with it does what Settings says, so a key set to
+  // "this tab" opens in the tab you were on. Opened to pick a tab for split view, both this tab and a new one
+  // mean split view. slot: the keys held (shared/launcher-settings.js openSlot), 'enter' for none.
+  function inMode(action, slot = 'enter') {
+    if (curMode === 'newtab' && (action === 'newtab' || (action === 'current' && slot === 'enter'))) {
       // (Ctrl+T over a blank new tab just uses it)
       const act = activeTab();
       return act && isNewTab(act.url) && !act.canGoBack && !act.loading ? 'current' : 'newtab';
     }
     if (curMode === 'split' && (action === 'current' || action === 'newtab')) return 'split';
-    if (curMode === 'background' && action === 'current') return 'background';
+    if (curMode === 'background' && action === 'current' && slot === 'enter') return 'background';
     return action;
   }
+  // (the keys of a keydown or click; a middle-click's own slot)
+  const slotOf = (e) => (e && e.type === 'auxclick' ? 'middle' : LS.openSlot(e) || 'none');
 
   // What Enter (or a click) does with the keys held, here: Settings → Launcher → Opening results, except that
   // opened to edit the page's address (Ctrl+L without an address bar), Enter itself goes there, as in any
@@ -207,7 +213,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
       ['Ctrl+Shift+↵', { ctrlKey: true, shiftKey: true }], ['Alt+Shift+↵', { altKey: true, shiftKey: true }], ['Ctrl+Alt+↵', { ctrlKey: true, altKey: true }]];
     const out = [], seen = new Set();
     for (const [label, e] of keys) {
-      const a = inMode(actionFor(e));
+      const a = inMode(actionFor(e), LS.openSlot(e));
       if (a === 'none' || seen.has(a)) continue;
       seen.add(a);
       if (out.length >= 4) break;
@@ -220,27 +226,30 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   // e: the Enter keydown or the click that picked it (its keys say what to do), or nothing (plain Enter).
   function pick(it, e, action) {
     if (!it || me.closed) return;
-    const a = inMode(action || actionFor(e, !!(e && e.type === 'auxclick')));
+    const a = inMode(action || actionFor(e, !!(e && e.type === 'auxclick')), slotOf(e));
     if (a === 'none') return;
     if (a === 'copy') {
-      if (!it.url) return;
-      copyText(it.url);
-      toast({ text: 'Address copied', iconName: 'link', timeout: 1500 });
+      // (a download: where its file is; a sum: its answer)
+      const text = it.type === 'download' ? it.path : it.type === 'answer' ? it.copy : it.url;
+      if (!text) return;
+      copyText(text);
+      toast({ text: it.type === 'download' ? 'File location copied' : it.type === 'answer' ? 'Copied ' + it.title : 'Address copied', iconName: it.type === 'answer' ? 'copy' : 'link', timeout: 1500 });
       close();
       return;
     }
     if (a === 'web') { searchWeb(); return; }
     if (it.type === 'command' && REOPENS.has(it.command)) { if (!S.isPrivate) wb.send('search:picked', { raw: input.value, command: it.command }); emit('command', it.command, { source: 'launcher' }); return; }
     // Settings → Launcher → "Stay open after opening a result in the background": to open several.
-    if (a === 'background' && cfg.backgroundStaysOpen && it.type !== 'command' && !(it.type === 'tab' && it.tab && it.tab.windowId === S.windowId)) {
+    if (a === 'background' && cfg.backgroundStaysOpen && !NOT_PAGES.has(it.type) && !(it.type === 'tab' && it.tab && it.tab.windowId === S.windowId)) {
       openResult(it, a, input.value);
       toast({ text: 'Opened in the background', iconName: 'check', timeout: 1200 });
       input.focus();
       return;
     }
-    // (a command, or a background tab: the keyboard goes back where it was; the rest put it somewhere new)
+    // (a command, an answer copied, a file opened elsewhere, a background tab: the keyboard goes back where it
+    // was; the rest put it somewhere new)
     const typed = input.value;
-    close({ restoreFocus: it.type === 'command' || a === 'background' });
+    close({ restoreFocus: it.type === 'command' || it.type === 'answer' || it.type === 'download' || a === 'background' });
     openResult(it, a, typed);
   }
 
@@ -259,16 +268,18 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   function openSettings() { close(); emit('command', 'openSettings', { section: 'launcher' }); }
 
   // Settings → Launcher → Keys in the launcher → "Remove the result" (Shift+Delete): a history result leaves
-  // history, a tab result closes.
+  // history, a tab result closes, a tab you closed is forgotten, a download leaves the list (its file stays).
   function remove() {
     const it = results.current();
     if (!it) return;
     const again = () => setTimeout(() => { if (!me.closed) searcher.run(input.value); }, 200);
     if (it.type === 'history') wb.invoke('history:delete-url', it.url).then(again).catch(() => {});
+    else if (it.type === 'closed') wb.invoke('closed:take', it.closedId).then(again).catch(() => {});
+    else if (it.type === 'download') wb.invoke('search:download', it.downloadId, 'remove').then(again).catch(() => {});
     else if (it.type === 'tab' && it.tab && it.tab.windowId === S.windowId) {
       const t = tabById(it.tab.tabId);
       if (t) { T.requestClose(t); again(); }
-    } else toast({ text: 'Only history results and this window’s tabs can be removed from here', iconName: 'info', timeout: 2400 });
+    } else toast({ text: 'Only history, tabs you closed, downloads and this window’s tabs can be removed from here', iconName: 'info', timeout: 2400 });
   }
 
   // Enter pressed before the results for what's in the box arrived (fast typing, or a typing delay): wait

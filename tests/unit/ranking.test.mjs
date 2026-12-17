@@ -138,5 +138,67 @@ check('a command you run from the launcher comes first for what you typed to fin
   assert(after.command === other.id, `${before.command} stayed first, not ${other.id}`);
 });
 
+// ---------------------------------------------------------------- the sources beyond Waypoint's
+const C = require(path.join(ROOT, 'src', 'shared', 'calc.js'));
+function more({ closed = [], remote = [], downloads = [], spaces = [] } = {}) {
+  const w = world();
+  w.closed = closed.map((c, i) => E.prep({ url: c.url, title: c.title, closed: now - (c.minsAgo || i) * 60e3, closedId: 100 + i }));
+  w.remote = remote.map((r) => E.prep({ url: r.url, title: r.title, device: r.device || 'Laptop', updated: now - 3600e3 }));
+  w.downloads = downloads.map((d, i) => E.prepDownload({ id: 7 + i, filename: d.name, url: d.url || 'https://files.example/' + d.name, path: '/home/u/Downloads/' + d.name, state: 'completed', exists: true, total: 1000, started: now - (d.daysAgo || 0) * DAY }));
+  w.spaces = spaces.map((n, i) => E.prepSpace({ id: 'w' + i, name: n, icon: 'code', tabCount: 3 }));
+  return w;
+}
+const results = (raw, ctx, L = L0(), answer = null) => {
+  const q = E.parseQuery(raw, L, []);
+  return E.rank(q, L, E.searchLocal(q, L, ctx), [], Object.assign(ctx, { answer }), ENGINE);
+};
+
+check('tabs you closed, other computers’ tabs, downloads and spaces: found by name, each as its own kind', () => {
+  const w = more({ closed: [{ url: 'https://recipes.example/pasta', title: 'Pasta recipe' }], remote: [{ url: 'https://recipes.example/curry', title: 'Curry recipe', device: 'PC' }],
+    downloads: [{ name: 'recipe-book.pdf' }], spaces: ['Recipes', 'Work'] });
+  const r = results('recipe', w);
+  const kinds = new Set(r.map((it) => it.type));
+  for (const k of ['closed', 'remote', 'download', 'space']) assert(kinds.has(k), 'no ' + k + ': ' + JSON.stringify(r.map((it) => it.type + ':' + it.title)));
+  const dl = r.find((it) => it.type === 'download');
+  assert(dl.path === '/home/u/Downloads/recipe-book.pdf' && dl.downloadId === 7 && dl.title === 'recipe-book.pdf', JSON.stringify(dl));
+  assert(r.find((it) => it.type === 'remote').device === 'PC' && r.find((it) => it.type === 'closed').closedId === 100 && r.find((it) => it.type === 'space').spaceId === 'w0', 'their details');
+});
+check('each new source has its own prefix, and lists everything after it with nothing typed', () => {
+  const w = more({ closed: [{ url: 'https://a.example/', title: 'A', minsAgo: 5 }, { url: 'https://b.example/', title: 'B', minsAgo: 1 }], downloads: [{ name: 'x.zip', daysAgo: 2 }, { name: 'y.zip', daysAgo: 1 }], remote: [{ url: 'https://c.example/', title: 'C' }], spaces: ['Work'] });
+  const L = L0();
+  const only = (raw) => { const q = E.parseQuery(raw, L, []); return q.only; };
+  assert(only('< a') === 'closed' && only('& c') === 'remote' && only('~ x') === 'downloads' && only('= 2+2') === 'answers', [only('< a'), only('& c'), only('~ x'), only('= 2+2')].join());
+  assert(JSON.stringify(E.browse('closed', L, w).map((it) => it.title)) === '["B","A"]', 'closed, newest first: ' + JSON.stringify(E.browse('closed', L, w).map((it) => it.title)));
+  assert(JSON.stringify(E.browse('downloads', L, w).map((it) => it.title)) === '["y.zip","x.zip"]', 'downloads, newest first');
+  assert(E.browse('remote', L, w).length === 1 && E.browse('spaces', L, w).length === 1, 'remote and spaces');
+  const r = results('< b', w);
+  assert(r.length && r.every((it) => it.type === 'closed' || it.type === 'search'), 'after "<", only closed tabs: ' + JSON.stringify(r.map((it) => it.type)));
+});
+check('each kind is held to its own max, and turned off it’s gone', () => {
+  const w = more({ downloads: [1, 2, 3, 4, 5].map((n) => ({ name: 'report-' + n + '.pdf' })) });
+  const L = L0();
+  assert(results('report', w, L).filter((it) => it.type === 'download').length === 3, 'not 3');
+  L.sources.downloads.max = 1;
+  assert(results('report', w, L).filter((it) => it.type === 'download').length === 1, 'not 1');
+  L.sources.downloads.enabled = false;
+  assert(!results('report', w, L).some((it) => it.type === 'download'), 'still there turned off');
+});
+check('a tab you closed comes before the same page in history (it comes back with its back and forward)', () => {
+  const w = more({ closed: [{ url: 'https://news.example/story', title: 'Big story' }] });
+  const h = E.prep({ url: 'https://news.example/story', title: 'Big story', visitCount: 3, lastVisitTime: now - 600e3 });
+  w.visitIndex.set(h.key, h);
+  const r = results('big story', w);
+  assert(r[0].type === 'closed' && !r.some((it) => it.type === 'history'), JSON.stringify(r.map((it) => it.type)));
+});
+check('a sum’s answer comes first, before the web search row; after "=" it’s all there is', () => {
+  const w = more();
+  const L = L0();
+  const r = results('12*7.5', w, L, C.answer('12*7.5'));
+  assert(r[0].type === 'answer' && r[0].title === '90' && r[0].copy === '90' && r[1].type === 'search', JSON.stringify(r.map((it) => it.type + ':' + it.title)));
+  const f = results('= 42', w, L, C.answer('42', { force: true }));
+  assert(f.length === 1 && f[0].type === 'answer' && f[0].title === '42', JSON.stringify(f));
+  assert(!results('docs', world(), L, null).some((it) => it.type === 'answer'), 'an answer for words');
+});
+
 console.log(`\nranking: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

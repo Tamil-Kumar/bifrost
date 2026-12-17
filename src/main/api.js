@@ -159,8 +159,11 @@ function register() {
   });
 
   // ------------------------------------------------------------------ search
-  ipc.handle('search:query', 'ui', (event, { raw, activeWcId }) => ctx.search.query({ raw, ctl: ctlOf(event), activeWcId }));
-  ipc.handle('search:more', 'ui', (event, { raw, activeWcId }) => ctx.search.more({ raw, ctl: ctlOf(event), activeWcId }));
+  ipc.handle('search:query', 'ui', (event, { raw, activeWcId, spaces, answers }) => ctx.search.query({ raw, ctl: ctlOf(event), activeWcId, spaces, answers: answers !== false }));
+  ipc.handle('search:more', 'ui', (event, { raw, activeWcId, spaces, answers }) => ctx.search.more({ raw, ctl: ctlOf(event), activeWcId, spaces, answers: answers !== false }));
+  // A download picked in the launcher: its file opened (as the Downloads panel does: asking first for a file
+  // that runs programs), shown in its folder, or taken off the list.
+  ipc.handle('search:download', 'ui', (event, id, what) => (['open', 'show', 'remove'].includes(what) ? require('./downloads').action(id, what) : false));
   // (a result opened from the launcher or the address bar's list: it ranks higher next time, search.js picks)
   ipc.on('search:picked', 'ui', (event, data) => { if (data && typeof data === 'object') ctx.search.picked({ raw: data.raw, url: data.url, command: data.command, ctl: ctlOf(event) }); });
   ipc.handle('search:forget-picks', 'internal', () => { ctx.search.forgetPicks(); return true; });

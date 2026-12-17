@@ -544,7 +544,8 @@ function enginesEditor() {
   return { el: box, update: () => { if (!typingIn(box)) draw(); } };
 }
 
-const SOURCES = [['bookmarks', 'Bookmarks', 'star'], ['tabs', 'Open tabs', 'window'], ['history', 'History', 'clock'], ['commands', 'Commands', 'bolt'], ['suggestions', 'Web suggestions', 'search']];
+const SOURCES = [['bookmarks', 'Bookmarks', 'star'], ['tabs', 'Open tabs', 'window'], ['history', 'History', 'clock'], ['commands', 'Commands', 'bolt'], ['suggestions', 'Web suggestions', 'search'],
+  ['closed', 'Tabs you closed', 'rotate'], ['remote', 'Tabs on your other computers', 'laptop'], ['downloads', 'Downloads', 'download'], ['spaces', 'Spaces', 'layers']];
 function sourcesEditor() {
   const box = h('div.elist');
   const draw = () => {
@@ -564,7 +565,7 @@ function sourcesEditor() {
 
 function prefixesEditor() {
   const box = h('div.elist');
-  const draw = () => box.replaceChildren(...SOURCES.map(([k, label]) => {
+  const draw = () => box.replaceChildren(...SOURCES.concat([['answers', 'Sums and conversions']]).map(([k, label]) => {
     const input = h('input.field.w-key.mono', { type: 'text', maxlength: '3', value: get('launcher.prefixes.' + k) || '' });
     input.addEventListener('change', () => save('launcher.prefixes.' + k, input.value.trim()));
     return h('div.erow', null, input, h('span.grow', null, `Only ${label.toLowerCase()}`));
@@ -2087,8 +2088,10 @@ function sections() {
         I.select('launcher.historyIndex', 'History pages indexed', 'How many recent pages are searched instantly as you type. Older pages still show up a moment later. More uses more memory.', [[0, 'As many as the performance profile keeps'], [500, '500 pages'], [1000, '1,000 pages'], [2000, '2,000 pages'], [3000, '3,000 pages'], [5000, '5,000 pages'], [10000, '10,000 pages'], [20000, '20,000 pages'], [50000, '50,000 pages'], [100000, '100,000 pages']], { number: true, keywords: 'history index memory' }),
       ] },
       { title: 'Sources', id: 'launcher-sources', items: [
-        I.custom('What the launcher searches', 'A source’s weight multiplies every result it produces; bookmarks start highest so they rise to the top. Max limits how many of its results show.', sourcesEditor, { keywords: 'bookmarks tabs history commands suggestions weight' }),
+        I.custom('What the launcher searches', 'A source’s weight multiplies every result it produces; bookmarks start highest so they rise to the top. Max limits how many of its results show. Tabs on your other computers come from Sync, while it shares tabs.', sourcesEditor, { keywords: 'bookmarks tabs history commands suggestions weight' }),
         I.toggle('launcher.sources.tabs.currentWindowOnly', 'Only tabs in this window', 'Tabs open in your other windows aren’t searched.', { keywords: 'open tabs window' }),
+        I.toggle('launcher.answers', 'Sums and conversions', 'Type a sum or a conversion, like “15% of 240”, “2^10”, “5 km to mi” or “255 to hex”: the answer comes first, and Enter copies it. Start with “=” for only the answer.', { keywords: 'calculator calc math convert units percent hex binary answer' }),
+        I.toggle('launcher.clipboardLink', 'The link you copied', 'Before you type, a web address you copied comes first, to open in one key.', { keywords: 'clipboard copied paste link' }),
         I.custom('Bookmark folders', 'Which bookmark folders the launcher looks in.', bookmarkFoldersEditor, { keywords: 'folders mobile search in' }),
         I.select('search.suggestionProvider', 'Web suggestions from', 'What you type is sent there as you type, the same way any browser’s suggestions work.', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['none', 'Nowhere']], { keywords: 'provider suggestions' }),
       ] },
@@ -2119,7 +2122,7 @@ function sections() {
         I.toggle('launcher.omnibox', 'Results under the address bar', 'Typing in the address bar shows the launcher’s results under it. Off: a plain address field (Enter still opens the address or searches).', { keywords: 'address bar omnibox keyword dropdown' }),
       ] },
       { title: 'Opening results', id: 'launcher-open', items: [
-        I.note('What Enter does with each key held. Clicking a result does the same with the same keys held. Opened with Ctrl+T, “this tab” is the new tab; opened to pick a tab for split view, results go beside this tab. Split view adds to the split this tab is in, up to four.'),
+        I.note('What Enter does with each key held. Clicking a result does the same with the same keys held. Opened with Ctrl+T, Enter on its own opens a new tab whatever it’s set to, and a key set to “This tab” opens in the tab you were on; opened to pick a tab for split view, results go beside this tab. Split view adds to the split this tab is in, up to four.'),
         ...OPEN_KEYS.map(([k, label, desc]) => I.select('launcher.open.' + k, label, desc, OPEN_ACTIONS, { keywords: 'open action enter key modifier click ' + label.toLowerCase() })),
         I.seg('launcher.quickPick', 'Quick open', 'Opens the first nine results the way Enter does. Hold the key to see the numbers.', [['alt', 'Alt+1…9'], ['ctrl', 'Ctrl+1…9'], ['none', 'Off']], { keywords: 'number digit quick pick' }),
         I.toggle('launcher.switchToOpenTab', 'Jump to tabs that are already open', 'Opening a bookmark or history result that’s open in a tab switches to that tab.', { keywords: 'switch tab duplicate' }),

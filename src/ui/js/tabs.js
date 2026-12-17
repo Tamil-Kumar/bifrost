@@ -228,11 +228,12 @@ export async function requestClose(list) {
   return true;
 }
 
-export async function reopenClosed(data) {
+// active: false, it comes back behind the tab in front (the launcher's background tab).
+export async function reopenClosed(data, { active = true } = {}) {
   if (!data) data = S.isPrivate ? privateClosed.pop() : await wb.invoke('closed:pop').catch(() => null);
   if (!data || !data.url) return null;
   const wsId = wsById(data.workspaceId) ? data.workspaceId : S.activeWorkspaceId;
-  return openTab({ url: data.url, title: data.title, favicon: data.favicon, history: data.history, workspaceId: wsId, pinned: data.pinned, index: data.index, active: true });
+  return openTab({ url: data.url, title: data.title, favicon: data.favicon, history: data.history, workspaceId: wsId, pinned: data.pinned, index: data.index, active });
 }
 
 export function privateClosedList() { return privateClosed.slice().reverse(); }

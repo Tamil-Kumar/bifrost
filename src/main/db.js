@@ -684,10 +684,11 @@ class Database extends EventEmitter {
   clearSiteIcons() { this.db.exec('DELETE FROM site_icons'); }
 
   // ------------------------------------------------------------ closed tabs
-  pushClosedTab(data) { this.q.closedPush.run(Date.now(), JSON.stringify(data)); this.q.closedTrim.run(); }
-  popClosedTab() { const r = this.q.closedPop.get(); if (!r) return null; this.q.closedDel.run(r.id); return JSON.parse(r.data); }
+  // (closed-changed: for the launcher, search.js)
+  pushClosedTab(data) { this.q.closedPush.run(Date.now(), JSON.stringify(data)); this.q.closedTrim.run(); this.emit('closed-changed'); }
+  popClosedTab() { const r = this.q.closedPop.get(); if (!r) return null; this.q.closedDel.run(r.id); this.emit('closed-changed'); return JSON.parse(r.data); }
   closedTabs(limit = 25) { return this.q.closedList.all(limit).map((r) => Object.assign(JSON.parse(r.data), { closedId: r.id, closed: r.closed })); }
-  removeClosedTab(id) { const r = this.db.prepare('SELECT data FROM closed_tabs WHERE id = ?').get(id); this.q.closedDel.run(id); return r ? JSON.parse(r.data) : null; }
+  removeClosedTab(id) { const r = this.db.prepare('SELECT data FROM closed_tabs WHERE id = ?').get(id); this.q.closedDel.run(id); this.emit('closed-changed'); return r ? JSON.parse(r.data) : null; }
 
   close() { try { this.db.close(); } catch { /* already closed */ } }
 }

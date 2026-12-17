@@ -92,11 +92,11 @@ jobs:
             APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a -s '-screen 0 1440x900x24' node tools/linux/smoke.mjs --label="the AppImage, unpacked" --home=/tmp/h3 --shot=/tmp/appimage.png -- /tmp/Bifrost.AppImage
           fi
 
-      # Dark mode and Catppuccin for every site (tests/e2e/webstyles.mjs) on the files the .tar.gz has, on
-      # castlabs' Linux runtime as it comes (the build's own has --inspect switched off, which the test driver
-      # needs). Once more if a step fails (a screen capture now and then does under Xvfb); and it doesn't hold
-      # up the Linux builds: what it found is in the log.
-      - name: Dark mode and Catppuccin on Linux
+      # Dark mode and Catppuccin for every site (tests/e2e/webstyles.mjs), and the launcher (behavior.mjs's
+      # launcher steps), on the files the .tar.gz has, on castlabs' Linux runtime as it comes (the build's own has
+      # --inspect switched off, which the test driver needs). Once more if a step fails (a screen capture now and
+      # then does under Xvfb); and it doesn't hold up the Linux builds: what it found is in the log.
+      - name: Dark mode, Catppuccin and the launcher on Linux
         continue-on-error: true
         run: |
           npm install --no-save --no-package-lock playwright-core@1.63.0 > /dev/null
@@ -104,12 +104,21 @@ jobs:
           sudo chown root:root /tmp/electron/chrome-sandbox && sudo chmod 4755 /tmp/electron/chrome-sandbox
           export ELECTRON=/tmp/electron/electron BIFROST_APP=/tmp/run/Bifrost/resources/app OUT=/tmp/shots PROFILES=/tmp/profiles
           cd tests/e2e
-          for i in 1 2; do
-            if timeout 900 xvfb-run -a -s '-screen 0 1920x1080x24 -ac' node webstyles.mjs > /tmp/webstyles.out 2>&1; then ok=1; else ok=0; fi
-            grep -E "✓|✗|^webstyles: " /tmp/webstyles.out | cut -c1-200
-            [ "$ok" = 1 ] && break
-          done
-          [ "$ok" = 1 ] && echo "[linux-webstyles] ✓ $(grep '^webstyles: ' /tmp/webstyles.out)" || { echo "[linux-webstyles] ✗ $(grep '^webstyles: ' /tmp/webstyles.out)"; tail -40 /tmp/webstyles.out; exit 1; }
+          # (a suite, or only the steps whose names have $2 in them: its steps in the log, run again if one fails)
+          suite() {
+            for i in 1 2; do
+              if ONLY="$2" timeout 900 xvfb-run -a -s '-screen 0 1920x1080x24 -ac' node $1.mjs > /tmp/$1.out 2>&1; then ok=1; else ok=0; fi
+              grep -E "✓|✗|^$1: " /tmp/$1.out | cut -c1-200 || true
+              [ "$ok" = 1 ] && break
+            done
+            line=$(grep "^$1: " /tmp/$1.out || true)
+            if [ "$ok" = 1 ]; then echo "[linux-$1] ✓ $line"; return 0; fi
+            echo "[linux-$1] ✗ $line"; tail -40 /tmp/$1.out; return 1
+          }
+          bad=0
+          suite webstyles '' || bad=1
+          suite behavior 'launcher, ' || bad=1
+          exit $bad
 
       - uses: actions/upload-artifact@v4
         with:

@@ -252,6 +252,28 @@
     };
   }
 
+  // Results of the sources beyond Waypoint's: a tab you closed, a tab on another computer, a download, a space.
+  function closedItem(c, sc) {
+    return { type: 'closed', title: c.title || displayUrl(c.url), url: c.url, key: c.key, closedId: c.closedId, favicon: c.favicon, when: c.closed, score: sc.score, breakdown: sc.breakdown };
+  }
+  function remoteItem(r, sc) {
+    return { type: 'remote', title: r.title || displayUrl(r.url), url: r.url, key: r.key, device: r.device, favicon: r.favicon, score: sc.score, breakdown: sc.breakdown };
+  }
+  function downloadItem(d, sc) {
+    return { type: 'download', title: d.title, url: d.url, path: d.path, downloadId: d.id, state: d.state, exists: d.exists, size: d.size, when: d.time, key: 'dl:' + d.id, score: sc.score, breakdown: sc.breakdown };
+  }
+  function spaceItem(w, sc) {
+    return { type: 'space', title: w.title, spaceId: w.id, icon: w.icon, color: w.color, tabCount: w.tabCount, key: 'space:' + w.id, score: sc.score, breakdown: sc.breakdown };
+  }
+  // Made ready for matching: a download by its file name and site, a space by its name.
+  function prepDownload(d) {
+    const o = prep({ url: d.url || '', title: d.filename || '' });
+    return Object.assign(o, { key: 'dl:' + d.id, id: d.id, path: d.path || '', state: d.state, exists: d.exists !== false, size: d.total || d.received || 0, time: d.ended || d.started || 0 });
+  }
+  function prepSpace(w) {
+    return { key: 'space:' + w.id, id: w.id, title: String(w.name || ''), tl: String(w.name || '').toLowerCase(), ul: '', host: '', icon: w.icon, color: w.color, tabCount: w.tabCount || 0 };
+  }
+
   function searchLocal(q, L, ctx) {
     if (!q.text || q.engine) return [];
     const S = L.sources;
@@ -286,6 +308,45 @@
         if (!m) continue;
         const sc = score('tabs', m, t, null, t.lastActive, undefined, undefined, learned);
         out.push({ type: 'tab', title: t.title || displayUrl(t.url), url: t.url, key: t.key, tab: t.ref, favicon: t.favicon, score: sc.score, breakdown: sc.breakdown });
+      }
+    }
+    // Tabs you closed (a pick reopens one with its back and forward): ranked as the page, from when it closed.
+    if (want('closed')) {
+      for (const c of ctx.closed || []) {
+        const m = matchPrepped(q.tokens, full, c, L.fuzzy);
+        if (!m) continue;
+        const h = ctx.visitIndex.get(c.key);
+        const sc = score('closed', m, c, null, c.closed, undefined, { visits: h ? h.visitCount || 0 : 0, last: Math.max(c.closed || 0, (h && h.lastVisitTime) || 0) }, learned);
+        out.push(closedItem(c, sc));
+      }
+    }
+    // Tabs open on your other computers (sync): ranked as the page, from when that computer last said.
+    if (want('remote')) {
+      for (const r of ctx.remote || []) {
+        const m = matchPrepped(q.tokens, full, r, L.fuzzy);
+        if (!m) continue;
+        const h = ctx.visitIndex.get(r.key);
+        const sc = score('remote', m, r, null, r.updated, undefined, { visits: h ? h.visitCount || 0 : 0, last: Math.max(r.updated || 0, (h && h.lastVisitTime) || 0) }, learned);
+        out.push(remoteItem(r, sc));
+      }
+    }
+    // Downloads: by file name (and the site it came from), the newest first.
+    if (want('downloads')) {
+      for (const d of ctx.downloads || []) {
+        const m = matchPrepped(q.tokens, full, d, L.fuzzy);
+        if (!m) continue;
+        const sc = score('downloads', m, d, null, d.time, undefined, { visits: 0, last: d.time }, learned);
+        out.push(downloadItem(d, sc));
+      }
+    }
+    // This window's other spaces, by name: like commands, they wait for nothing.
+    if (want('spaces')) {
+      const base = L.wMatch / ((L.wMatch + L.wVisits + L.wRecency) || 1);
+      for (const w of ctx.spaces || []) {
+        const m = matchPrepped(q.tokens, full, w, L.fuzzy);
+        if (!m) continue;
+        const sc = m * L.sources.spaces.weight * base;
+        out.push(spaceItem(w, { score: sc, breakdown: { m, v: 0, r: 0, sw: L.sources.spaces.weight, df: 1, ff: 1, p: 0 } }));
       }
     }
     // Mixed in with everything else, commands rank like a page you've never visited and wait for
@@ -333,8 +394,10 @@
       byUrl.set(k, win);
     }
 
-    const counts = { bookmark: 0, history: 0, tab: 0, command: 0 };
-    const caps = { bookmark: S.bookmarks.max, history: S.history.max, tab: S.tabs.max, command: q.only === 'commands' ? 50 : S.commands.max };
+    const counts = { bookmark: 0, history: 0, tab: 0, command: 0, closed: 0, remote: 0, download: 0, space: 0 };
+    const cap = (src) => (S[src] ? S[src].max : 0);
+    const caps = { bookmark: S.bookmarks.max, history: S.history.max, tab: S.tabs.max, command: q.only === 'commands' ? 50 : S.commands.max,
+      closed: cap('closed'), remote: cap('remote'), download: cap('downloads'), space: cap('spaces') };
     const merged = [...byUrl.values()].sort((a, b) => b.score - a.score).filter((it) => {
       if (counts[it.type] >= caps[it.type]) return false;
       counts[it.type]++;
@@ -344,7 +407,7 @@
     // Results already open in a tab switch to it.
     if (ctx && ctx.tabByKey) {
       for (const it of merged) {
-        if (!it.tab && it.type !== 'command') {
+        if (!it.tab && it.type !== 'command' && it.type !== 'download' && it.type !== 'space') {
           const t = ctx.tabByKey.get(it.key || normUrl(it.url));
           if (t && !(ctx.activeTab && t.ref.wcId === ctx.activeTab.wcId)) it.tab = t.ref;
         }
@@ -368,6 +431,9 @@
 
     let list = merged.concat(sugg).sort((a, b) => b.score - a.score).slice(0, q.only === 'commands' ? 50 : L.maxResults);
     if (!q.text && !q.engine) return list;
+    // A sum or a conversion's answer (shared/calc.js, worked out by the caller): first, whatever else matches.
+    const answer = ctx && ctx.answer ? { type: 'answer', title: ctx.answer.text, copy: ctx.answer.copy, kind: ctx.answer.kind, query: q.text, key: 'answer:' + q.text, score: Infinity } : null;
+    if (q.only === 'answers') return answer ? [answer] : [];
 
     if (q.engine) {
       list = sugg.slice(0, L.maxResults);
@@ -375,6 +441,7 @@
       return list;
     }
     if (q.only === 'commands') return list;
+    if (answer && !q.only) list.unshift(answer);
     const searchRow = { type: 'search', title: q.text, query: q.text, url: fillTemplate(engineTpl, q.text), engineName, score: 0 };
     let pos;
     if (q.only && q.only !== 'suggestions') pos = list.length;
@@ -384,7 +451,8 @@
       pos = 0;
       while (pos < list.length && list[pos].type !== 'suggestion' && list[pos].score >= L.autoThreshold) pos++;
     }
-    list.splice(pos, 0, searchRow);
+    // (after the answer, if there's one)
+    list.splice(answer && !q.only ? Math.max(1, pos) : pos, 0, searchRow);
     if (q.isUrl) list.unshift({ type: 'url', title: displayUrl(toUrl(q.text)), url: toUrl(q.text), score: Infinity });
     return list;
   }
@@ -521,12 +589,17 @@
     if (only === 'tabs' || only === 'history' || only === 'bookmarks') {
       return emptyState(Object.assign({}, L, { emptyState: only, maxResults: 50 }), ctx);
     }
+    const none = { score: 0, breakdown: null };
+    if (only === 'closed') return (ctx.closed || []).slice().sort((a, b) => (b.closed || 0) - (a.closed || 0)).slice(0, 50).map((c) => closedItem(c, none));
+    if (only === 'remote') return (ctx.remote || []).slice(0, 50).map((r) => remoteItem(r, none));
+    if (only === 'downloads') return (ctx.downloads || []).slice().sort((a, b) => b.time - a.time).slice(0, 50).map((d) => downloadItem(d, none));
+    if (only === 'spaces') return (ctx.spaces || []).map((w) => spaceItem(w, none));
     return [];
   }
 
   return {
     hostOf, normUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate,
-    prep, matchPrepped, fuzzyRatio, parseQuery, searchLocal, wantsSuggestions, rank, emptyState, startState, browse,
+    prep, prepDownload, prepSpace, matchPrepped, fuzzyRatio, parseQuery, searchLocal, wantsSuggestions, rank, emptyState, startState, browse,
     bookmarkUsage, folderAllowed, domainFactorHost, folderFactor, learnedFor, PICK_VISITS,
   };
 });

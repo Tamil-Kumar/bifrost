@@ -1,8 +1,9 @@
 'use strict';
 // The launcher and address bar search service: keeps a warm, prepared index of bookmarks and recent
 // history in memory (updated as you browse), so every keystroke is answered without touching the disk.
-const { net } = require('electron');
+const { net, clipboard } = require('electron');
 const E = require('../shared/engine');
+const Calc = require('../shared/calc');
 const { COMMANDS } = require('../shared/defaults');
 const ctx = require('./context');
 
@@ -43,6 +44,13 @@ class SearchService {
       for (const [k, v] of Object.entries(saved)) if (v && typeof v.key === 'string') this.redirects.set(k, { key: v.key, pk: typeof v.pk === 'string' ? v.pk : null });
     } catch { /* none yet */ }
     this.loadPicks();
+    // The launcher's other sources, read when it first asks and again only once they change: tabs you
+    // closed, downloads, tabs on your other computers.
+    this.closedCache = null;
+    this.downloadCache = null;
+    this.remoteCache = null;
+    ctx.db.on('closed-changed', () => { this.closedCache = null; });
+    try { const dl = require('./downloads'); for (const ev of ['created', 'done', 'erased']) dl.events.on(ev, () => { this.downloadCache = null; }); } catch { /* none */ }
     ctx.db.on('visit', (e) => {
       if (this.warming) this.warming.since.push(e);
       if (!this.historyLoaded) return;   // (read with the rest, when they are)
@@ -240,7 +248,60 @@ class SearchService {
       tabs.push(t);
       if (!tabByKey.has(t.key)) tabByKey.set(t.key, t);
     }
-    return { bookmarks: this.getBookmarks(), visitIndex: this.visitIndex, redirects: this.redirects, picks: this.picks, tabs, tabByKey, commands: this.commands, activeTab: activeWcId != null ? { wcId: activeWcId } : null, cache: this.cache };
+    return { bookmarks: this.getBookmarks(), visitIndex: this.visitIndex, redirects: this.redirects, picks: this.picks, tabs, tabByKey, commands: this.commands, activeTab: activeWcId != null ? { wcId: activeWcId } : null, cache: this.cache,
+      closed: this.closedList(ctl), downloads: this.downloadList(ctl), remote: this.remoteList(ctl) };
+  }
+
+  // Tabs you closed in normal windows (a private window's stay in it), the newest first.
+  closedList(ctl) {
+    if (!ctl || ctl.isPrivate) return [];
+    if (!this.closedCache) {
+      try {
+        this.closedCache = ctx.db.closedTabs(25).filter((c) => c && typeof c.url === 'string' && c.url)
+          .map((c) => E.prep({ url: c.url, title: String(c.title || ''), favicon: c.favicon, closed: c.closed || 0, closedId: c.closedId }));
+      } catch { this.closedCache = []; }
+    }
+    return this.closedCache;
+  }
+  // Downloads of normal windows (a private window's aren't kept).
+  downloadList(ctl) {
+    if (!ctl || ctl.isPrivate) return [];
+    if (!this.downloadCache) {
+      try { this.downloadCache = require('./downloads').list().filter((d) => !d.private && d.filename).slice(0, 300).map((d) => E.prepDownload(d)); } catch { this.downloadCache = []; }
+    }
+    return this.downloadCache;
+  }
+  // Tabs on your other computers, while sync and its tabs are on (not in a private window).
+  remoteList(ctl) {
+    if (!ctl || ctl.isPrivate || !ctx.sync || !ctx.settings.get('sync.enabled') || !ctx.settings.get('sync.tabs')) return [];
+    if (!this.remoteHooked) { this.remoteHooked = true; ctx.sync.on('changed', () => { this.remoteCache = null; }); }
+    if (!this.remoteCache) {
+      const out = [];
+      try {
+        for (const d of ctx.sync.remoteTabs()) for (const w of d.windows) for (const t of w.tabs) out.push(E.prep({ url: t.url, title: t.title, favicon: t.icon, device: d.name, updated: d.updated }));
+      } catch { /* sync not ready */ }
+      this.remoteCache = out;
+    }
+    return this.remoteCache;
+  }
+  // The window's other spaces, as its UI sent them.
+  static spacesFrom(list) {
+    if (!Array.isArray(list)) return [];
+    return list.slice(0, 60).filter((w) => w && typeof w.id === 'string' && typeof w.name === 'string')
+      .map((w) => E.prepSpace({ id: w.id, name: w.name.slice(0, 200), icon: typeof w.icon === 'string' ? w.icon : '', color: typeof w.color === 'string' ? w.color : '', tabCount: Number(w.tabCount) || 0 }));
+  }
+
+  // Before anything's typed (Settings → Launcher → "The link you copied"): a web address you copied, unless
+  // it's the page you're on. (Electron's clipboard answers in a promise.)
+  async copiedLink(activeWcId) {
+    let text = '';
+    try { text = String((await clipboard.readText()) || '').trim(); } catch { return null; }
+    if (!text || text.length > 2048 || /\s/.test(text) || !E.looksLikeUrl(text)) return null;
+    const url = E.toUrl(text);
+    if (!/^https?:\/\//i.test(url)) return null;
+    const key = E.normUrl(url);
+    for (const { tab } of ctx.registry.allTabs({ includePrivate: true })) if (tab.wcId === activeWcId && tab.url && E.normUrl(tab.url) === key) return null;
+    return { type: 'clip', title: E.displayUrl(url), url, key: 'clip:' + key, score: Infinity };
   }
 
   engines() { return ctx.settings.get('search.engines') || []; }
@@ -262,12 +323,21 @@ class SearchService {
     return { text: q.text, only: q.only, engine: q.engine ? { name: q.engine.name, keyword: q.engine.keyword } : null, isUrl: q.isUrl };
   }
 
-  // Instant pass: in-memory only.
-  query({ raw, ctl, activeWcId, suggestions = null, extraHistory = null }) {
+  // Instant pass: in-memory only. spaces: the window's other spaces (its UI knows them). answers: false for
+  // the address bar (no answer to a sum there: Enter searches what you typed).
+  query({ raw, ctl, activeWcId, spaces = null, answers = true, suggestions = null, extraHistory = null }) {
     const L = this.options();
     const q = E.parseQuery(raw, L, this.engines());
     const c = this.context(ctl, activeWcId);
-    if (!q.text && !q.engine) return { query: this.describe(q), items: q.only ? E.browse(q.only, L, c) : E.startState(L, c) };
+    c.spaces = SearchService.spacesFrom(spaces);
+    if (!q.text && !q.engine) {
+      const items = q.only ? E.browse(q.only, L, c) : E.startState(L, c);
+      const res = { query: this.describe(q), items };
+      if (q.only || L.clipboardLink === false) return res;
+      return this.copiedLink(activeWcId).then((clip) => (clip ? Object.assign(res, { items: [clip].concat(items).slice(0, L.maxResults) }) : res), () => res);
+    }
+    // (a sum or a conversion: its answer first; after "=", a plain number or a constant too)
+    if (answers && L.answers !== false && !q.engine && (!q.only || q.only === 'answers')) c.answer = Calc.answer(q.text, { force: q.only === 'answers' });
     let local = E.searchLocal(q, L, c);
     if (extraHistory && extraHistory.length) {
       const extraCtx = Object.assign({}, c, { visitIndex: new Map(extraHistory.map((h) => { const p = E.prep(h); return [p.key, p]; })) });
@@ -278,7 +348,7 @@ class SearchService {
   }
 
   // Second pass: web suggestions and older history from the database.
-  async more({ raw, ctl, activeWcId }) {
+  async more({ raw, ctl, activeWcId, spaces = null, answers = true }) {
     const L = this.options();
     const q = E.parseQuery(raw, L, this.engines());
     const [suggestions, extraHistory] = await Promise.all([
@@ -286,7 +356,7 @@ class SearchService {
       q.text && q.text.length >= 2 && !q.engine && (!q.only || q.only === 'history') && L.sources.history.enabled
         ? Promise.resolve(ctx.db.searchHistory(q.text, 150)) : Promise.resolve(null),
     ]);
-    const res = this.query({ raw, ctl, activeWcId, suggestions, extraHistory });
+    const res = this.query({ raw, ctl, activeWcId, spaces, answers, suggestions, extraHistory });
     res.hadSuggestions = !!suggestions;
     return res;
   }

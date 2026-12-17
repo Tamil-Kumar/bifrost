@@ -24,7 +24,7 @@ export function build() {
     if (!editing || raw !== input.value) return;
     results.set(r.items, r.query);
     if (r.items.length) showDrop(); else hideDrop();
-  });
+  }, { answers: false });
 
   input.addEventListener('focus', () => {
     root.classList.add('focused');

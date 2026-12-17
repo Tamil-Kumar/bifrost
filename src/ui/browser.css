@@ -1023,6 +1023,15 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .rrow[data-type="search"], .rrow[data-type="engine"] { --rowc: var(--c-search); }
 .rrow[data-type="url"] { --rowc: var(--c-url); }
 .rrow[data-type="command"] { --rowc: var(--c-command); }
+/* (the launcher's own: a sum's answer, a tab you closed, one on another computer, a download, a space, the link you copied) */
+.rrow[data-type="answer"] { --rowc: var(--c-command); }
+.rrow[data-type="closed"] { --rowc: var(--c-history); }
+.rrow[data-type="remote"] { --rowc: var(--c-tab); }
+.rrow[data-type="download"] { --rowc: var(--c-suggestion); }
+.rrow[data-type="space"] { --rowc: var(--c-command); }
+.rrow[data-type="clip"] { --rowc: var(--c-url); }
+.rrow[data-type="answer"] .r-title { font-weight: 600; font-size: 1.12em; font-variant-numeric: tabular-nums; }
+.rrow[data-type="answer"] .r-url { font-variant-numeric: tabular-nums; }
 .rrow.sel { background: var(--s0); }
 :root[data-scheme="light"] .rrow.sel { background: var(--crust); }
 .rrow.sel::before { content: ""; position: absolute; left: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--rowc); }

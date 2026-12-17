@@ -32,6 +32,9 @@ const site = await startSite(undefined, { routes: {
   '/rank-alpha.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Alpha page</title><p>alpha</p>'); },
   '/rank-beta.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Beta page</title><p>beta</p>'); },
   '/rank-gamma.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Gamma page</title><p>gamma</p>'); },
+  // Two pages, one after the other in a tab that's then closed: the launcher brings it back, back button and all.
+  '/kitchen-1.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Kitchen first</title><p>first</p>'); },
+  '/kitchen-2.html': (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>Kitchen notes</title><p>notes</p>'); },
 } });
 const t = await launch({ profile: 'behavior', args: [site.url + '/a.html'] });
 const x = xinput();
@@ -929,6 +932,19 @@ try {
       await x.key('Return'); await sleep(1000);
       assert(await tabCount() === n + 1 && /wide\.html/.test(await activeUrl()), 'Ctrl+T, Enter: ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
       await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
+      // ...while a key set to "this tab" (Shift+Enter, by default) opens there: in the tab you were on.
+      await clickTab('/a.html');
+      n = await tabCount();
+      await t.ui(() => window.__wbTest.command('newTab'));
+      await t.until(() => !!document.querySelector('.launcher-layer:not(.closing) .l-q'), null, 3000, 'the launcher for a new tab');
+      const ctHints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => e.textContent));
+      await t.ui(() => { const q = document.querySelector('.launcher .l-q'); q.value = 'Wide things'; q.dispatchEvent(new Event('input')); });
+      await sleep(700);
+      await x.keyDown('Shift_L'); await x.key('Return'); await x.keyUp('Shift_L'); await sleep(1000);
+      assert(await tabCount() === n && /wide\.html/.test(await activeUrl()), 'Ctrl+T, Shift+Enter (this tab): ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
+      assert(ctHints[0] === '↵New tab' && ctHints[1] === 'Shift+↵This tab', 'the hints after Ctrl+T: ' + JSON.stringify(ctHints));
+      await t.ui(() => window.__wbTest.command('back'));
+      await backTo('/a.html');
       // Editing the page's address (Ctrl+L without an address bar): Enter goes there, in this tab.
       await clickTab('/a.html');
       n = await tabCount();
@@ -993,6 +1009,8 @@ try {
       // Shift+Delete: out of history.
       await open(site.url + '/forget.html', false); await sleep(1500);
       await t.ui(() => window.__wbTest.command('closeTab')); await sleep(600);
+      // (a tab just closed comes up as one to reopen, in place of its history: here it's history's)
+      await t.main(() => { const db = global.__bifrost.db; for (const c of db.closedTabs(50)) if (/forget\.html/.test(c.url)) db.removeClosedTab(c.closedId); });
       await clickTab('/a.html');
       const inHistory = () => t.ui(() => window.wb.invoke('search:more', { raw: 'Forget me soon', activeWcId: null }).then((r) => r.items.some((it) => it.type === 'history' && /forget\.html/.test(it.url))));
       assert(await inHistory(), 'the page isn’t in history to begin with');
@@ -1154,9 +1172,13 @@ try {
       await until(async () => (await t.main(() => global.__bifrost.settings.get('launcher.open.alt'))) === 'copy', 3000, 'Alt+Enter → copy');
       // Record a key for "Clear the box": a real click on + Add, then real keys.
       const view = await t.ui(() => { const v = document.querySelector('webview.active, #views webview:not([hidden])'); const r = v.getBoundingClientRect(); return { x: r.x, y: r.y }; });
-      await guest("(() => { document.querySelector('.kb-row[data-act=clear] .kb-add').scrollIntoView({ block: 'center', behavior: 'instant' }); return 1; })()");
-      await sleep(500);
-      const btn = await guest("(() => { const r = document.querySelector('.kb-row[data-act=clear] .kb-add').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, H: innerHeight }; })()");
+      // (scrolled to, and still there once the page has gone to #launcher-open itself, which it may do after)
+      const btn = await until(async () => {
+        await guest("(() => { document.querySelector('.kb-row[data-act=clear] .kb-add').scrollIntoView({ block: 'center', behavior: 'instant' }); return 1; })()");
+        await sleep(500);
+        const b = await guest("(() => { const r = document.querySelector('.kb-row[data-act=clear] .kb-add').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, H: innerHeight }; })()");
+        return b.y > 20 && b.y < b.H - 20 ? b : null;
+      }, 6000, 'the + Add button in view');
       await x.click(view.x + btn.x, view.y + btn.y); await sleep(300);
       if (!(await guest("document.querySelector('.kb-row[data-act=clear] .kb-add').classList.contains('recording')"))) {
         await t.shot('behavior-launcher-keys-norec');
@@ -1242,6 +1264,125 @@ try {
       await resetL('learnPicks');
       await t.main((_, ids) => { for (const id of ids) { try { global.__bifrost.db.removeBookmark(id); } catch { /* gone */ } } }, ids);
       await closeAll('/rank-');
+    }
+  });
+
+  await R.step('launcher, more to find: a sum’s answer (Enter copies it), a tab you closed (back with its history), a download, another space, the link you copied', async () => {
+    const clip = () => t.main(({ clipboard }) => clipboard.readText());
+    const rowsOf = () => t.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, title: (r.querySelector('.r-title') || {}).textContent || '', badge: (r.querySelector('.r-badge') || {}).textContent || '' })));
+    const firstIs = (type) => t.until((type) => { const r = document.querySelector('.launcher .rrow'); return !!r && r.dataset.type === type; }, type, 4000, 'a ' + type + ' row first');
+    const dlFile = path.join(os.tmpdir(), 'zestful-lemon-cake.txt');
+    const ws1 = await t.ui(() => window.__wbTest.state.activeWorkspaceId);
+    let dlId = null;
+    try {
+      // A sum: its answer first, the web search after it; Enter copies the answer and opens nothing.
+      await clickTab('/a.html');
+      let n = await tabCount();
+      await openL('12*7.5');
+      await firstIs('answer');
+      let rows = await rowsOf();
+      assert(rows[0].title === '90' && rows[1].type === 'search', 'rows: ' + JSON.stringify(rows.slice(0, 3)));
+      await x.key('Return'); await sleep(700);
+      assert(await clip() === '90' && !(await lOpen()) && await tabCount() === n, 'Enter on the answer: ' + JSON.stringify({ clip: await clip(), open: await lOpen(), tabs: await tabCount() }));
+      await openL('5 km to mi');
+      await firstIs('answer');
+      rows = await rowsOf();
+      assert(rows[0].title === '3.10686 mi', 'the conversion: ' + rows[0].title);
+      await shutL();
+      await L('answers', false);
+      await openL('12*7.5');
+      assert(!(await rowsOf()).some((r) => r.type === 'answer'), 'an answer with it off');
+      await shutL();
+      await L('answers', true);
+
+      // A tab you closed after going from one page to another in it: back, with its back button.
+      await open(site.url + '/kitchen-1.html', false); await sleep(1300);
+      await t.main(({ webContents }, u) => { const w = webContents.getAllWebContents().find((x) => x.getURL().includes('/kitchen-1.html')); w.loadURL(u); }, site.url + '/kitchen-2.html');
+      await t.until(() => window.__wbTest.state.tabs.some((x) => /kitchen-2/.test(x.url) && x.canGoBack && !x.loading), null, 6000, 'kitchen-2 after kitchen-1');
+      await t.ui(() => { const S = window.__wbTest.state; const tb = S.tabs.find((x) => /kitchen-2/.test(x.url)); S.workspaces.find((w) => w.id === S.activeWorkspaceId).activeTabId = tb.id; window.__wbTest.command('closeTab'); });
+      await sleep(700);
+      n = await tabCount();
+      await openL('kitchen notes');
+      await firstIs('closed');
+      rows = await rowsOf();
+      assert(rows[0].title === 'Kitchen notes' && rows[0].badge === 'Reopen', 'the closed tab: ' + JSON.stringify(rows[0]));
+      await x.key('Return');
+      await t.until(() => window.__wbTest.state.tabs.some((x) => /kitchen-2/.test(x.url) && x.canGoBack), null, 6000, 'kitchen-2 back, with its back button');
+      assert(await tabCount() === n + 1 && /kitchen-2/.test(await activeUrl()), 'reopened: ' + await activeUrl() + ', ' + await tabCount());
+      const stillClosed = await t.main(() => global.__bifrost.db.closedTabs(25).some((c) => /kitchen-2/.test(c.url)));
+      assert(!stillClosed, 'it’s still in Recently closed');
+      await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
+
+      // A download, by its file's name: Ctrl+Shift+C copies where the file is; Shift+Delete takes it off the list.
+      fs.writeFileSync(dlFile, 'lemon');
+      dlId = await t.main((_, [file, url]) => {
+        const db = global.__bifrost.db;
+        const id = db.addDownload({ url, filename: 'zestful-lemon-cake.txt', path: file, total: 5, received: 5, state: 'completed', started: Date.now() });
+        db.updateDownload(id, { filename: 'zestful-lemon-cake.txt', path: file, total: 5, received: 5, state: 'completed', ended: Date.now() });
+        global.__require('./downloads').events.emit('erased', -1);
+        return id;
+      }, [dlFile, site.url + '/dl/zestful-lemon-cake.txt']);
+      await openL('zestful');
+      await firstIs('download');
+      rows = await rowsOf();
+      assert(rows[0].title === 'zestful-lemon-cake.txt' && rows[0].badge === 'Download', 'the download: ' + JSON.stringify(rows[0]));
+      await x.keyDown('Control_L'); await x.keyDown('Shift_L'); await x.key('c'); await x.keyUp('Shift_L'); await x.keyUp('Control_L'); await sleep(600);
+      assert(await clip() === dlFile, 'copied: ' + await clip());
+      await openL('zestful');
+      await firstIs('download');
+      await x.keyDown('Shift_L'); await x.key('Delete'); await x.keyUp('Shift_L'); await sleep(900);
+      assert(!(await rowsOf()).some((r) => r.type === 'download'), 'still listed');
+      assert(!(await t.main((_, id) => global.__bifrost.db.downloads(500).some((d) => d.id === id), dlId)), 'still in the downloads');
+      assert(fs.existsSync(dlFile), 'the file went too');
+      await shutL();
+
+      // Another space, by its name: picked, it's the one in front.
+      let other = await t.ui(() => { const S = window.__wbTest.state; const w = S.workspaces.find((x) => x.id !== S.activeWorkspaceId); return w ? w.id : null; });
+      if (!other) {
+        // (on its own, this step makes one: the New space dialog, then back)
+        await t.ui(() => window.__wbTest.command('newWorkspace')); await sleep(500);
+        await x.key('Return'); await sleep(800);
+        other = await t.ui(() => window.__wbTest.state.activeWorkspaceId);
+        await t.ui(() => window.__wbTest.command('workspace1')); await sleep(600);
+      }
+      assert(other && other !== ws1 && await t.ui(() => window.__wbTest.state.activeWorkspaceId) === ws1, 'no other space');
+      await t.ui((id) => { window.__wbTest.state.workspaces.find((x) => x.id === id).name = 'Pantry shelf'; window.__wbTest.render(); }, other);
+      await openL('pantry');
+      await firstIs('space');
+      rows = await rowsOf();
+      assert(rows[0].title === 'Pantry shelf' && rows[0].badge === 'Switch to space', 'the space: ' + JSON.stringify(rows[0]));
+      await x.key('Return'); await sleep(800);
+      assert(await t.ui(() => window.__wbTest.state.activeWorkspaceId) === other, 'not switched');
+      await t.ui((id) => window.__wbTest.command('workspace1'), null); await sleep(600);
+      if (await t.ui(() => window.__wbTest.state.activeWorkspaceId) !== ws1) await t.ui((id) => { const S = window.__wbTest.state; S.activeWorkspaceId = id; window.__wbTest.render(); }, ws1);
+
+      // The link you copied: first before anything's typed; Enter opens it (in a new tab, as Enter does).
+      await clickTab('/a.html');
+      await t.main(({ clipboard }, u) => clipboard.writeText(u), site.url + '/wide.html?copied');
+      n = await tabCount();
+      await openL('');
+      await firstIs('clip');
+      rows = await rowsOf();
+      assert(rows[0].badge === 'Copied link' && /wide\.html\?copied/.test(rows[0].title), 'the copied link: ' + JSON.stringify(rows[0]));
+      await x.key('Return'); await sleep(1000);
+      assert(await tabCount() === n + 1 && /wide\.html\?copied/.test(await activeUrl()), 'opened: ' + await activeUrl());
+      // (the page you're on: not offered)
+      await openL('');
+      assert((await rowsOf())[0].type !== 'clip', 'the page you’re on, offered');
+      await shutL();
+      await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
+      await L('clipboardLink', false);
+      await clickTab('/a.html');
+      await openL('');
+      assert((await rowsOf())[0].type !== 'clip', 'offered with it off');
+      await shutL();
+    } finally {
+      await shutL();
+      await resetL('answers', 'clipboardLink');
+      await t.main(({ clipboard }) => clipboard.writeText(''));
+      if (dlId != null) await t.main((_, id) => { try { global.__bifrost.db.removeDownload(id); } catch { /* gone */ } }, dlId);
+      try { fs.rmSync(dlFile, { force: true }); } catch { /* gone */ }
+      await closeAll('/kitchen-');
     }
   });
 
