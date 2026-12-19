@@ -474,6 +474,32 @@ if (isTop && /^https?:$/.test(location.protocol)) {
 }
 
 if (isTop) setupKeys();
+if (isTop) setupPointerEdges();
+
+// The pointer leaving the page, where (as parts of the page's width and height, and which way it was going), and
+// coming back. An auto-hiding top bar or sidebar comes out when the pointer leaves the page by its edge — out of
+// the window too, as on a tiling desktop, where a gap or a panel lies past its edge — and the window can't always
+// tell by itself: over a page its own page hears nothing, and on Wayland nothing says where the pointer is once
+// it's out of the window (ui/js/flyouts.js). Said only as it leaves and comes back, not as it moves.
+function setupPointerEdges() {
+  let lx = -1, ly = -1, dx = 0, dy = 0, out = false;
+  const say = (o) => { try { ipcRenderer.sendToHost('wb-pointer-edge', o); } catch { /* host gone */ } };
+  addEventListener('mousemove', (e) => {
+    if (!e.isTrusted) return;
+    if (lx >= 0) { dx = e.clientX - lx; dy = e.clientY - ly; }
+    lx = e.clientX; ly = e.clientY;
+    if (out) { out = false; say({ left: false }); }
+  }, { capture: true, passive: true });
+  addEventListener('mouseout', (e) => {
+    if (!e.isTrusted || e.relatedTarget || out) return;
+    // (into a frame from another site in the page isn't leaving it: the page hears that the same way)
+    const at = document.elementFromPoint(Math.max(0, e.clientX), Math.max(0, e.clientY));
+    if (at && (at.localName === 'iframe' || at.localName === 'frame' || at.localName === 'embed' || at.localName === 'object')) return;
+    out = true;
+    const w = innerWidth || 1, h = innerHeight || 1;
+    say({ left: true, fx: e.clientX / w, fy: e.clientY / h, dx, dy });
+  }, { capture: true, passive: true });
+}
 if (isTop && /(^|\.)youtube\.com$/i.test(location.hostname)) setupShortsSpace();
 
 function setupKeys() {

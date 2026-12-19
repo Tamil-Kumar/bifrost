@@ -503,8 +503,8 @@ Windows and macOS ones), and for each a `.tar.gz` (a Bifrost folder) and an AppI
 runtime, release 20251108, checked; tools/linux/AppRun runs Bifrost without Chromium's sandbox where the
 system turns off unprivileged user namespaces, as Ubuntu 24.04 does), plus `Bifrost-<v>-linux-app.zip` and
 the Linux part of latest.json. `tools/linux/smoke.mjs` starts the .tar.gz's Bifrost and the AppImage under
-Xvfb (their window, their app menu entry), and the `webstyles` suite and `behavior`'s launcher steps run on
-the files the .tar.gz has, on
+Xvfb (their window, their app menu entry), and the `webstyles` suite, `behavior`'s launcher steps and `core`'s
+auto-hiding bars run on the files the .tar.gz has, on
 castlabs' Linux runtime as it comes (`BIFROST_APP`: the build's own runtime has `--inspect` switched off, which
 the test driver needs; once more if a step fails; it doesn't hold up the Linux builds). The Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
 release goes out without them.
@@ -512,7 +512,12 @@ release goes out without them.
 On Linux, Bifrost puts itself in your app menu as it starts (~/.local/share/applications/bifrost.desktop,
 its icon in ~/.local/share/icons/hicolor; src/main/default-browser.js), pointing at the folder or AppImage
 it runs from. Its window's class is `Bifrost` (and its Wayland app id `bifrost`: package.json's
-desktopName). It updates itself where it's yours to write in: the .tar.gz's folder takes Bifrost's own files
+desktopName). It runs natively on Wayland on a Wayland desktop, through XWayland with Settings → Advanced → "Run
+natively on Wayland" off. Wayland says nothing of where the pointer is outside a window, so there the
+auto-hiding bars follow the window's own pointer events, strips along its edges and what each page says as the
+pointer leaves it (src/main/edges.js, src/ui/js/flyouts.js); on X11 and Windows Bifrost polls the pointer. On
+Linux either way, the pointer going on out of the window past a bar's edge (into a tiling desktop's gap or panel)
+brings the bar out and keeps it there till the pointer's back. It updates itself where it's yours to write in: the .tar.gz's folder takes Bifrost's own files
 into resources/app.next, or the new .tar.gz's folder as `<folder>.next` for a newer Electron; an AppImage the
 new AppImage next to it, hidden. A shell script swaps them in once Bifrost has quit and starts it again.
 

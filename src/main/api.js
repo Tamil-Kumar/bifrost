@@ -61,6 +61,8 @@ function register() {
     return {
       windowId: ctl.id, key: ctl.key, isPrivate: ctl.isPrivate, partition: ctl.partition,
       platform: process.platform, captionHeight: windows.CAPTION_HEIGHT, ownCaption: !!ctl.ownCaption,
+      // (how the auto-hiding bars follow the pointer: main/edges.js)
+      edges: require('./edges').mode(),
       settings: ctx.settings.get(), restore, urls,
       profile: ctx.profile, systemDark: nativeTheme.shouldUseDarkColors,
       versions: { app: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome },

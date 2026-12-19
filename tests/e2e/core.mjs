@@ -322,6 +322,79 @@ try {
   await t.close();
 }
 
+// The auto-hiding top bar and sidebar in a window that isn't at the screen's edges, as on a tiling desktop (a
+// gap and a panel past its edges, where the pointer goes on past them): reaching a bar's edge brings it out, going
+// on out of the window by that edge keeps it out, and back over the page it goes, slowly or with a quick flick.
+// Followed by polling the pointer (X11, as here) and by the window's own events with what the page says (Wayland,
+// where nothing says where the pointer is outside the window: BIFROST_EDGES=events has this display do it so).
+for (const mode of ['poll', 'events']) {
+  const ta = await launch({ profile: 'core-edges-' + mode, args: [site.url + '/colors.html'], env: mode === 'events' ? { BIFROST_EDGES: 'events' } : {}, settings: { settingsVersion: 7, onboarding: { done: true }, appearance: { topbarAutoHide: true, sidebarAutoHide: true, tabLayout: 'vertical' } } });
+  const xa = xinput();
+  const W = { x: 160, y: 140, w: 1100, h: 680 };
+  try {
+    await R.step(`auto-hiding bars (${mode}): out at their edge, kept out past it, gone back over the page`, async () => {
+      await ta.main(({ BrowserWindow }, W) => { const w = BrowserWindow.getAllWindows().find((b) => b.webContents.getURL().startsWith('bifrost://ui')); w.setContentBounds({ x: W.x, y: W.y, width: W.w, height: W.h }); w.focus(); }, W);
+      await ta.until(() => window.__wbTest.state.tabs.some((b) => /colors/.test(b.url) && !b.loading), null, 15000, 'the page');
+      await sleep(800);
+      const st = () => ta.ui(() => window.__wbTest.flyouts());
+      const glide = async (x0, y0, x1, y1, steps, ms) => { for (let i = 1; i <= steps; i++) { await xa.move(x0 + ((x1 - x0) * i) / steps, y0 + ((y1 - y0) * i) / steps); await sleep(ms); } };
+      const expect = async (what, want, msg) => { const s = await st(); assert(!!s[what] === want, msg + ': ' + JSON.stringify(s)); };
+      const cx = W.x + W.w / 2, cy = W.y + W.h / 2;
+      await xa.move(cx, cy); await sleep(600);
+      await expect('top', false, 'the top bar at the start');
+      await expect('side', false, 'the sidebar at the start');
+      await expect('events', mode === 'events', 'following its own events');
+      // The top bar: up to the window's top edge slowly, on past it, back over the page.
+      await glide(cx, cy, cx, W.y + 2, 24, 15); await sleep(450);
+      await expect('top', true, 'at the top edge');
+      await glide(cx, W.y + 2, cx, W.y - 50, 4, 15); await sleep(900);
+      await expect('top', true, 'gone on past the top edge');
+      await glide(cx, W.y - 50, cx, cy, 10, 15); await sleep(900);
+      await expect('top', false, 'back over the page');
+      // …and with a quick flick out past the top, and back.
+      await glide(cx, cy, cx, W.y - 60, 4, 8); await sleep(900);
+      await expect('top', true, 'flicked out past the top');
+      await glide(cx, W.y - 60, cx, cy, 6, 15); await sleep(900);
+      await expect('top', false, 'back after the flick');
+      // The sidebar, the same at the window's left edge.
+      await glide(cx, cy, W.x + 2, cy, 24, 15); await sleep(450);
+      await expect('side', true, 'at the left edge');
+      await glide(W.x + 2, cy, W.x - 60, cy, 4, 15); await sleep(900);
+      await expect('side', true, 'gone on past the left edge');
+      await glide(W.x - 60, cy, cx, cy, 10, 15); await sleep(900);
+      await expect('side', false, 'back over the page');
+      await glide(cx, cy, W.x - 60, cy, 4, 8); await sleep(900);
+      await expect('side', true, 'flicked out past the left');
+      await glide(W.x - 60, cy, cx, cy, 6, 15); await sleep(900);
+      await expect('side', false, 'back after the flick');
+      // (the window's own strips are there to see the pointer arrive only when it follows its own events)
+      const hot = await ta.ui(() => getComputedStyle(document.getElementById('top-hot')).display);
+      assert((hot !== 'none') === (mode === 'events'), 'the top strip shows: ' + hot);
+      if (mode === 'events') {
+        // What a page says on Wayland, where the pointer's last place before it left is all there is (here X11
+        // says where it went): left near the top going up fast, the top bar; far from any edge, slowly (into
+        // something the page holds), nothing; near the left going left, the sidebar; back on the page, they go.
+        const say = (info) => ta.ui((info) => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const wv = S.tabs.find((b) => b.id === ws.activeTabId).wv; const e = new Event('ipc-message'); e.channel = 'wb-pointer-edge'; e.args = [info]; wv.dispatchEvent(e); }, info);
+        await say({ left: true, fx: 0.5, fy: 0.12, dx: 0, dy: -60 }); await sleep(700);
+        await expect('top', true, 'left near the top, going up');
+        await say({ left: false }); await sleep(800);
+        await expect('top', false, 'back on the page');
+        await say({ left: true, fx: 0.5, fy: 0.5, dx: 0, dy: -5 }); await sleep(700);
+        await expect('top', false, 'left in the middle');
+        await expect('side', false, 'left in the middle (the sidebar)');
+        await say({ left: false }); await sleep(300);
+        await say({ left: true, fx: 0.03, fy: 0.5, dx: -40, dy: 0 }); await sleep(700);
+        await expect('side', true, 'left near the left, going left');
+        await say({ left: false }); await sleep(800);
+        await expect('side', false, 'back on the page (the sidebar)');
+      }
+    });
+  } finally {
+    xa.close();
+    await ta.close();
+  }
+}
+
 // Bifrost had a VPN up to 0.49: started on a profile it was on in, what it kept is deleted (its WARP sign-up,
 // your WireGuard files), and its button, settings and shortcut are gone; pages go straight.
 {

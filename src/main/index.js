@@ -29,7 +29,12 @@ ctx.settings = settings;
 timing.mark('settings');
 if (!settings.get('advanced.hardwareAcceleration')) app.disableHardwareAcceleration();
 if (!settings.get('advanced.smoothScrolling')) app.commandLine.appendSwitch('disable-smooth-scrolling');
-if (process.platform === 'linux' && settings.get('advanced.waylandNative')) app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+// (Wayland on a Wayland desktop, X11 through XWayland with "Run natively on Wayland" off: Electron picks Wayland
+// by itself now, so off has to say X11. A --ozone-platform given when starting Bifrost wins.)
+if (process.platform === 'linux' && !app.commandLine.hasSwitch('ozone-platform')) {
+  if (settings.get('advanced.waylandNative')) app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  else app.commandLine.appendSwitch('ozone-platform', 'x11');
+}
 app.commandLine.appendSwitch('enable-features', 'OverlayScrollbar,BackForwardCache');
 // The performance profile's startup switches (renderer process limit, background throttling).
 require('./perf').applyStartupSwitches(settings);

@@ -558,6 +558,8 @@ function denyPrompts(rec) {
 // page; what's about the page in a tab (find, zoom, print…) isn't for it.
 const OWN = { back: (el) => el.goBack(), forward: (el) => el.goForward(), reload: (el) => el.reload(), hardReload: (el) => el.reloadIgnoringCache(), stop: (el) => el.stop(), devtools: (el) => el.openDevTools() };
 function onPageMessage(rec, channel, args) {
+  // (the pointer leaving a side panel's page or coming back: flyouts.js)
+  if (channel === 'wb-pointer-edge') { emit('pointer-edge', rec.el, args[0]); return; }
   if (channel === 'wb-command') {
     let id = String(args[0] || '');
     if (id.startsWith('vim:') && OWN[id.slice(4)]) id = id.slice(4);

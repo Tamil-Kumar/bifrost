@@ -325,6 +325,7 @@ async function start() {
   S.maximized = !!init.maximized;
   S.fullscreen = !!init.fullscreen;
   S.ownCaption = !!init.ownCaption;
+  S.edges = init.edges || 'poll';
   compileKeys();
   Theme.init();
   if (init.started) V.goLive();

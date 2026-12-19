@@ -96,7 +96,7 @@ jobs:
       # launcher steps), on the files the .tar.gz has, on castlabs' Linux runtime as it comes (the build's own has
       # --inspect switched off, which the test driver needs). Once more if a step fails (a screen capture now and
       # then does under Xvfb); and it doesn't hold up the Linux builds: what it found is in the log.
-      - name: Dark mode, Catppuccin and the launcher on Linux
+      - name: Dark mode, Catppuccin, the launcher and auto-hiding bars on Linux
         continue-on-error: true
         run: |
           npm install --no-save --no-package-lock playwright-core@1.63.0 > /dev/null
@@ -118,6 +118,8 @@ jobs:
           bad=0
           suite webstyles '' || bad=1
           suite behavior 'launcher, ' || bad=1
+          # (the auto-hiding bars in a window away from the screen's edges, polled and as on Wayland)
+          suite core 'auto-hiding bars' || bad=1
           exit $bad
 
       - uses: actions/upload-artifact@v4

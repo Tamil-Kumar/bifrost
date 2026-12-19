@@ -96,6 +96,10 @@ body {
 :root.topbar-autohide #panel { margin-top: var(--gap) !important; }
 :root.anim-off #topbar, :root.anim-off #sidebar { transition: none !important; }
 :root[data-side="right"] #edge-hot { left: auto; right: 0; }
+/* (Wayland, where nothing says where the pointer is: strips along the window's edges, over the page, where the
+   window's own page sees the pointer arrive — flyouts.js) */
+:root.edge-events.topbar-autohide:not(.topbar-peek) #top-hot { display: block; position: absolute; top: 0; left: 0; right: 0; height: var(--flyout-edge, 6px); z-index: 29; }
+:root.edge-events[data-layout="vertical"].sidebar-autohide #edge-hot { display: block; }
 
 /* ---------------------------------------------------------- sidebar top */
 #sidebar-top {
