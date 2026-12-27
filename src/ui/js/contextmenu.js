@@ -6,6 +6,7 @@ import { toast } from './prompts.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
 import { panelWebview } from './panels.js';
+import * as Peek from './peek.js';
 import * as Tr from '/_/common/translate.js';
 
 const wb = window.wb;
@@ -162,6 +163,7 @@ export function showPageMenu(p) {
   if (link) {
     items.push(
       { label: 'Open link in new tab', icon: 'plus', action: () => T.openTab({ url: link, active: !!setting('tabs.switchToNewTabs'), opener: tab }) },
+      Peek.canPeek(link) ? { label: 'Peek at link', icon: 'eye', accel: setting('tabs.shiftClick') === 'window' ? '' : 'Shift+Click', action: () => Peek.open(link, tab, pos) } : null,
       { label: 'Open link in split view', icon: 'split', action: () => { T.selectTab(tab, { focus: false }); T.openUrl(link, { where: 'split' }); } },
       { label: 'Open link in new window', icon: 'window', action: () => T.openUrl(link, { where: 'window' }) },
       S.isPrivate ? null : { label: 'Open link in private window', icon: 'mask', action: () => T.openUrl(link, { where: 'private' }) },
@@ -236,6 +238,10 @@ export function showPageMenu(p) {
       { label: 'View page source', icon: 'code', accel: accelFor('viewSource'), action: cmd('viewSource') });
   }
 
+  if (/^https?:/i.test(tab.url) && !p.isEditable) {
+    const r = tab.wv.getBoundingClientRect();
+    items.push('-', { label: 'Zap this…', icon: 'bolt', accel: accelFor('zap'), action: cmd('zap', { fx: (pos.x - r.left) / r.width, fy: (pos.y - r.top) / r.height }) });
+  }
   if (p.extensions && p.extensions.length) items.push('-', ...extensionItems(p.menuId, p.extensions));
   items.push('-', { label: 'Inspect', icon: 'wrench', accel: accelFor('devtools'), action: () => V.guest(tab, 'inspect', { x: p.x, y: p.y }) });
   popupMenu(items, pos);

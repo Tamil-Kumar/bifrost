@@ -26,6 +26,7 @@ export const S = {
   fullscreen: false,
   maximized: false,
   htmlFullscreenTab: null,
+  peek: null,                          // a link's page over the one you're on (peek.js): { tab, over, from, shown }
   ready: false,
 };
 
@@ -53,7 +54,9 @@ export function accelFor(id) {
   return c ? window.WBDefaults.chordToString(c) : acc;
 }
 export const tabById = (id) => (id ? S.tabs.find((t) => t.id === id) || null : null);
-export const tabByWc = (wcId) => (wcId != null ? S.tabs.find((t) => t.wcId === wcId) || null : null);
+export const tabByWc = (wcId) => (wcId != null ? S.tabs.find((t) => t.wcId === wcId) || (S.peek && S.peek.tab.wcId === wcId ? S.peek.tab : null) : null);
+// The page you're peeking at, while it's showing.
+export const peekTab = () => (S.peek && S.peek.shown ? S.peek.tab : null);
 export const wsById = (id) => S.workspaces.find((w) => w.id === id) || null;
 export const curWs = () => wsById(S.activeWorkspaceId);
 export const wsTabs = (wsId = S.activeWorkspaceId) => S.tabs.filter((t) => t.workspaceId === wsId);

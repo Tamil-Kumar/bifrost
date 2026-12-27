@@ -321,3 +321,44 @@
 :root.glow .modrow:hover small { text-shadow: none; }
 :root.glow .modrow:hover .mod-ico > svg.i { filter: --lit-icon(var(--accent)); }
 :root.glow .sec-title { filter: drop-shadow(0 0 12px --glow(var(--accent), 46%)); }
+
+/* Macros (macros.js): each a row that opens to its name, its key and its steps. */
+.mc { display: grid; gap: 14px; }
+.mc-none { margin: 0; }
+.mc-list { display: grid; gap: 8px; }
+.mc-item { border: 1px solid var(--s0); border-radius: var(--radius, 10px); background: color-mix(in srgb, var(--mantle) 55%, transparent); transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+.mc-item.open { border-color: color-mix(in srgb, var(--accent) 45%, var(--s0)); }
+:root.glow .mc-item.open { box-shadow: 0 0 26px -10px --glow(var(--accent), 70%); }
+.mc-head { display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 6px; }
+.mc-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px; border: 0; border-radius: var(--r-btn); background: none; color: var(--text); text-align: left; }
+.mc-open:hover { background: var(--hover); }
+.mc-ico { flex: none; display: grid; place-items: center; width: 26px; color: var(--subtext); }
+.mc-open .mc-ico { color: var(--accent); }
+.mc-ico svg.i { width: 17px; height: 17px; }
+.mc-name { min-width: 0; display: grid; gap: 1px; }
+.mc-name b, .mc-name small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mc-name small { color: var(--subtext); }
+.mc-edit { display: grid; gap: 12px; padding: 4px 14px 14px 14px; }
+.mc-line { display: grid; grid-template-columns: 56px 1fr; align-items: center; gap: 10px; }
+.mc-line > label { color: var(--subtext); font-weight: 600; }
+.mc-line > .field { max-width: 340px; }
+.mc-steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.mc-step { display: grid; grid-template-columns: 26px 150px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 8px 0; border-top: 1px solid var(--s0); }
+.mc-step > .mc-ico, .mc-step > .mc-what { height: 34px; line-height: 34px; }
+.mc-what { font-weight: 600; }
+.mc-body .field { width: 100%; }
+.mc-urls { font-family: var(--mono, ui-monospace, monospace); font-size: .92em; line-height: 1.5; resize: vertical; padding: 7px 10px; height: auto; min-height: 0 !important; }
+.mc-line .kb-keys { justify-content: flex-start; }
+.mc-ctl { display: flex; }
+.mc-ctl .icon-btn[disabled] { opacity: .3; pointer-events: none; }
+.mc-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.mc-foot { display: flex; justify-content: flex-end; }
+@media (max-width: 760px) { .mc-step { grid-template-columns: 26px 1fr auto; } .mc-body { grid-column: 2 / -1; grid-row: 2; } }
+
+/* What to skip in videos: any of them. */
+.kinds { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border: 1px solid var(--s1); border-radius: 15px; background: none; color: var(--subtext); font-weight: 550; transition: border-color var(--t-fast), color var(--t-fast), background var(--t-fast), box-shadow var(--t-fast); }
+.kind:hover { border-color: var(--s2); color: var(--text); }
+.kind.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: var(--accent-soft); color: var(--text); }
+:root.glow .kind.on { box-shadow: 0 0 16px -6px --glow(var(--accent), 80%); }
+.kind svg.i { width: 13px; height: 13px; color: var(--accent); }

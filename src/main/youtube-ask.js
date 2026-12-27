@@ -109,7 +109,7 @@ const STATUS = /"playabilityStatus"\s*:\s*\{\s*"status"\s*:\s*"(\w+)"/;
 //  · it says to start without sound. You opened this one: it starts as you last had the player;
 //  · it doesn't say the video may go on in the small player as you leave its page, which the page takes for a no;
 //  · the addresses the player tells YouTube what you've watched at (your history, where you stopped) say that it played by itself, silent, on a
-//    channel's page. It's on its own.
+//    channel's page. This one is on its own page, and you started it.
 const SMALL = ',"miniplayer":{"miniplayerRenderer":{"playbackMode":"PLAYBACK_MODE_ALLOW"}}';
 // The object of that name in an answer, given to fn and what it makes of it put in its place.
 function within(text, name, fn) {

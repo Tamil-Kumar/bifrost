@@ -20,6 +20,7 @@ class SearchService {
     this.commands = COMMANDS.filter((c) => !/^(tab[1-8]|workspace[1-9])$/.test(c.id)).map((c) => E.prep({ id: c.id, title: c.title, category: c.category, url: '', keys: c.keys }));
     // Commands match on their names; in the palette (after ">") their category counts too ("tabs", "page").
     for (const c of this.commands) { c.tl = c.title.toLowerCase(); c.palette = Object.assign({}, c, { tl: (c.title + ' ' + c.category).toLowerCase() }); }
+    this.withMacros = null;   // (the commands and your macros, made ready again when those change)
     this.historySize = 0;
     // Bookmarks whose address sends you on somewhere else (mail.example.com → its inbox, a sign-in page and
     // back): their key → where they end up ({ key, pk }), so visits there count for the bookmark. Noted as
@@ -248,8 +249,21 @@ class SearchService {
       tabs.push(t);
       if (!tabByKey.has(t.key)) tabByKey.set(t.key, t);
     }
-    return { bookmarks: this.getBookmarks(), visitIndex: this.visitIndex, redirects: this.redirects, picks: this.picks, tabs, tabByKey, commands: this.commands, activeTab: activeWcId != null ? { wcId: activeWcId } : null, cache: this.cache,
+    return { bookmarks: this.getBookmarks(), visitIndex: this.visitIndex, redirects: this.redirects, picks: this.picks, tabs, tabByKey, commands: this.commandsNow(), activeTab: activeWcId != null ? { wcId: activeWcId } : null, cache: this.cache,
       closed: this.closedList(ctl), downloads: this.downloadList(ctl), remote: this.remoteList(ctl) };
+  }
+
+  // Bifrost's commands, and your macros by their names.
+  commandsNow() {
+    const list = ctx.settings.get('macros') || [];
+    if (!list.length) return this.commands;
+    const sig = JSON.stringify(list.map((m) => m && [m.id, m.name]));
+    if (!this.withMacros || this.withMacros.sig !== sig) {
+      const mine = list.filter((m) => m && m.id && m.name).map((m) => Object.assign(E.prep({ id: 'macro:' + m.id, title: String(m.name), category: 'Macro', url: '', keys: [] }), { macro: true, tl: String(m.name).toLowerCase() }));
+      for (const c of mine) c.palette = Object.assign({}, c, { tl: c.tl + ' macro' });
+      this.withMacros = { sig, list: mine.concat(this.commands) };
+    }
+    return this.withMacros.list;
   }
 
   // Tabs you closed in normal windows (a private window's stay in it), the newest first.
@@ -325,7 +339,7 @@ class SearchService {
 
   // Instant pass: in-memory only. spaces: the window's other spaces (its UI knows them). answers: false for
   // the address bar (no answer to a sum there: Enter searches what you typed).
-  query({ raw, ctl, activeWcId, spaces = null, answers = true, suggestions = null, extraHistory = null }) {
+  query({ raw, ctl, activeWcId, spaces = null, answers = true, suggestions = null, extraHistory = null, more = false }) {
     const L = this.options();
     const q = E.parseQuery(raw, L, this.engines());
     const c = this.context(ctl, activeWcId);
@@ -341,11 +355,12 @@ class SearchService {
     let local = E.searchLocal(q, L, c);
     if (extraHistory && extraHistory.length) {
       const extraCtx = Object.assign({}, c, { visitIndex: new Map(extraHistory.map((h) => { const p = E.prep(h); return [p.key, p]; })) });
-      const more = E.searchLocal(Object.assign({}, q, { only: 'history' }), L, extraCtx).filter((it) => !this.visitIndex.has(it.key));
-      local = local.concat(more);
+      const older = E.searchLocal(Object.assign({}, q, { only: 'history' }), L, extraCtx).filter((it) => !this.visitIndex.has(it.key));
+      local = local.concat(older);
     }
     if (!suggestions && E.wantsSuggestions(q, L)) suggestions = this.held(q, ctl);
-    return { query: this.describe(q), items: E.rank(q, L, local, suggestions || [], c, this.defaultEngine()) };
+    const res = { query: this.describe(q), items: E.rank(q, L, local, suggestions || [], c, this.defaultEngine()) };
+    return more ? res : this.withSaid(res, q, this.heldSaid(q, ctl), L);
   }
 
   // The last search's suggestions that fit this one too, when it goes on from that ("weat", then "weath"): they stay
@@ -361,15 +376,49 @@ class SearchService {
   async more({ raw, ctl, activeWcId, spaces = null, answers = true }) {
     const L = this.options();
     const q = E.parseQuery(raw, L, this.engines());
-    const [suggestions, extraHistory] = await Promise.all([
+    const [suggestions, extraHistory, said] = await Promise.all([
       E.wantsSuggestions(q, L) ? this.suggest(q.text, q.engine) : Promise.resolve(null),
       q.text && q.text.length >= 2 && !q.engine && (!q.only || q.only === 'history') && L.sources.history.enabled
         ? Promise.resolve(ctx.db.searchHistory(q.text, 150)) : Promise.resolve(null),
+      this.said(q, L, ctl),
     ]);
     if (suggestions && suggestions.length) this.lastSuggested = { list: suggestions, engine: q.engine ? q.engine.keyword : '', ctl, at: Date.now() };
-    const res = this.query({ raw, ctl, activeWcId, spaces, answers, suggestions, extraHistory });
+    const res = this.query({ raw, ctl, activeWcId, spaces, answers, suggestions, extraHistory, more: true });
     res.hadSuggestions = !!suggestions;
+    this.lastSaid = said && said.length ? { list: said, ctl, text: q.text.toLowerCase(), only: q.only, at: Date.now() } : null;
+    return this.withSaid(res, q, said, L);
+  }
+
+  // Pages you've read that say what you typed (page-text.js): found on a thread of their own. After the quote mark (the
+  // source's prefix), only those, with the words just as you typed them.
+  async said(q, L, ctl) {
+    const S = L.sources.said;
+    if (!ctx.pageText || !S || !S.enabled || q.engine || q.isUrl || (q.only && q.only !== 'said') || (ctl && ctl.isPrivate)) return null;
+    const text = q.text.replace(/"+$/, '').trim();
+    if (text.length < 3) return null;
+    const found = ctx.pageText.find(text, { exact: q.only === 'said', limit: q.only === 'said' ? 30 : Math.max(1, S.max) + 8 });
+    const rows = await Promise.race([found.catch(() => []), new Promise((r) => setTimeout(() => r([]), 600))]);
+    return rows.map((r) => ({ type: 'said', title: r.title || E.displayUrl(r.url), url: r.open, page: r.url, key: E.normUrl(r.url), snip: r.snip, at: r.at, score: 0 }));
+  }
+
+  // …under the rest: a page that's among them already isn't said twice. Searched for by a few words, as you'd remember what
+  // a page said, they come sooner, after the web search.
+  withSaid(res, q, said, L) {
+    if (!said || !said.length) return res;
+    const have = new Set(res.items.map((it) => it.key || (it.url && E.normUrl(it.url))));
+    const mine = said.filter((it) => !have.has(it.key)).slice(0, q.only === 'said' ? 30 : L.sources.said.max);
+    if (!mine.length) return res;
+    const byKey = this.context(null, null).tabByKey;
+    for (const it of mine) { const t = byKey.get(it.key); if (t) it.tab = t.ref; }
+    const at = q.only === 'said' ? 0 : q.tokens.length >= 3 ? res.items.findIndex((it) => it.type === 'search') + 1 : 0;
+    if (q.only === 'said' || at > 0) res.items.splice(at, 0, ...mine); else res.items.push(...mine);
     return res;
+  }
+  // (the last ones that still say it, as you type on: they stay while the new ones come)
+  heldSaid(q, ctl) {
+    const last = this.lastSaid, text = q.text.toLowerCase();
+    if (!last || last.ctl !== ctl || last.only !== q.only || Date.now() - last.at > 60000 || !text.startsWith(last.text)) return null;
+    return last.list.filter((it) => { const all = (it.title + ' ' + it.snip.replace(/[\u0001\u0002]/g, '')).toLowerCase(); return q.tokens.every((w) => all.includes(w)); });
   }
 
   async suggest(text, engine) {

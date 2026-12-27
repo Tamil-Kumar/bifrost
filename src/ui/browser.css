@@ -177,7 +177,17 @@ body {
 :root.sidebar-collapsed #pinned { grid-template-columns: 1fr; padding: 4px 8px; }
 
 /* ---------------------------------------------------------- tab list */
-#tablist-wrap { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px; scrollbar-width: thin; }
+/* (What scrolls cuts off what's past its edges, the light round the tab in front too. So it's only made to scroll when the tabs
+   don't fit (tabstrip.js fitStrip); then it reaches a little further up and down, over room that's free there, and what's in
+   it fades out towards each of its edges.) */
+#tablist-wrap { flex: 1; min-height: 0; padding: 2px 0 8px; }
+#tablist-wrap:not(.fits) {
+  --fade: 10px;
+  overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scroll-padding: var(--fade);
+  margin: -8px 0; padding: 0;
+  mask: linear-gradient(transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+}
+#tablist-wrap:not(.fits) > #tablist { padding: 10px var(--sb-pad) 16px; mask: linear-gradient(90deg, transparent, #000 var(--sb-pad), #000 calc(100% - var(--sb-pad)), transparent); }
 #tablist { display: flex; flex-direction: column; gap: var(--tab-gap); padding: 0 var(--sb-pad); }
 
 .tab {
@@ -327,6 +337,8 @@ body {
 .group.collapsed .group-chev { transform: rotate(-90deg); }
 .group-body { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--t-med) var(--ease-out), opacity var(--t-med); }
 .group.collapsed .group-body { grid-template-rows: 0fr; opacity: 0; }
+/* (open, its tabs' light goes past its edge; closed, or closing, nothing does) */
+.group:not(.collapsed) > .group-body > .group-inner { overflow: clip; overflow-clip-margin: 20px; }
 .group-inner { min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: var(--tab-gap); padding-left: 10px; position: relative; }
 .group.collapsed.has-active .group-head { background: color-mix(in srgb, var(--g) 12%, transparent); }
 :root.sidebar-collapsed .group-inner { padding-left: 0; }
@@ -362,6 +374,66 @@ body {
 :root.sidebar-collapsed .ws-strip { flex-direction: column; overflow: visible; }
 :root.sidebar-collapsed .ws-dot { width: var(--btn-size); height: var(--btn-size); }   /* (a column of buttons the same size) */
 :root.sidebar-collapsed .sb-tools { flex-direction: column; }
+
+/* What's playing (media.js): a card above the bottom of the sidebar; where that's narrow, and beside tabs across the top, a
+   button that opens it. */
+#media-dock { flex: none; padding: 4px var(--sb-pad) 8px; }
+#media-dock.narrow { display: grid; justify-items: center; padding: 4px 0 6px; }
+#hbar > #media-dock { padding: 0 6px 0 2px; align-self: center; }
+.media-card { position: relative; container-type: inline-size; padding: 7px 7px 11px; border-radius: var(--radius, 10px); background: color-mix(in srgb, var(--base) 82%, transparent); box-shadow: inset 0 0 0 1px var(--border-tint); }
+.m-top { display: flex; align-items: center; gap: 2px; }
+.m-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; padding: 2px 4px 2px 2px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); text-align: left; }
+.m-main:hover { background: var(--hover); }
+.m-art { flex: none; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 6px; background: var(--s0); overflow: hidden; }
+.m-art img, .media-mini.pic img { width: 100%; height: 100%; object-fit: cover; }
+.m-art :is(.fav, .fav img, .letter, svg) { width: 18px; height: 18px; }
+.m-text { min-width: 0; display: grid; gap: 1px; }
+.m-title, .m-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.m-title { font-weight: 600; font-size: .95em; }
+.m-sub { color: var(--subtext); font-size: .85em; }
+.m-row { display: flex; align-items: center; gap: 1px; margin-top: 3px; }
+.m-gap { flex: 1; }
+.m-btn { flex: none; width: 27px; height: 27px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--subtext); transition: background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast); }
+.m-btn:hover { background: var(--hover); color: var(--text); }
+.m-btn[hidden], .m-range[hidden] { display: none; }
+.m-btn.on { color: var(--accent); }
+.m-btn svg.i { width: 15px; height: 15px; }
+.m-play { color: var(--text); }
+.m-play svg.i { width: 17px; height: 17px; }
+.m-btn:is(.m-play, .m-prev, .m-next) svg.i { fill: currentColor; stroke-linejoin: round; }
+.m-x { align-self: flex-start; opacity: 0; }
+.media-card:is(:hover, :focus-within) .m-x { opacity: 1; }
+.m-range { appearance: none; display: block; height: 15px; margin: 0; background: none; cursor: pointer; --p: 0%; }
+.m-range::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(90deg, var(--rc, var(--accent)) var(--p), var(--s1) var(--p)); }
+.m-range::-webkit-slider-thumb { appearance: none; width: 11px; height: 11px; margin-top: -4px; border-radius: 50%; background: var(--rc, var(--accent)); opacity: 0; transition: opacity var(--t-fast); }
+.m-range:is(:hover, :focus-visible, :active)::-webkit-slider-thumb { opacity: 1; }
+.m-vol { --rc: var(--subtext); width: 58px; margin: 0 3px 0 2px; }
+.m-seek { position: absolute; left: 10px; right: 10px; bottom: -2px; width: calc(100% - 20px); }
+@container (max-width: 212px) { .m-vol { display: none; } }
+@container (max-width: 172px) { .m-pip { display: none; } }
+.media-mini { position: relative; width: var(--btn-size); height: var(--btn-size); padding: 0; display: grid; place-items: center; overflow: hidden; border: 0; border-radius: var(--r-btn); background: var(--s0); color: var(--text); opacity: .75; }
+.media-mini :is(.fav, .fav img, .letter, svg) { width: 16px; height: 16px; }
+.media-mini.playing { opacity: 1; box-shadow: 0 0 0 1.5px var(--accent); }
+.media-pop { width: 268px; padding: 6px !important; }
+.media-pop .media-card { background: none; box-shadow: none; }
+
+/* Zap (zap.js): a pane over the page takes the pointer; the light is on what a click would take out. */
+.zap { position: absolute; z-index: 8; overflow: hidden; cursor: crosshair; outline: none; pointer-events: auto; border-radius: var(--r-page); }
+.zap.waiting { cursor: progress; }
+.zap-box { position: absolute; left: 0; top: 0; border-radius: 7px; pointer-events: none; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 0 2px var(--accent); }
+.zap-box.main { transition: transform .11s cubic-bezier(.2, .8, .2, 1), width .11s cubic-bezier(.2, .8, .2, 1), height .11s cubic-bezier(.2, .8, .2, 1), opacity .1s; }
+:root.no-buttons .zap-box.main { transition: none; }
+.zap-box.also { opacity: .6; }
+.zap-box.off { opacity: 0; }
+.zap-tip {
+  position: absolute; left: 50%; top: 18px; transform: translateX(-50%); max-width: calc(100% - 32px);
+  display: flex; align-items: center; gap: 16px; padding: 7px 8px 7px 16px; cursor: default; white-space: nowrap;
+  background: var(--base); color: var(--subtext); border: 1px solid var(--s0); border-radius: 12px; box-shadow: var(--shadow-2);
+}
+.zap-tip.down { top: auto; bottom: 18px; }
+.zap-tip b { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+.zap-tip .zap-keys { display: flex; align-items: center; gap: 5px; }
+.zap-tip .zap-keys[hidden] { display: none; }
 
 #sidebar-resizer { position: absolute; top: 0; bottom: 0; right: -3px; width: 6px; cursor: col-resize; z-index: 4; }
 :root[data-side="right"] #sidebar-resizer { right: auto; left: -3px; }
@@ -530,7 +602,16 @@ img.pa-fav { object-fit: contain; border-radius: 3px; }
 :root[data-layout="horizontal"] #hbar { display: flex; }
 :root[data-platform="darwin"]:not(.fullscreen) #hbar { padding-left: 78px; }
 #hws-button { color: var(--accent); }
-#htabs-scroll { flex: 0 1 auto; min-width: 0; height: 100%; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; display: flex; align-items: center; }
+#htabs-scroll { flex: 0 1 auto; min-width: 0; height: 100%; display: flex; align-items: center; }
+/* (as the sidebar's list, above: it scrolls when they don't fit) */
+#htabs-scroll:not(.fits) {
+  --fade: 12px;
+  overflow-x: auto; overflow-y: hidden; scrollbar-width: none; scroll-padding: var(--fade);
+  height: calc(100% + 14px); margin-bottom: -14px; padding-bottom: 14px; pointer-events: none;
+  mask: linear-gradient(90deg, transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
+}
+#htabs-scroll:not(.fits) > #htabs { padding: 0 var(--fade); }
+#htabs-scroll:not(.fits) > #htabs > * { pointer-events: auto; }
 #htabs-scroll::-webkit-scrollbar { display: none; }
 /* (min-width 0: the strip may be narrower than its tabs' full width, so they shrink to fit first, down to
    their minimum width, and only then does it scroll) */
@@ -770,6 +851,30 @@ webview.view {
 webview.view.internal { background: var(--base); }
 webview.view.hidden { visibility: hidden; pointer-events: none; z-index: -1; }
 :root.split-active webview.view:not(.hidden) { border-radius: 0 0 calc(var(--r-page) * .7) calc(var(--r-page) * .7); overflow: hidden; }
+
+/* Peek (peek.js): a link's page over the one you're on. Its webview is in the stage like any other (kept as a tab, it isn't
+   loaded again), under a frame that has its name and buttons; the page below is dimmed. */
+#stage { --pk-x: clamp(12px, 7%, 120px); --pk-y: clamp(10px, 3.5%, 34px); --pk-head: 38px; --pk-r: calc(var(--r-page) * .9); }
+webview.view.peek { left: var(--pk-x); top: calc(var(--pk-y) + var(--pk-head)); width: calc(100% - 2 * var(--pk-x)); height: calc(100% - 2 * var(--pk-y) - var(--pk-head)); z-index: 4; border-radius: 0 0 var(--pk-r) var(--pk-r) !important; overflow: hidden; }
+webview.view.peek.hidden { z-index: -1; }
+.peek-scrim { position: absolute; inset: 0; z-index: 3; background: rgb(from var(--crust) r g b / .62); }
+.peek-layer { position: absolute; inset: 0; z-index: 5; pointer-events: none; }
+.peek-layer[hidden], .peek-scrim[hidden] { display: none; }
+.peek-card { position: absolute; inset: var(--pk-y) var(--pk-x); display: flex; flex-direction: column; border-radius: var(--pk-r); box-shadow: 0 0 0 1px var(--border-tint), var(--shadow-2); outline: none; }
+.peek-head { flex: none; display: flex; align-items: center; gap: 2px; height: var(--pk-head); padding: 0 5px 0 12px; background: var(--base); color: var(--text); border-radius: var(--pk-r) var(--pk-r) 0 0; box-shadow: inset 0 -1px 0 var(--border-tint); pointer-events: auto; }
+.peek-fav { flex: none; width: 16px; height: 16px; margin-right: 8px; }
+.peek-fav :is(.fav img, .letter, svg) { width: 16px; height: 16px; }
+.peek-title { min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek-site { flex: 1 1 40px; min-width: 40px; margin-left: 10px; color: var(--subtext); font-size: .92em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peek-btn { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--r-sm); background: none; color: var(--subtext); transition: background var(--t-fast), color var(--t-fast), box-shadow var(--t-fast); }
+.peek-btn:hover { background: var(--hover); color: var(--text); }
+.peek-btn[hidden] { display: none; }
+.peek-head > .peek-btn:first-child { margin: 0 6px 0 -7px; }
+.peek-btn svg.i { width: 15px; height: 15px; }
+.si-btns { display: flex; gap: 6px; }
+.peek-pane { position: relative; flex: 1; min-height: 0; }
+.peek-pane > .pane { inset: 0; border-radius: 0 0 var(--pk-r) var(--pk-r); overflow: hidden; }
+#stage:has(> .peek-layer:not([hidden])) #stage-ui { z-index: 6; }
 
 /* Panes: header (split view), loading bar, error overlays. */
 .pane { position: absolute; display: flex; flex-direction: column; pointer-events: none; }
@@ -1065,6 +1170,9 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .r-folder svg.i { width: 12px; height: 12px; flex: none; color: var(--rowc); }
 .r-ftext { overflow: hidden; text-overflow: ellipsis; }
 .r-url { flex: 1 1 0; min-width: 0; color: var(--overlay); overflow: hidden; text-overflow: ellipsis; }
+.rrow[data-type="said"] .r-url { flex: none; max-width: 40%; }
+.r-said { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.r-said b { font-weight: 600; color: var(--text); }
 .r-meta { flex: none; display: flex; align-items: center; gap: 8px; }
 .r-badge { font-size: .74em; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--rowc); background: color-mix(in srgb, var(--rowc) 13%, transparent); }
 :root[data-scheme="light"] .r-badge { color: color-mix(in srgb, var(--rowc) 60%, var(--text)); }
@@ -1638,6 +1746,17 @@ body { background: var(--chrome-bg); }
 /* The page's frame has a faint light of its own: it's the page you're at. */
 :root.glow:not(.private, .split-active, .blend) #stage { box-shadow: 0 0 0 1px --edge(var(--accent), 30%, var(--border-tint)), 0 0 30px -8px --glow(var(--accent), 42%), 0 14px 40px -18px var(--shadow-color), 0 2px 8px -3px var(--shadow-color); }
 
+:root.glow .peek-card { box-shadow: 0 0 0 1px --edge(var(--accent), 74%, var(--border-tint)), 0 0 54px -6px --glow(var(--accent), 62%), var(--shadow-2); }
+
+/* (what's playing: the light is on how far it's got) */
+:root.glow .media-card.playing { box-shadow: inset 0 0 0 1px --edge(var(--accent), 40%, var(--border-tint)), 0 0 22px -8px --glow(var(--accent), 62%); }
+:root.glow .media-pop .media-card.playing { box-shadow: none; }
+:root.glow .media-card.playing .m-seek { filter: drop-shadow(0 0 4px --glow(var(--accent), 85%)); }
+:root.glow .media-mini.playing { box-shadow: 0 0 0 1.5px --edge(var(--accent), 85%), 0 0 16px -2px --glow(var(--accent), 80%); }
+
+:root.glow .zap-box { box-shadow: 0 0 0 2px var(--accent), 0 0 36px 2px --glow(var(--accent), 85%), inset 0 0 34px -8px --glow(var(--accent), 85%); }
+:root.glow .zap-tip { border-color: var(--lit); box-shadow: var(--lit-halo), var(--shadow-2); }
+
 /* What you point at (base.css): the window's buttons, tabs and rows. */
 .group { --hc: var(--g); }
 .group-inner { --hc: var(--accent); }
@@ -1667,6 +1786,9 @@ body { background: var(--chrome-bg); }
 :root.glow .title-pill:hover .pill-host,
 :root.glow .cap-btn:hover,
 :root.glow .pane-btn:is(:hover, :focus-visible),
+:root.glow .peek-btn:is(:hover, :focus-visible),
+:root.glow .m-btn:is(:hover, :focus-visible),
+:root.glow .m-main:is(:hover, :focus-visible) .m-title,
 :root.glow .l-gear:is(:hover, :focus-visible),
 :root.glow .l-clear:is(:hover, :focus-visible),
 :root.glow .p-row:is(:hover, :focus-visible) .p-title,
@@ -1679,7 +1801,7 @@ body { background: var(--chrome-bg); }
   color: --lit-ink(var(--hc, var(--accent)));
   text-shadow: --lit-text(var(--hc, var(--accent)));
 }
-:root.glow :is(:hover, :focus-visible):not(:disabled):is(.tb-btn, .ps-btn, .htab-new, .tab-close, .tab-audio, .bm-item, .bm-more, .addr-btn, .addr-site, .pill-perms, .cap-btn, .pane-btn, .l-gear, .l-clear, .pa-chip, .dl-all, .icon-pick, .ext-pin) > svg.i,
+:root.glow :is(:hover, :focus-visible):not(:disabled):is(.tb-btn, .ps-btn, .htab-new, .tab-close, .tab-audio, .bm-item, .bm-more, .addr-btn, .addr-site, .pill-perms, .cap-btn, .pane-btn, .peek-btn, .m-btn, .l-gear, .l-clear, .pa-chip, .dl-all, .icon-pick, .ext-pin) > svg.i,
 :root.glow .wsb:is(:hover, :focus-visible) > .wsb-chev > svg.i,
 :root.glow .newtab-row:hover > .tab-icon > svg.i,
 :root.glow :is(.wsb, .ws-dot):is(:hover, :focus-visible) .ws-ico > svg.i,

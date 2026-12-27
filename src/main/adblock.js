@@ -12,6 +12,7 @@ const crypto = require('node:crypto');
 const vm = require('node:vm');
 const { EventEmitter } = require('node:events');
 const ctx = require('./context');
+const zap = require('./zap');
 const DomainList = require('./domain-list');
 const DomainSet = require('./domain-set');
 
@@ -131,7 +132,7 @@ class AdBlock extends EventEmitter {
   wantedKey() {
     const s = this.settings;
     const cats = LIST_CATS.filter((c) => s.lists[c]);
-    const custom = crypto.createHash('sha1').update(s.customFilters || '').digest('hex').slice(0, 10);
+    const custom = crypto.createHash('sha1').update(zap.rest()).digest('hex').slice(0, 10);
     const stamp = ctx.db.kvGet('adblock.listsUpdated', 0);
     // FILTER_REV: bump when the worker changes which filters it keeps (see adblock-worker.js).
     return `${cats.join('+')}|c${s.cosmetic ? 1 : 0}|${custom}|${stamp}|${blockerModule().ENGINE_VERSION || 0}|r${FILTER_REV}`;
@@ -177,7 +178,7 @@ class AdBlock extends EventEmitter {
       const [engine, domains] = await Promise.all([
         this.engine && key === this.engineKey ? this.engine : this.cachedEngine('engine', key, () => ({
           job: 'lists',
-          text: LIST_CATS.filter((c) => s.lists[c]).map((c) => this.listText(c)).join('\n') + '\n' + (s.customFilters || ''),
+          text: LIST_CATS.filter((c) => s.lists[c]).map((c) => this.listText(c)).join('\n') + '\n' + zap.rest(),
           resources: this.resourcesText(),
           cosmetic: s.cosmetic,
         }), (buf) => ElectronBlocker.deserialize(buf)),

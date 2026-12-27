@@ -5,6 +5,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const ipc = require('./ipc');
 const ctx = require('./context');
+const zap = require('./zap');
 const guests = require('./guests');
 const windows = require('./windows');
 const downloads = require('./downloads');
@@ -288,6 +289,16 @@ function register() {
   ipc.handle('downloads:folder', 'internal', () => downloads.folder());
 
   // --------------------------------------------------------------- site info
+  ipc.handle('pages:forget', 'ui', (event, url) => { ctx.pageText.forget(url); return true; });
+  // The spaces' names in the window Settings is in (its macros' editor suggests them).
+  ipc.handle('macros:spaces', 'internal', async (event) => {
+    const ctl = ctlOf(event);
+    const s = ctl && await ctl.request('session-state', {}, 3000).catch(() => null);
+    return ((s && s.workspaces) || []).map((w) => w.name);
+  });
+  // What you've zapped (zap.js): back again, one lot of it or all of a site's.
+  ipc.handle('zap:undo', 'ui', (event, lines) => zap.remove(lines));
+  ipc.handle('zap:clear', 'ui', (event, host) => zap.clear(String(host || '')));
   ipc.handle('site:info', 'ui', (event, url) => {
     let host = '';
     try { host = new URL(url).hostname; } catch { /* no host */ }
@@ -298,7 +309,7 @@ function register() {
       adblockAllowed: ctx.adblock ? ctx.adblock.allowlisted(host) : false,
       youtube: require('./adblock').isYouTube(host),
       vimOff: (ctx.settings.get('keyboard.vim.excludedSites') || []).some((h) => host === h || host.endsWith('.' + h)),
-      httpAllowed: !!s.httpAllowed, siteCss: s.css || '', popups: !!s.popups,
+      httpAllowed: !!s.httpAllowed, siteCss: s.css || '', popups: !!s.popups, zapped: zap.countFor(host),
       // dark mode here, the styles that are for this page, and Catppuccin for every site here (main/web-styles.js)
       dark: ctx.webStyles ? ctx.webStyles.darkFor(url) : false,
       styles: ctx.webStyles ? ctx.webStyles.forPage(url) : [],

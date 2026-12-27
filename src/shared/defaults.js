@@ -161,8 +161,17 @@
       toasts: true,
       newTabPage: true,
     },
+    // Several things at once, by one key or a word in the launcher (ui/js/macros.js): [{ id, name, keys, steps }].
+    macros: [],
+    media: {
+      player: 'away',            // the player in the sidebar (ui/js/media.js): 'away' (for tabs you're not looking at) | always | off
+      autoPip: true,             // a video goes on in a small window when you switch tabs, and back when you return
+      // Sponsors in YouTube's videos, skipped (main/sponsors.js): which kinds of what SponsorBlock marks.
+      sponsors: { enabled: true, categories: ['sponsor'] },
+    },
     tabs: {
       newTabPosition: 'afterActive', // afterActive | end
+      shiftClick: 'peek',            // Shift+click on a link: 'peek' (its page over this one, ui/js/peek.js) or 'window'
       switchToNewTabs: false,        // Ctrl+click and middle-click on a link take you to its new tab (Shift too: it opens behind)
       newTabOpensLauncher: true,     // Ctrl+T and + open the launcher; pick something to open it in a new tab
       closeWindowWithLastTab: false,
@@ -230,9 +239,11 @@
         remote: { enabled: true, weight: 0.8, max: 4 },
         downloads: { enabled: true, weight: 1.0, max: 3 },
         spaces: { enabled: true, weight: 1.3, max: 3 },
+        // pages you've read, by what they said (main/page-text.js); not weighed against the rest: they come under it
+        said: { enabled: true, weight: 1, max: 3 },
       },
       // answers: "= 2^16", the answer to a sum or a conversion even for a plain number.
-      prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?', closed: '<', remote: '&', downloads: '~', spaces: '', answers: '=' },
+      prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?', closed: '<', remote: '&', downloads: '~', spaces: '', answers: '=', said: '"' },
       answers: true,                 // a sum or a conversion ("15% of 240", "5 km to mi"): its answer first; Enter copies it (shared/calc.js)
       clipboardLink: true,           // before you type: a web address you copied, first
       boosts: { domains: [], folders: [] },
@@ -288,6 +299,8 @@
       customCss: '',
     },
     privacy: {
+      // What pages said, kept for the launcher (main/page-text.js); excluded: sites it's never kept of.
+      pageText: { enabled: true, excluded: ['mail.google.com', 'outlook.live.com', 'outlook.office.com', 'outlook.office365.com', 'mail.yahoo.com', 'mail.proton.me', 'messages.google.com', 'web.whatsapp.com', 'web.telegram.org', 'messenger.com', 'discord.com', 'app.slack.com'] },
       adblock: {
         enabled: true,
         cosmetic: true,
@@ -544,6 +557,7 @@
     ['workspace5', 'Switch to workspace 5', 'Workspaces', ['Alt+5']], ['workspace6', 'Switch to workspace 6', 'Workspaces', ['Alt+6']],
     ['workspace7', 'Switch to workspace 7', 'Workspaces', ['Alt+7']], ['workspace8', 'Switch to workspace 8', 'Workspaces', ['Alt+8']],
     ['workspace9', 'Switch to workspace 9', 'Workspaces', ['Alt+9']],
+    ['macroFromSpace', 'Make a macro of what’s open in this space', 'Workspaces', []],
     ['splitWithNext', 'Split view with the next tab', 'Split view', ['Ctrl+Shift+Backslash']],
     ['splitPick', 'Split view with a tab you pick', 'Split view', ['Ctrl+Backslash']],
     ['unsplit', 'Close split view', 'Split view', []],
@@ -570,6 +584,11 @@
     ['translatePage', 'Translate page (or show the original)', 'Page', []],
     ['screenshot', 'Take a screenshot', 'Page', ['Ctrl+Shift+S']],
     ['pictureInPicture', 'Picture-in-picture', 'Page', []],
+    ['zap', 'Zap something: take it out of this site for good', 'Page', ['Alt+Shift+Z']],
+    ['mediaPlayPause', 'Play or pause what’s playing', 'Media', []],
+    ['mediaNext', 'Skip to the next one (or 10 seconds on)', 'Media', []],
+    ['mediaPrev', 'Back to the previous one (or 10 seconds back)', 'Media', []],
+    ['mediaTab', 'Go to the tab that’s playing', 'Media', []],
     ['print', 'Print', 'Page', ['Ctrl+P']],
     ['savePage', 'Save page as', 'Page', ['Ctrl+S']],
     ['viewSource', 'View page source', 'Page', ['Ctrl+U']],
@@ -693,6 +712,8 @@
     const over = (settings && settings.keyboard && settings.keyboard.shortcuts) || {};
     const map = {};
     for (const c of COMMANDS) map[c.id] = Array.isArray(over[c.id]) ? over[c.id] : c.keys;
+    // (your macros, each with its key: ui/js/macros.js)
+    for (const m of (settings && Array.isArray(settings.macros) && settings.macros) || []) if (m && m.id) map['macro:' + m.id] = Array.isArray(m.keys) ? m.keys : [];
     return map;
   }
 

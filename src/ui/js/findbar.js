@@ -1,5 +1,5 @@
 // Bifrost browser UI — find in page.
-import { on, activeTab } from './state.js';
+import { on, activeTab, peekTab } from './state.js';
 import { h, animate } from './util.js';
 import { icon } from './icons.js';
 import * as V from './views.js';
@@ -94,7 +94,7 @@ export function closeFind({ focusPage = true } = {}) {
 }
 
 export function findNext(forward = true) {
-  const t = activeTab();
+  const t = peekTab() || activeTab();
   if (!t) return;
   if (!bar || bar.hidden || current !== t) { openFind(t); if (!input.value) return; }
   step(forward);
@@ -113,6 +113,7 @@ export function init() {
     if (t && t.find && t.find.open && t.wv) openFind(t);
   });
   on('layout', () => position());
+  on('peek', () => { if (bar && current && !current.wv) { bar.hidden = true; current = null; } });
   on('navigated', (t) => { if (t === current) { countEl.textContent = ''; } });
   window.addEventListener('resize', position);
 }

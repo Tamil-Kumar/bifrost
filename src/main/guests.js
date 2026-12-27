@@ -1,7 +1,7 @@
 'use strict';
 // Setup for every page that runs in a tab (<webview> guests): new windows, keyboard shortcuts,
 // context menus, history, per-site zoom and user agents, and navigation guards for internal pages.
-const { app, webContents, BrowserWindow, clipboard, nativeImage, shell, ipcMain, dialog } = require('electron');
+const { app, webContents, webFrameMain, BrowserWindow, clipboard, nativeImage, shell, ipcMain, dialog } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
@@ -114,6 +114,7 @@ function init() {
       const wc = webContents.fromId(id);
       if (!wc || wc.isDestroyed()) continue;
       retellVisibility(wc);
+      if (ctx.pageText) ctx.pageText.sight(wc, shown.has(id));
       // (and the preload, for document.hasFocus() and the window's blur and focus)
       let frames = [];
       try { frames = wc.mainFrame.framesInSubtree; } catch { continue; }
@@ -185,9 +186,16 @@ function init() {
   // …and a page Catppuccin's style for it doesn't take on (preload/recolor.js makeStyleWatch).
   ipcMain.on('tab:style-missed', (event) => { try { if (ctx.webStyles) ctx.webStyles.styleMissed(event); } catch (e) { console.warn('[styles] missed', e.message); } });
 
+  // Where the sponsors are in the YouTube video a page is on (sponsors.js).
+  ipcMain.handle('tab:sponsors', (event, id) => {
+    const f = event.senderFrame;
+    if (!f || !/(^|\.)youtube(-nocookie)?\.com$/i.test(hostOf(f.url)) && process.env.BIFROST_TEST !== '1') return [];
+    return require('./sponsors').segmentsFor(id);
+  });
+
   let looking = pageLookWanted();
   ctx.settings.on('changed', ({ path }) => {
-    if (!path || path.startsWith('keyboard')) {
+    if (!path || path.startsWith('keyboard') || path.startsWith('macros')) {
       compile();
       for (const wc of webContents.getAllWebContents()) {
         if (wc.getType() === 'webview' && !wc.isDestroyed()) wc.send('tab-config', tabConfig(wc.getURL()));
@@ -609,6 +617,8 @@ function setup(guest, ctl, src) {
   });
   guest.on('page-title-updated', (e, title) => { if (!isPrivate) ctx.db.setTitle(guest.getURL(), title); });
   guest.on('page-favicon-updated', (e, favicons) => { if (!isPrivate && favicons && favicons[0]) ctx.db.setFavicon(guest.getURL(), favicons[0]); });
+  // What it says, for the launcher to find it by (page-text.js).
+  if (!isPrivate && ctx.pageText) ctx.pageText.attach(guest, pageShown);
   // Large icons for Speed Dial tiles (icons.js), looked for once a page has finished loading.
   if (!isPrivate) guest.on('did-stop-loading', () => { setTimeout(() => require('./icons').fromPage(guest).catch(() => {}), 400); });
 
@@ -843,6 +853,15 @@ function guestAction(wcId, action, args = {}) {
     case 'download': guest.downloadURL(String(args.url)); return true;
     case 'copyText': clipboard.writeText(String(args.text || '')); return true;
     case 'pip': return guest.executeJavaScript(PIP_JS, true);
+    // The video playing in it into a small window of its own, as you go to another tab (ui/js/media.js): in the frame it's
+    // in, as if you'd asked the page (which a page needs before it may).
+    case 'pipAway': {
+      const f = Array.isArray(args.frame) ? webFrameMain.fromId(Number(args.frame[0]), Number(args.frame[1])) : guest.mainFrame;
+      let top = null;
+      try { top = f && f.top; } catch { top = null; }
+      if (!top || top !== guest.mainFrame) return 'gone';
+      return f.executeJavaScript(PIP_AWAY_JS, true).catch(() => 'error');
+    }
     case 'navigationEntries': return Object.assign(navigationEntries(guest), { zoom: guest.getZoomLevel() });
     case 'goToIndex': if (ctx.googleAccounts) ctx.googleAccounts.noteHistory(guest); guest.navigationHistory.goToIndex(Number(args.index)); return true;
     case 'restoreHistory': {
@@ -862,10 +881,17 @@ function guestAction(wcId, action, args = {}) {
     case 'openExternal': if (/^(mailto|tel|https?):/i.test(args.url || '')) shell.openExternal(args.url); return true;
     case 'screenshot': return screenshot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
+    case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
     default: throw new Error('unknown action ' + action);
   }
 }
 
+const PIP_AWAY_JS = `(() => {
+  if (document.pictureInPictureElement || document.fullscreenElement) return 'already';
+  const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 1 && !v.paused && !v.ended && !v.muted && v.volume > 0 && v.videoWidth && !v.disablePictureInPicture).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+  if (!v) return 'no-video';
+  return v.requestPictureInPicture().then(() => 'entered', (e) => 'error: ' + e.message);
+})()`;
 const PIP_JS = `(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.readyState > 0);
   const v = vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight) + (b.paused ? 0 : 1e9) - (a.paused ? 0 : 1e9))[0];

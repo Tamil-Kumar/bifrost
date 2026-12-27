@@ -11,8 +11,8 @@ import { toast } from './prompts.js';
 import * as T from './tabs.js';
 
 const wb = window.wb;
-const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions', closed: 'Recently closed', remote: 'Other computers', downloads: 'Downloads', spaces: 'Spaces', answers: 'Sums' };
-const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion', closed: '--c-history', remote: '--c-tab', downloads: '--c-suggestion', spaces: '--c-command', answers: '--c-command' };
+const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions', closed: 'Recently closed', remote: 'Other computers', downloads: 'Downloads', spaces: 'Spaces', answers: 'Sums', said: 'What pages said' };
+const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion', closed: '--c-history', remote: '--c-tab', downloads: '--c-suggestion', spaces: '--c-command', answers: '--c-command', said: '--c-history' };
 // (results that open no page: what "where" means doesn't apply, and they don't stay for background tabs)
 const NOT_PAGES = new Set(['command', 'answer', 'space', 'download']);
 // (what Enter does with a result that isn't a page, whatever the keys)
@@ -279,7 +279,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     if (a === 'none') return;
     if (a === 'copy') {
       // (a download: where its file is; a sum: its answer)
-      const text = it.type === 'download' ? it.path : it.type === 'answer' ? it.copy : it.url;
+      const text = it.type === 'download' ? it.path : it.type === 'answer' ? it.copy : it.page || it.url;
       if (!text) return;
       copyText(text);
       toast({ text: it.type === 'download' ? 'File location copied' : it.type === 'answer' ? 'Copied ' + it.title : 'Address copied', iconName: it.type === 'answer' ? 'copy' : 'link', timeout: 1500 });
@@ -323,6 +323,8 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     if (!it) return;
     const again = () => setTimeout(() => { if (!me.closed) searcher.run(box.typed); }, 200);
     if (it.type === 'history') wb.invoke('history:delete-url', it.url).then(again).catch(() => {});
+    // (what a page said: that's forgotten, and the page stays in history)
+    else if (it.type === 'said') wb.invoke('pages:forget', it.page).then(again).catch(() => {});
     else if (it.type === 'closed') wb.invoke('closed:take', it.closedId).then(again).catch(() => {});
     else if (it.type === 'download') wb.invoke('search:download', it.downloadId, 'remove').then(again).catch(() => {});
     else if (it.type === 'tab' && it.tab && it.tab.windowId === S.windowId) {

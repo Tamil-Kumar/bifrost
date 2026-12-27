@@ -98,19 +98,19 @@ export function moved(el) { const u = unrolling.get(el), l = lapping.get(el); if
 // from: that place, in the window (the nearest of its edge to it). They're put there a moment after it (it opens no later for
 // them), over it, under a mask that leaves its edge: a bright line and a softer, wider one under it. Only where lights move
 // (Glow → Moving, with a graphics card). (delay: ms, for one that comes in from somewhere; inside: put in it, where it's what
-// moves.)
+// moves. box: where it will be, when it's still growing to its size.)
 const lapping = new WeakMap();   // element -> its lights
-export function lap(el, from, { area = 'menus', duration = 640, delay = 0, inside = false } = {}) {
+export function lap(el, from, { area = 'menus', duration = 640, delay = 0, inside = false, box = null } = {}) {
   if (!document.documentElement.classList.contains('glow-moves') || !anim(area)) return;
   let off = false;
   const was = lapping.get(el);
   if (was) was.remove();
   lapping.set(el, { remove() { off = true; } });   // (closed before they're on their way)
-  const go = () => { if (!off && el.isConnected) runRound(el, from, dur(duration), inside); };
+  const go = () => { if (!off && el.isConnected) runRound(el, from, dur(duration), inside, box); };
   if (delay) setTimeout(go, dur(delay)); else requestAnimationFrame(() => requestAnimationFrame(go));
 }
-function runRound(el, from, time, inside) {
-  const r = el.getBoundingClientRect(), w = r.width, hgt = r.height, all = 2 * (w + hgt);
+function runRound(el, from, time, inside, box) {
+  const r = box || el.getBoundingClientRect(), w = r.width, hgt = r.height, all = 2 * (w + hgt);
   if (w < 40 || hgt < 20) return;
   // (places along the edge are how far they are from its top left corner, clockwise)
   const px = Math.max(0, Math.min(w, from.x - r.left)), py = Math.max(0, Math.min(hgt, from.y - r.top));

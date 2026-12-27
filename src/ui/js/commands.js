@@ -1,5 +1,5 @@
 // Bifrost browser UI — every command (keyboard shortcuts, menus, the command palette, Vim keys).
-import { S, on, emit, activeTab, wsTabs, setting, removeFromGroup } from './state.js';
+import { S, on, emit, activeTab, wsTabs, setting, removeFromGroup, peekTab } from './state.js';
 import { h, hostOf, isInternal, isNewTab, copyText } from './util.js';
 import { dialog, toast } from './prompts.js';
 import * as T from './tabs.js';
@@ -7,6 +7,10 @@ import * as TabSwitch from './tabswitch.js';
 import * as V from './views.js';
 import * as Omni from './omnibox.js';
 import * as Panels from './panels.js';
+import * as Peek from './peek.js';
+import * as Media from './media.js';
+import { startZap } from './zap.js';
+import { runMacro, macroFromSpace } from './macros.js';
 import { openLauncher, closeLauncher, isOpen as launcherOpen, editAddress } from './launcher.js';
 import { openFind, findNext } from './findbar.js';
 import { newGroup, selectedTabs } from './tabstrip.js';
@@ -140,12 +144,12 @@ function vimHelp() {
 }
 
 function runVim(a) {
-  const t = activeTab();
+  const t = peekTab() || activeTab();
   switch (a) {
     case 'back': if (t) V.goBack(t); return;
     case 'forward': if (t) V.goForward(t); return;
     case 'reload': if (t) V.reload(t); return;
-    case 'closeTab': if (t) T.requestClose(t); return;
+    case 'closeTab': closeFront(t); return;
     case 'reopenTab': T.reopenClosed(); return;
     case 'nextTab': T.selectRelative(1); return;
     case 'prevTab': T.selectRelative(-1); return;
@@ -167,7 +171,7 @@ function runVim(a) {
 // a panel, the find bar, a dialog…), which the page would cover: the page leaves full screen first, as in
 // Chrome.
 // (Switching tabs takes the page out of full screen by itself, see views.js.)
-const OVER_FULLSCREEN = new Set(['muteTab', 'zoomIn', 'zoomOut', 'zoomReset', 'pictureInPicture', 'toggleAnimations', 'toggleVim', 'copyUrl', 'cycleTheme', 'sleepBackgroundTabs', 'nextTab', 'prevTab', 'lastTab']);
+const OVER_FULLSCREEN = new Set(['mediaPlayPause', 'mediaNext', 'mediaPrev', 'muteTab', 'zoomIn', 'zoomOut', 'zoomReset', 'pictureInPicture', 'toggleAnimations', 'toggleVim', 'copyUrl', 'cycleTheme', 'sleepBackgroundTabs', 'nextTab', 'prevTab', 'lastTab']);
 
 // One press of the mouse's Back or Forward button (or a keyboard's Back key) can reach Bifrost several times:
 // as the system's "browser back/forward" command, sometimes twice (Windows sends it on when a window doesn't say
@@ -191,13 +195,18 @@ function duplicateNav(id, args) {
   return false;
 }
 
+// What works on the page you're at works on the one you're peeking at, while there is one.
+const ON_PEEK = new Set(['closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'devtools', 'copyUrl', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
+function closeFront(t) { if (t && t === peekTab()) Peek.close(); else if (t) T.requestClose(t); }
+
 export function run(id, args = {}) {
-  const t = activeTab();
+  const t = (ON_PEEK.has(id) && peekTab()) || activeTab();
   if (duplicateNav(id, args)) return;
   emit('ran', id);   // (typing.js: you're doing something else than writing)
   if (/^tab[1-8]$/.test(id)) { T.selectIndex(Number(id.slice(3)) - 1); return; }
   if (/^workspace[1-9]$/.test(id)) { const w = S.workspaces[Number(id.slice(9)) - 1]; if (w) T.switchWorkspace(w.id); return; }
   if (id.startsWith('vim:')) { runVim(id.slice(4)); return; }
+  if (id.startsWith('macro:') && !S.htmlFullscreenTab) { runMacro(id.slice(6), run).catch((e) => console.error('[macro]', e)); return; }
   if (S.htmlFullscreenTab && !OVER_FULLSCREEN.has(id)) {
     // Full screen (F11) just brings the page back.
     if (id === 'fullscreen') { V.exitHtmlFullscreen(); return; }
@@ -212,7 +221,7 @@ export function run(id, args = {}) {
       else T.openTab({});
       return;
     case 'newTabPage': T.openTab({}); return;
-    case 'closeTab': if (t) T.requestClose(t); return;
+    case 'closeTab': closeFront(t); return;
     case 'reopenTab': T.reopenClosed(); return;
     case 'nextTab': TabSwitch.step(1, args); return;
     case 'prevTab': TabSwitch.step(-1, args); return;
@@ -231,6 +240,7 @@ export function run(id, args = {}) {
     case 'newWorkspace': emit('new-workspace'); return;
     case 'nextWorkspace': T.switchWorkspaceRelative(1); return;
     case 'prevWorkspace': T.switchWorkspaceRelative(-1); return;
+    case 'macroFromSpace': macroFromSpace().catch(() => {}); return;
     // ---- split view
     case 'splitWithNext': T.splitWithNext(t); return;
     case 'splitPick': openLauncher({ mode: 'split', text: tabsPrefix() }); return;
@@ -292,6 +302,11 @@ export function run(id, args = {}) {
       toast({ text: on ? 'Dark mode on for websites' : 'Dark mode off for websites', iconName: on ? 'moon' : 'sun', timeout: 1800 });
       return;
     }
+    case 'zap': startZap(t, args); return;
+    case 'mediaPlayPause': if (!Media.act('toggle')) toast({ text: 'Nothing is playing', iconName: 'volume', timeout: 1600 }); return;
+    case 'mediaNext': Media.act('next'); return;
+    case 'mediaPrev': Media.act('prev'); return;
+    case 'mediaTab': if (!Media.act('tab')) toast({ text: 'Nothing is playing', iconName: 'volume', timeout: 1600 }); return;
     // ---- window
     case 'newWindow': wb.send('window:control', 'newWindow'); return;
     case 'newPrivateWindow': wb.send('window:control', 'newPrivateWindow'); return;

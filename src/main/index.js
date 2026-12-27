@@ -126,6 +126,7 @@ function start() {
     ctx.sync = new Sync();
     const { SearchService } = require('./search');
     ctx.search = new SearchService();
+    ctx.pageText = new (require('./page-text').PageText)();
     ctx.downloads = require('./downloads');
     const { WebStyles } = require('./web-styles');
     ctx.webStyles = new WebStyles();
@@ -157,6 +158,7 @@ function start() {
 
     try { ctx.sync.init(); } catch (e) { console.error('[sync] couldn’t start', e); }
     ctx.search.init();
+    ctx.pageText.init();
     timing.mark('search');
     guests.init();
     // (how many fingers are on the touchpad, for swipes: Windows' precision touchpads)
