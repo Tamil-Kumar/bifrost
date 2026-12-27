@@ -6,8 +6,9 @@ const t = await launch({ profile: 'ytq', width: 1440, height: 900, args: ['about
 await sleep(3000);
 const run = (how) => t.main(async ({ BrowserWindow }, how) => {
   const zlib = global.__require('node:zlib'), wait = (ms) => new Promise((q) => setTimeout(q, ms));
+  const cap = (p, ms, what) => Promise.race([p, wait(ms).then(() => { throw new Error('too long: ' + what); })]);
   const w = new BrowserWindow({ show: false, width: 1400, height: 900, webPreferences: { partition: 'persist:ask-' + how.name, sandbox: true, contextIsolation: true } });
-  const wc = w.webContents, d = wc.debugger; d.attach('1.3'); const seen = [], asked = new Map();
+  const wc = w.webContents, d = wc.debugger; await wc.loadURL('about:blank'); d.attach('1.3'); const seen = [], asked = new Map();
   const add = (b64) => { const was = b64 ? Buffer.from(b64.replace(/-/g, '+').replace(/_/g, '/').replace(/%3D/gi, '='), 'base64') : Buffer.alloc(0); return Buffer.concat([was, Buffer.from(how.params, 'base64')]).toString('base64'); };
   d.on('message', async (_e, m, p) => {
     if (m !== 'Fetch.requestPaused') return;
@@ -38,16 +39,16 @@ const run = (how) => t.main(async ({ BrowserWindow }, how) => {
   });
   const pats = ['*youtube.com/youtubei/v1/player*', '*youtube.com/youtubei/v1/get_watch*'].flatMap((u) => [{ urlPattern: u, requestStage: 'Request' }, { urlPattern: u, requestStage: 'Response' }]);
   pats.push({ urlPattern: '*www.youtube.com/watch?*', resourceType: 'Document', requestStage: 'Request' });
-  await d.sendCommand('Fetch.enable', { patterns: pats }); await d.sendCommand('Network.enable', {}); await d.sendCommand('Network.setBypassServiceWorker', { bypass: true });
+  d.sendCommand('Fetch.enable', { patterns: pats }).catch(() => {}); d.sendCommand('Network.enable', {}).catch(() => {}); d.sendCommand('Network.setBypassServiceWorker', { bypass: true }).catch(() => {});
   const out = { name: how.name };
   try {
-    await wc.loadURL('https://www.youtube.com/results?search_query=blender+tutorial'); await wait(4000);
-    out.clicked = await wc.executeJavaScript(`(() => { const a = [...document.querySelectorAll('ytd-video-renderer a#video-title, yt-lockup-view-model a[href^="/watch"]')].find((a) => !/shorts/.test(a.href)); if (!a) return null; a.click(); return a.getAttribute('href'); })()`);
+    await cap(wc.loadURL('https://www.youtube.com/results?search_query=blender+tutorial').catch((e) => { out.load1 = e.message; }), 40000, 'search'); await wait(4000);
+    out.clicked = await cap(wc.executeJavaScript(`(() => { const a = [...document.querySelectorAll('ytd-video-renderer a#video-title, yt-lockup-view-model a[href^="/watch"]')].find((a) => !/shorts/.test(a.href)); if (!a) return null; const h = a.getAttribute('href'); a.click(); return h; })()`), 10000, 'click');
     await wait(6000);
-    out.after = await wc.executeJavaScript(`({ href: location.pathname + location.search, title: (document.querySelector('ytd-watch-metadata h1') || {}).innerText || '', err: (document.querySelector('.ytp-error-content-wrap, yt-player-error-message-renderer') || {}).innerText || '' })`);
+    out.after = await cap(wc.executeJavaScript(`({ href: location.pathname + location.search, title: (document.querySelector('ytd-watch-metadata h1') || {}).innerText || '', err: (document.querySelector('.ytp-error-content-wrap, yt-player-error-message-renderer') || {}).innerText || '' })`), 10000, 'after');
     // a watch page opened itself
-    await wc.loadURL('https://www.youtube.com/watch?v=aqz-KE-bpKQ'); await wait(6000);
-    out.direct = await wc.executeJavaScript(`(() => { let P = null; try { P = ytInitialPlayerResponse; } catch {} let E = null; try { E = ytInitialData.currentVideoEndpoint; } catch {} return { href: location.href, play: P && P.playabilityStatus && P.playabilityStatus.status, keys: P && Object.keys(P).filter((k) => /ad/i.test(k)), mute: P && P.playerConfig && P.playerConfig.audioConfig && P.playerConfig.audioConfig.muteOnStart, endpoint: E && [E.commandMetadata && E.commandMetadata.webCommandMetadata && E.commandMetadata.webCommandMetadata.url, E.watchEndpoint && E.watchEndpoint.playerParams], title: (document.querySelector('ytd-watch-metadata h1') || {}).innerText || '' }; })()`);
+    await cap(wc.loadURL('https://www.youtube.com/watch?v=aqz-KE-bpKQ').catch((e) => { out.load2 = e.message; }), 40000, 'watch'); await wait(6000);
+    out.direct = await cap(wc.executeJavaScript(`(() => { let P = null; try { P = ytInitialPlayerResponse; } catch {} let E = null; try { E = ytInitialData.currentVideoEndpoint; } catch {} return { href: location.href, play: P && P.playabilityStatus && P.playabilityStatus.status, keys: P && Object.keys(P).filter((k) => /ad/i.test(k)), mute: P && P.playerConfig && P.playerConfig.audioConfig && P.playerConfig.audioConfig.muteOnStart, endpoint: E && [E.commandMetadata && E.commandMetadata.webCommandMetadata && E.commandMetadata.webCommandMetadata.url, E.watchEndpoint && E.watchEndpoint.playerParams], title: (document.querySelector('ytd-watch-metadata h1') || {}).innerText || '' }; })()`), 10000, 'direct');
   } catch (e) { out.err = e.message; }
   out.seen = seen; w.destroy(); return out;
 }, how);
