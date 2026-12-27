@@ -235,7 +235,7 @@ export function applyLayout() {
 export function applyGlow() {
   const p = window.WBDefaults.perf(S.settings);
   // (without a graphics card, lights that kept moving would take the processor from the pages: main/perf.js cardDraws)
-  glowClasses(root, S.settings.appearance.glow, { moves: !root.classList.contains('anim-off') && S.card !== false, plain: !!p.lowVisuals });
+  glowClasses(root, S.settings.appearance.glow, { moves: !root.classList.contains('anim-off') && S.card !== false, plain: !!p.lowVisuals, strength: S.settings.appearance.glowStrength });
 }
 
 export function applyAnimations() {

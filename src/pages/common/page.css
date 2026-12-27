@@ -64,7 +64,7 @@ h1, h2, h3 { letter-spacing: -.015em; }
 .nav-sep { height: 1px; background: var(--s0); margin: 8px 6px; }
 
 /* Cards and setting rows. */
-.card { background: var(--mantle); border: 1px solid color-mix(in srgb, var(--s0) 70%, transparent); border-radius: calc(var(--radius) + 4px); padding: 6px 18px; margin-bottom: 18px; }
+.card { position: relative; background: var(--mantle); border: 1px solid color-mix(in srgb, var(--s0) 70%, transparent); border-radius: calc(var(--radius) + 4px); padding: 6px 18px; margin-bottom: 18px; }
 .card-title { margin: 22px 0 10px 4px; font-size: .82rem; font-weight: 750; color: var(--overlay); text-transform: uppercase; letter-spacing: .06em; }
 .card-title:first-child { margin-top: 0; }
 .sec-title { margin: 6px 0 4px; font-size: 1.35rem; font-weight: 750; display: flex; align-items: center; gap: 10px; }
@@ -101,7 +101,7 @@ input[type=color].color { width: 40px; height: 32px; padding: 2px; border: 1px s
 .li:hover { background: var(--hover); }
 .li .fav { width: 18px; height: 18px; flex: none; }
 .li-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.li-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.li-title { white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; }
 .li-sub { color: var(--overlay); font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .li-meta { flex: none; color: var(--overlay); font-size: .86rem; font-variant-numeric: tabular-nums; }
 .li-actions { flex: none; display: flex; gap: 2px; opacity: 0; transition: opacity var(--t-fast); }
@@ -135,7 +135,7 @@ code { font-family: var(--mono); font-size: .9em; background: var(--s0); padding
 .ix-ico.ph { display: grid; place-items: center; background: var(--s0); color: var(--overlay); }
 .ix-ico.ph svg.i { width: 14px; height: 14px; }
 .ix-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.ix-main b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ix-main b { font-weight: 600; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; }
 .ix-main small { color: var(--overlay); font-size: .84rem; line-height: 1.35; overflow-wrap: anywhere; }
 .ix-ver { color: var(--overlay); font-weight: 400; font-size: .86rem; }
 .ix-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
@@ -176,10 +176,44 @@ body:has(> .pg > .pg-head)::before { content: ""; position: fixed; inset: 0; z-i
 :root.low-visuals .pg-head::before { animation: none; opacity: 1; backdrop-filter: none; background: var(--base); }
 .pg-title .pg-ico { background: var(--accent-grad); color: var(--accent-text); box-shadow: 0 8px 22px -10px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, .2); }
 .nav-item.on::before { background: linear-gradient(90deg, var(--accent-soft), var(--accent2-soft)); }
-:root.glow .nav-item.on::before { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 26%, transparent); }
+:root.glow .nav-item.on::before { box-shadow: inset 0 0 0 1px --edge(var(--accent), 50%), inset 34px 0 26px -28px --glow(var(--accent), 90%); }
 .card { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 3.5%, var(--mantle)) 0%, var(--mantle) 140px); border-color: color-mix(in srgb, var(--border-tint) 75%, transparent); box-shadow: 0 16px 36px -26px var(--shadow-color), inset 0 1px 0 color-mix(in srgb, var(--text) 4%, transparent); }
 .chip.accent { background: linear-gradient(90deg, var(--accent-soft), var(--accent2-soft)); }
 .sec-title { background: linear-gradient(90deg, var(--text) 30%, color-mix(in srgb, var(--accent) 70%, var(--text))); -webkit-background-clip: text; background-clip: text; color: transparent; }
 /* In a grid, the empty state spans the whole width (centered, not stuck in the first column). */
 .empty-state { grid-column: 1 / -1; justify-self: stretch; }
 .empty-state .btn-row { display: flex; gap: 8px; justify-content: center; margin-top: 16px; }
+
+/* What you point at (base.css): the navigation, links, rows. Cards, which you work in, have a lit edge while you do, and
+   the light on it follows the pointer (light.js follow). */
+:root.glow .nav-item:is(:hover, :focus-visible),
+:root.glow .li:is(:hover, :focus-within) .li-title,
+:root.glow .ix-row:hover b,
+:root.glow a:not([class]):is(:hover, :focus-visible) {
+  color: --lit-ink(var(--hc, var(--accent)));
+  text-shadow: --lit-text(var(--hc, var(--accent)));
+}
+:root.glow .nav-item:is(:hover, :focus-visible) > svg.i { color: var(--accent); filter: --lit-icon(var(--accent)); }
+:root.glow .nav-item.on { text-shadow: 0 0 16px --glow(var(--accent), 60%); }
+:root.glow .nav-item.on > svg.i { filter: drop-shadow(0 0 6px --glow(var(--accent), 70%)); }
+.nav-item { transition: background var(--t-fast), color var(--t-fast), text-shadow var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .nav-item:not(.on):is(:hover, :focus-visible) {
+  background: radial-gradient(80% 170% at 0 50%, --glow(var(--accent), 22%), transparent), var(--hover);
+  box-shadow: inset 0 0 0 1px --edge(var(--accent), 26%);
+}
+.nav-item > span, .li-title { transition: translate var(--t-fast) var(--ease-out), color var(--t-fast), text-shadow var(--t-fast); }
+:root.glow:not(.anim-off, .no-buttons) .nav-item:is(:hover, :focus-visible) > span { translate: calc(3px * var(--anim-amp, 1)) 0; }
+:root.glow:not(.anim-off, .no-buttons) .li:hover .li-title { translate: calc(2px * var(--anim-amp, 1)) 0; }
+.li, .ix-row { transition: background var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .li:hover, :root.glow .ix-row:hover {
+  background:
+    linear-gradient(var(--accent), var(--accent2)) 0 50% / 2.5px calc(100% - 16px) no-repeat,
+    radial-gradient(420px 170% at 0 50%, --glow(var(--accent), 17%), transparent),
+    var(--hover);
+}
+:root.glow .chip.accent { box-shadow: 0 0 14px -5px --glow(var(--accent), 80%); }
+button.chip { transition: color var(--t-fast), text-shadow var(--t-fast), box-shadow var(--t-fast); }
+:root.glow button.chip:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); box-shadow: inset 0 0 0 1px --edge(var(--accent), 60%), 0 0 22px -4px --glow(var(--accent), 85%); }
+:root.glow button.chip:is(:hover, :focus-visible) > svg.i { filter: --lit-icon(var(--accent)); }
+:root.glow .pg-title .pg-ico { box-shadow: 0 0 26px -4px --glow(var(--accent), 80%), inset 0 1px 0 rgba(255, 255, 255, .2); }
+:root.glow .pg-title { text-shadow: 0 0 26px --glow(var(--accent), 52%); }

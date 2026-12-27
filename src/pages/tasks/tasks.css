@@ -8,6 +8,9 @@
 .tasks .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .t-name { width: 55%; }
 .t-item { display: flex; align-items: center; gap: 8px; min-height: 22px; }
-.t-item span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px; }
+.t-item span { min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; max-width: 520px; transition: color var(--t-fast), text-shadow var(--t-fast); }
 .t-item svg.i { width: 15px; height: 15px; color: var(--accent); flex: none; }
 .t-fav { width: 16px; height: 16px; flex: none; border-radius: 3px; object-fit: contain; }
+
+:root.glow .tasks tr:hover .t-item span, :root.glow .tasks th.sortable:hover { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .tasks tr:hover .t-item svg.i { filter: --lit-icon(var(--accent)); }

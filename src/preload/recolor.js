@@ -51,7 +51,7 @@
 // The colors: parsing, OKLab, Catppuccin's palette, what each color becomes, and CSS values rewritten.
 function makeCore() {
   // ---------------------------------------------------------------- names
-  const NAMED = {};
+  const NAMED = Object.create(null);   // (only these names in it: "constructor" is a word a value may have)
   ('aliceblue f0f8ff antiquewhite faebd7 aqua 00ffff aquamarine 7fffd4 azure f0ffff beige f5f5dc bisque ffe4c4 black 000000 ' +
     'blanchedalmond ffebcd blue 0000ff blueviolet 8a2be2 brown a52a2a burlywood deb887 cadetblue 5f9ea0 chartreuse 7fff00 ' +
     'chocolate d2691e coral ff7f50 cornflowerblue 6495ed cornsilk fff8dc crimson dc143c cyan 00ffff darkblue 00008b ' +
@@ -103,13 +103,24 @@ function makeCore() {
     return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
   }
   const inGamut = (c) => c[0] >= -1e-4 && c[0] <= 1.0001 && c[1] >= -1e-4 && c[1] <= 1.0001 && c[2] >= -1e-4 && c[2] <= 1.0001;
+  // (inGamut(labToLin(L, a, b)), asked some thirty times for each new color: without making an array each time)
+  function fits(L, a, b) {
+    let l = L + 0.3963377774 * a + 0.2158037573 * b, m = L - 0.1055613458 * a - 0.0638541728 * b, s = L - 0.0894841775 * a - 1.2914855480 * b;
+    l = l * l * l; m = m * m * m; s = s * s * s;
+    let v = 4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s;
+    if (!(v >= -1e-4 && v <= 1.0001)) return false;
+    v = -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s;
+    if (!(v >= -1e-4 && v <= 1.0001)) return false;
+    v = -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s;
+    return v >= -1e-4 && v <= 1.0001;
+  }
   // OKLab -> sRGB [0-255], keeping lightness and hue: chroma is cut until the color exists.
   function fromLab(L, a, b) {
     L = Math.max(0, Math.min(1, L));
     let c = labToLin(L, a, b);
     if (!inGamut(c)) {
       let lo = 0, hi = 1;
-      for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2; if (inGamut(labToLin(L, a * mid, b * mid))) lo = mid; else hi = mid; }
+      for (let i = 0; i < 18; i++) { const mid = (lo + hi) / 2; if (fits(L, a * mid, b * mid)) lo = mid; else hi = mid; }
       c = labToLin(L, a * lo, b * lo);
     }
     return [Math.round(gam(c[0])), Math.round(gam(c[1])), Math.round(gam(c[2]))];
@@ -118,7 +129,7 @@ function makeCore() {
   function maxChroma(L, h) {
     const ca = Math.cos(h), sa = Math.sin(h);
     let lo = 0, hi = 0.5;
-    for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (inGamut(labToLin(L, ca * mid, sa * mid))) lo = mid; else hi = mid; }
+    for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (fits(L, ca * mid, sa * mid)) lo = mid; else hi = mid; }
     return lo;
   }
   const lum = (rgb) => 0.2126 * lin(rgb[0]) + 0.7152 * lin(rgb[1]) + 0.0722 * lin(rgb[2]);
@@ -320,7 +331,7 @@ function makeCore() {
       yBgMax: dark ? (Y('text') + 0.05) / 4.5 - 0.05 : 1,
       yBgMin: dark ? 0 : 3.5 * (Y('text') + 0.05) - 0.05,
       cache: new Map(),
-      values: new Map(),
+      values: new Map(), known: 0, fresh: 0,   // what values become (cached): by what they're for, by the value; how many, how many of them new
     };
   }
 
@@ -531,6 +542,13 @@ function makeCore() {
     if (q) u = u.slice(1, u.endsWith(q) ? -1 : undefined).replace(/\\(["'\\])/g, '$1');
     if (/^data:/i.test(u)) return u;
     try { return new URL(u, base || undefined).href; } catch { return ''; }
+  }
+  // (the addresses of the pictures a value has, for iconsNow: an SVG written into it is turned where it is, svgUrl)
+  const URL_IN = /url\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[^)"']*)\)/gi;
+  function urlsIn(value, base) {
+    const out = [];
+    for (const m of value.matchAll(URL_IN)) if (!/^\s*["']?data:image\/svg/i.test(m[1])) { const u = urlOf(m[1], base); if (u) out.push(u); }
+    return out;
   }
   function absUrl(inner, base) {
     let u = inner.trim();
@@ -1218,8 +1236,11 @@ function makeCore() {
   // pictures (longhands).
   function cached(P, kind, value, code, o = {}) {
     const hasUrl = value.indexOf('url(') >= 0 || value.indexOf('URL(') >= 0;
-    const key = kind + code + '\u0001' + (hasUrl ? (o.base || '') + '\u0001' + (o.icon ? 'i' + (o.iv || 0) : '') + '\u0001' : '') + value;
-    let hit = P.values.get(key);
+    // (by what it's for, then by the value as it is: one key made of both was put together, and gone through, each time)
+    const use = hasUrl ? kind + code + '\u0001' + (o.base || '') + '\u0001' + (o.icon ? 'i' + (o.iv || 0) : '') : kind + code;
+    let list = P.values.get(use);
+    if (!list) P.values.set(use, (list = new Map()));
+    let hit = list.get(value);
     if (!hit) {
       const uses = value.indexOf('var(') >= 0 ? [] : null;
       // (and the pictures it asked o.icon for, given to o.hrefs each time: icons(), which stylesheets use which)
@@ -1227,12 +1248,35 @@ function makeCore() {
       const out = kind === 'v' ? rewrite(P, value, code, opts) : kind === 't' ? twinValue(P, value, code, opts)
         : kind === 'i' ? imagePart(P, value, code, opts, false) : colorPart(P, value, code, opts, false, kind === 'q');
       hit = { out, uses, hrefs: opts.hrefs && opts.hrefs.length ? opts.hrefs : null };
-      if (P.values.size > 50000) P.values.clear();
-      P.values.set(key, hit);
+      if (++P.known > 50000) { P.values.clear(); P.values.set(use, (list = new Map())); P.known = 1; }
+      P.fresh++;
+      list.set(value, hit);
     }
     if (o.uses && hit.uses) for (const u of hit.uses) o.uses.push(u);
     if (o.hrefs && hit.hrefs) for (const h of hit.hrefs) o.hrefs.add(h);
     return hit.out;
+  }
+
+  // What's been worked out so (but for values with a picture's address in them, which are for one page), for the
+  // site's next pages in the same colors, and taking it in there: { use: [value, what it becomes, the variables it uses, …] }.
+  function lessons(P) {
+    const out = {};
+    let n = 0;
+    for (const [use, list] of P.values) {
+      if (use.indexOf('\u0001') >= 0) continue;
+      const l = (out[use] = []);
+      for (const [value, hit] of list) { l.push(value, hit.out, hit.uses || 0); n++; }
+    }
+    return n && n <= 20000 ? out : null;
+  }
+  function learn(P, all) {
+    for (const use in all) {
+      const l = all[use];
+      let list = P.values.get(use);
+      if (!list) P.values.set(use, (list = new Map()));
+      for (let i = 0; i + 2 < l.length; i += 3) if (!list.has(l[i])) { list.set(l[i], { out: l[i + 1], uses: l[i + 2] || null, hrefs: null }); P.known++; }
+    }
+    P.fresh = 0;
   }
 
   // A rule's declarations as the browser writes them back (style.cssText: one call, where asking for each property
@@ -1371,9 +1415,9 @@ function makeCore() {
   }
 
   return {
-    parse, format, prepare, mapColor, rewrite, twinValue, cached, parts, scrollbar, declarations, twin, curve, rampAt, fromLab, toLab, lum, ratio,
+    parse, format, prepare, mapColor, rewrite, twinValue, cached, lessons, learn, parts, scrollbar, declarations, twin, curve, rampAt, fromLab, toLab, lum, ratio,
     svgText, svgSheetDark, rasterDark, glyphSheet, svgColors, darkGray, isArt, isColor, hueOf, recolorIcon, inkFilter, paperOf, caretClass, caretSel,
-    longhands, topParts, lost, rawLost, rawBlocks, ROLE, SHORT, LONG, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
+    longhands, topParts, urlsIn, lost, rawLost, rawBlocks, ROLE, SHORT, LONG, NAMED, NAMES, KEEP, TINT_ALPHA, CLIP,
   };
 }
 
@@ -1428,11 +1472,14 @@ function startEngine() {
     css: (url) => ipcRenderer.invoke('recolor:css', url).catch(() => null),
     // what was read of a big stylesheet on an earlier page of this site (irOf's nodes), and keeping it for the next
     // (as JSON: the main process keeps and gives back text, which costs it nothing to pass on, where nodes by
-    // the hundred thousand cost it a copy each way, and the page waits for the one back)
-    irGet: (key) => { try { const t = ipcRenderer.sendSync('recolor:ir-get', key); return typeof t === 'string' ? JSON.parse(t) : null; } catch { return null; } },
-    irPut: (key, nodes) => { try { ipcRenderer.send('recolor:ir-put', key, JSON.stringify(nodes)); } catch { /* too big to send */ } },
-    // a picture that may be an icon: it in text's colors (a data: address), or null
+    // the hundred thousand cost it a copy each way, and the page waits for the one back; size: its file's, 0 for one
+    // that's known by all of its text)
+    irGet: (key) => { try { const [size, t] = ipcRenderer.sendSync('recolor:ir-get', key) || []; return typeof t === 'string' ? { size, nodes: JSON.parse(t) } : null; } catch { return null; } },
+    irPut: (key, nodes, size) => { try { ipcRenderer.send('recolor:ir-put', key, JSON.stringify(nodes), size); } catch { /* too big to send */ } },
+    // a picture that may be an icon: it in text's colors (a data: address), or null; and those known already, at once
+    // (undefined: not known yet)
     icon: (url) => ipcRenderer.invoke('recolor:icon', url).catch(() => null),
+    iconsNow: (urls) => { try { return ipcRenderer.sendSync('recolor:icons-now', urls); } catch { return null; } },
     pageWorld: (func) => contextBridge.executeInMainWorld({ func }),
   }));
   // Pages drawn on a canvas and icons drawn as masks, made to show on a dark page (makeInk): in Catppuccin's
@@ -2880,6 +2927,11 @@ function makeEngine(core, win, env) {
     xo: new Map(),                // another site's stylesheet address -> { state, text, ir, waiters }
     xoPending: 0, raf: 0, cover: null, canvas: false, domReady: false, inlineAgain: false, reading: null, rawCtx: null,
     stats: { ms: 0, updates: 0, rules: 0, chars: 0 },   // (the time spent here, how many rules read, how much written: in this world only)
+    files: new Map(), hearing: null,   // a stylesheet's address -> what's said of its file (fileOf), and what hears of it
+    used: new Map(),              // …-> the ones what was kept did for before that was said (heard)
+    toPut: new Map(),             // …-> what was read of it, to be kept once its size is known
+    recalled: null,               // the palette what was worked out before was taken in for (recall)
+    readings: new Map(),          // what a big stylesheet is (irCached's key) -> { the source it was read into, when }
     icons: new Map(),             // a picture's address -> { data (it as an icon in text's colors, or null), users }
     iconGen: 0, iconOf: null, iconTimer: 0, iconN: 0,
     iconVars: new Map(),          // a big icon's variable -> the rule on the root that gives it (iconOf)
@@ -2945,7 +2997,8 @@ function makeEngine(core, win, env) {
           if (body.indexOf('{') < 0 && !/["'\\]/.test(sel)) {
             // (most of a framework's rules say nothing about colors: margins, flex, display…)
             if (!RELEVANT.test(body) && !IMAGE_CONTENT.test(body)) return null;
-            const decls = core.declarations(core.lost(body) ? lostBody(sel.trim(), body) : body, false);
+            if (core.lost(body)) return lostRule(sel.trim(), body);
+            const decls = core.declarations(body, false);
             return decls.length ? { sel: sel.trim(), decls, kids: null } : null;
           }
         }
@@ -3014,7 +3067,8 @@ function makeEngine(core, win, env) {
   // ---------------------------------------------------------------- what the browser can't write back
   // A rule whose color shorthand has a variable in it and a part of it after it (core.lost): its declarations
   // from its stylesheet's own text — a <style>'s, or the file's, read by the main process as another site's are
-  // (the stylesheet read again once it's here). rawOf: a text's rules that are such, by their selectors as the
+  // (until it's here, what the browser wrote of them; then these rules alone are read again, mend: the whole
+  // stylesheet was, YouTube's 22,000 rules twice on a first visit). rawOf: a text's rules that are such, by their selectors as the
   // browser writes them (read back from a stylesheet of Bifrost's own), in order.
   function rawOf(text) {
     const idx = new Map();
@@ -3043,14 +3097,29 @@ function makeEngine(core, win, env) {
     if (node && node.localName === 'style') text = node.textContent || '';
     else if (sh && sh.href) {
       const x = xoGet(sh.href);
-      if (x.state === 'wait') { S.partial = true; x.waiters.add(src); return null; }
+      if (x.state === 'wait') { x.menders.add(src); return 'wait'; }
       text = x.state === 'done' ? x.text : '';
     }
     src.raw = text ? { text, idx: rawOf(text), used: new Map() } : null;
     return src.raw;
   }
-  function lostBody(sel, body) {
-    const raw = rawFor();
+  function lostRule(sel, body) {
+    const raw = rawFor(), wait = raw === 'wait';
+    const node = { sel, decls: core.declarations(wait ? body : lostBody(raw, sel, body), false), kids: null };
+    if (wait) (S.reading.lost || (S.reading.lost = [])).push([node, body]);
+    return wait || node.decls.length ? node : null;
+  }
+  function mend(src) {
+    const list = src.lost;
+    src.lost = null;
+    if (!list || !src.ir) return;
+    S.reading = src;
+    try { for (const [node, body] of list) node.decls = core.declarations(lostBody(rawFor(), node.sel, body), false); } finally { S.reading = null; }
+    analyze(src, src.ir, true);
+    S.dirty.add(src);
+    if (src.whole) { const f = src.whole; src.whole = null; f(); }
+  }
+  function lostBody(raw, sel, body) {
     const list = raw && raw.idx.get(sel);
     if (!list) return body;
     const k = raw.used.get(sel) || 0;
@@ -3066,7 +3135,7 @@ function makeEngine(core, win, env) {
   function xoGet(url, now) {
     let x = S.xo.get(url);
     if (x) return x;
-    x = { state: 'wait', text: '', ir: null, waiters: new Set() };
+    x = { state: 'wait', text: '', ir: null, waiters: new Set(), menders: new Set() };
     S.xo.set(url, x);
     const text = now !== undefined ? now : env.cssNow(url);
     if (typeof text === 'string') { x.state = 'done'; x.text = text; return x; }
@@ -3076,7 +3145,9 @@ function makeEngine(core, win, env) {
       x.state = typeof t === 'string' ? 'done' : 'fail';
       x.text = typeof t === 'string' ? t : '';
       for (const src of x.waiters) { src.ir = null; src.count = -1; }
+      if (S.on) for (const src of x.menders) { if (!x.waiters.has(src) && S.live.has(src)) mend(src); else { src.ir = null; src.count = -1; } }
       x.waiters.clear();
+      x.menders.clear();
       if (S.on) update();
     }, () => { S.xoPending--; x.state = 'fail'; });
     return x;
@@ -3122,27 +3193,51 @@ function makeEngine(core, win, env) {
 
   // ---------------------------------------------------------------- what was read before
   // Reading a big stylesheet's rules is most of what Catppuccin for every site costs a page (Bootstrap's 5,000:
-  // 50 ms or more, every page that has it). What's read of one (irOf's nodes: the same in any colors) is kept by
-  // the main process for the site's next pages (only this site's pages see what its pages kept), found by what the
-  // stylesheet is: one in the page, or from another site, by a hash of all of its text; one of the site's own files
-  // by its address, its size and how many rules it has and what three of them say, and only when the browser had
-  // it already (its own cache: the same file as before), not when it was just downloaded (it may have changed: a
-  // site being worked on), when what's read is kept for next time instead. Only big ones: a small one is read
-  // sooner than asked for.
+  // 50 ms or more; YouTube's 22,000: 250; every page that has it). What's read of one (irOf's nodes: the same in any
+  // colors) is kept by the main process for the site's next pages (only this site's pages see what its pages kept),
+  // found by what the stylesheet is: one in the page, or from another site, by a hash of all of its text; one of the
+  // site's own files by its address, how many rules it has and what three of them say, and its size, and only when the
+  // browser had it already (its own cache, or the site said it's the same), not when it was just downloaded (it may have
+  // changed: a site being worked on), when what's read is kept for next time instead. Where the page can't say yet
+  // whether it was (S.files), what's kept is used, and it's read again once it turns out to have been downloaded. Only
+  // big ones: a small one is read sooner than asked for.
   const IR_MIN = 300;
   function hashOf(text) {
     let h = 2166136261, g = 5381;
     for (let i = 0; i < text.length; i++) { const c = text.charCodeAt(i); h = Math.imul(h ^ c, 16777619); g = (Math.imul(g, 33) + c) | 0; }
     return (h >>> 0).toString(36) + (g >>> 0).toString(36) + ':' + text.length;
   }
-  // (the file's size, and whether it came from the browser's cache: transferred nothing)
+  // What the page's timing says of a stylesheet's file: when it was asked for, its size (0: not to be known), and
+  // whether the browser had it (no more than a 304's headers came over the network). null: nothing yet. It's said a
+  // moment after the stylesheet is there, which a fast page doesn't wait for, and getEntriesByName has a page's first 250
+  // files only (YouTube's home page is past them when its player's stylesheet comes): an observer hears of all of them.
+  const told = (e) => ({ at: e.startTime, size: e.decodedBodySize, had: e.transferSize <= 300 });
   function fileOf(href) {
-    try {
-      const all = performance.getEntriesByName(href, 'resource');
-      const e = all[all.length - 1];
-      return e && e.decodedBodySize > 0 ? { size: e.decodedBodySize, cached: e.transferSize === 0 } : null;
-    } catch { return null; }
+    let f = S.files.get(href) || null;
+    try { const all = win.performance.getEntriesByName(href, 'resource'), e = all[all.length - 1]; if (e && (!f || e.startTime > f.at)) f = told(e); } catch { /* as heard */ }
+    return f;
   }
+  function hearFiles() {
+    if (S.hearing) return;
+    try {
+      S.hearing = new win.PerformanceObserver((list) => { if (S.on) for (const e of list.getEntries()) if (/^(link|css|other|early-hints)$/.test(e.initiatorType)) heard(e.name, told(e)); });
+      S.hearing.observe({ type: 'resource', buffered: true });
+    } catch { S.hearing = {}; }
+  }
+  // (a stylesheet read before its file's size was known: kept now; one that what was kept did for, and that turns out to
+  // have been downloaded since, or to be another size: read again, once the page has time)
+  function heard(href, f) {
+    S.files.set(href, f);
+    const put = S.toPut.get(href);
+    if (put && f.at <= put.t) { S.toPut.delete(href); if (f.size) keep(put.key, put.nodes, f.size); }
+    const used = S.used.get(href);
+    if (!used) return;
+    S.used.delete(href);
+    const again = used.filter((u) => f.at > u.from && f.at <= u.t && !(f.had && f.size === u.size)).map((u) => u.src);
+    if (again.length) idle(() => { if (!S.on) return; for (const src of again) { src.anew = true; src.count = -1; } update(); });
+  }
+  const idle = (fn) => { if (win.requestIdleCallback) win.requestIdleCallback(fn, { timeout: 2000 }); else setTimeout(fn, 300); };
+  const keep = (key, nodes, size) => { idle(() => env.irPut(key, nodes, size)); };
   // (a rule around others, @media, @layer, by how many it has and its first: its own text would be all of theirs)
   function ruleKey(rules, n) {
     const t = (r, d = 0) => {
@@ -3154,23 +3249,63 @@ function makeEngine(core, win, env) {
     };
     return n + '|' + t(rules[0]) + '|' + t(rules[n >> 1]) + '|' + t(rules[n - 1]);
   }
-  // (how many rules, near enough: those at the top and those just inside them; Bootstrap's 5,000 are in 92)
-  function sizeOf(rules, n) {
+  // (whether it has that many rules, near enough: those at the top and those just inside them; Bootstrap's 5,000 are in
+  // 92. Only as many looked at as it takes to know: each is something the browser makes for a script that asks, and all of
+  // YouTube's took longer than reading what's kept of them.)
+  function isBig(rules, n) {
+    if (n >= IR_MIN) return true;
     let k = 0;
-    for (let i = 0; i < n; i++) { const r = rules[i]; let c = 1; try { if (r.cssRules) c += r.cssRules.length; } catch { /* fine */ } k += c; }
-    return k;
+    for (let i = 0; i < n && k < IR_MIN; i++) { k++; try { const own = rules[i].cssRules; if (own) k += own.length; } catch { /* fine */ } }
+    return k >= IR_MIN;
   }
-  // (nodes read while a stylesheet they import was still on its way aren't all of it: not kept; fresh: read now,
-  // whatever was kept, and kept instead)
-  function irCached(key, make, fresh = false) {
+  // What the site's values become in these colors (core.cached), worked out on its earlier pages: with a big stylesheet
+  // there are thousands, and most of the next page's are the same. Kept again once the page has been there a while, when a good
+  // many are new.
+  function recall() {
+    if (S.recalled === S.P) return;
+    const P = (S.recalled = S.P), key = 'v|' + (S.cfg && S.cfg.key);
+    const had = env.irGet(key);
+    if (had) core.learn(P, had.nodes);
+    const again = (ms) => setTimeout(() => idle(() => {
+      if (!S.on || S.P !== P) return;
+      if (P.fresh > 100 && P.fresh > P.known / 20) { const all = core.lessons(P); if (all) env.irPut(key, all, 0); P.fresh = 0; }
+      if (ms < 60000) again(ms * 6);
+    }), ms);
+    again(2500);
+  }
+  // What's kept of the stylesheet that key says, or what make() reads of it. (href, src: a file's; one read by this page
+  // already, and there again since, a stylesheet taken out and put back: what was read then)
+  function irCached(key, make, href = '', src = null, n = 0) {
     if (!env.irGet || !key) return make();
-    const had = fresh ? null : env.irGet(key);
-    if (Array.isArray(had)) { S.stats.cached = (S.stats.cached || 0) + 1; return had; }
+    recall();
+    const f = href ? fileOf(href) : null, t = performance.now();
+    if (!src || !src.anew) {
+      const own = S.readings.get(key), was = own && own.src.deref();
+      let had = null, from = -1;
+      if (was && was !== src && was.ir && was.count === own.n && (!f || f.at <= own.t)) { had = { nodes: was.ir, size: f ? f.size : own.size }; from = own.t; }
+      else if (!f || f.had) { had = env.irGet(key); if (had && f && f.size !== had.size) had = null; }
+      if (had) {
+        S.stats.cached = (S.stats.cached || 0) + 1;
+        if (href) { const l = S.used.get(href), u = { src, t, from, size: had.size }; if (l) l.push(u); else S.used.set(href, [u]); }
+        return had.nodes;
+      }
+    }
+    // (nodes read while a stylesheet they import was still on its way aren't all of it: not kept)
     const was = S.partial;
     S.partial = false;
     let nodes;
     try { nodes = make(); } finally {
-      if (!S.partial && env.irPut) env.irPut(key, nodes);
+      if (nodes && !S.partial) {
+        const whole = () => {
+          if (src) S.readings.set(key, { src: new WeakRef(src), n, t, size: f ? f.size : 0 });
+          const now = f || (href && fileOf(href));
+          if (!href) keep(key, nodes, 0);
+          else if (!now) S.toPut.set(href, { key, nodes, t });
+          else if (now.size) keep(key, nodes, now.size);
+        };
+        // (some of it read again in a moment: mend)
+        if (src && src.lost) src.whole = whole; else whole();
+      }
       S.partial = was || S.partial;
     }
     return nodes;
@@ -3182,7 +3317,7 @@ function makeEngine(core, win, env) {
     if (!src) {
       let base = '';
       try { base = sheet.href || document.baseURI; } catch { base = location.href; }
-      src = { sheet, base, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined, closed: null };
+      src = { sheet, base, pics: null, ir: null, count: -1, first: null, last: null, chunk: null, text: '', twins: null, twinText: '', defs: new Map(), added: null, raw: undefined, closed: null, anew: false, lost: null, whole: null };
       S.sources.set(sheet, src);
     }
     return src;
@@ -3222,14 +3357,14 @@ function makeEngine(core, win, env) {
         for (const node of src.added) src.ir.push(node);
       } else {
         if (src.raw) src.raw.used = new Map();
-        let key = '', fresh = false;
-        if (n && sizeOf(rules, n) >= IR_MIN) {
-          if (sh.href) {
-            const f = fileOf(sh.href);
-            if (f) { key = 'h|' + sh.href + '|' + f.size + '|' + ruleKey(rules, n); fresh = !f.cached; }
-          } else { const node = sh.ownerNode; const text = node && node.localName === 'style' ? node.textContent : ''; if (text.length > 20000) key = 's|' + hashOf(text) + '|' + n; }
+        src.lost = src.whole = null;
+        let key = '';
+        if (n && isBig(rules, n)) {
+          if (sh.href) key = 'h|' + sh.href + '|' + ruleKey(rules, n);
+          else { const node = sh.ownerNode; const text = node && node.localName === 'style' ? node.textContent : ''; if (text.length > 20000) key = 's|' + hashOf(text) + '|' + n; }
         }
-        src.ir = key ? irCached(key, () => irOf(rules, src.base, 0), fresh).slice() : irOf(rules, src.base, 0);
+        src.ir = key ? irCached(key, () => irOf(rules, src.base, 0), sh.href || '', src, n).slice() : irOf(rules, src.base, 0);
+        src.anew = false;
         src.added = null;
       }
       src.count = n;
@@ -3262,6 +3397,7 @@ function makeEngine(core, win, env) {
     if (all) {
       for (const name of src.defs.keys()) { const ds = S.defSources.get(name); if (ds) ds.delete(src); }
       src.defs = new Map();
+      src.pics = null;
     }
     const visit = (list, base) => {
       for (const n of list) {
@@ -3291,10 +3427,13 @@ function makeEngine(core, win, env) {
               core.cached(S.P, d[3] || 'v', v, role, { uses, base });
               for (const [name, code] of uses) addCode(name, code);
             }
+            if (v.indexOf('url(') >= 0 && (p === 'background' || p === 'background-image' || p === 'content')) {
+              for (const h of core.urlsIn(v, base)) (src.pics || (src.pics = new Set())).add(h);
+              // (a rule that puts a picture behind something: text over it may be the page's to color, pictureText)
+              if (n.sel && p !== 'content' && !/^\s*url\(\s*["']?data:image\/svg/i.test(v)) S.picSels.add(n.sel);
+            }
           }
         }
-        // (a rule that puts a picture behind something: text over it may be the page's to color, pictureText)
-        if (n.sel && decls && decls.some((d) => (d[0] === 'background' || d[0] === 'background-image') && /url\(/i.test(d[1]) && !/^\s*url\(\s*["']?data:image\/svg/i.test(d[1]))) S.picSels.add(n.sel);
         if (n.kids) visit(n.kids, n.base || base);
         if (n.frames) visit(n.frames, base);
       }
@@ -3401,6 +3540,7 @@ function makeEngine(core, win, env) {
   // of the rules where it's set (Google's, a few megabytes of CSS, were written again five times and more as
   // Sheets loaded, each read again and the page's styles worked out again).
   function write(src) {
+    if (src.pics) iconsNow(src.pics);
     S.hrefs = new Set();
     let text = '';
     try { text = src.ir ? emitNodes(src.ir, src.base) : ''; } finally { src.hrefs = S.hrefs; S.hrefs = null; }
@@ -3429,6 +3569,7 @@ function makeEngine(core, win, env) {
     const nodes = src.added;
     src.added = null;
     if (!src.chunk) { write(src); return; }
+    if (src.pics) iconsNow(src.pics);
     S.hrefs = src.hrefs || new Set();
     try { appendNodes(src, nodes); } finally { src.hrefs = S.hrefs; S.hrefs = null; }
   }
@@ -4067,8 +4208,35 @@ function makeEngine(core, win, env) {
   // fifty rules — a variable on the root that has it, said once: var(--bifrost-icon-1))
   const ICONS_MAX = 600;
   const ICON_BIG = 32768;
+  const mayBeIcon = (href) => !!href && href.length <= 200000 && /^(https?:|data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,])/i.test(href);
+  function iconIn(e, data) {
+    if (data.length > ICON_BIG) {
+      const name = '--bifrost-icon-' + ++S.iconN;
+      const rule = `:root{${name}:url("${data.replace(/["\\\n\r]/g, '')}")}`;
+      S.iconVars.set(name, rule);
+      try { S.docBase.insertRule(rule, S.docBase.cssRules.length); } catch { /* fine */ }
+      e.data = 'var(' + name + ')';
+    } else e.data = 'url("' + data + '")';
+    S.iconGen++;
+  }
+  // (a stylesheet about to be written: which of its pictures the main process knows already, on an earlier page, to be
+  // icons or not, asked for together, at once. It's written once then, not again a moment later with its icons in, and
+  // the page isn't drawn with them black first.)
+  function iconsNow(hrefs) {
+    if (!env.iconsNow || S.icons.size >= ICONS_MAX) return;
+    const ask = [...hrefs].filter((h) => mayBeIcon(h) && !S.icons.has(h)).slice(0, ICONS_MAX - S.icons.size);
+    const got = ask.length ? env.iconsNow(ask) : null;
+    if (!Array.isArray(got)) return;
+    ask.forEach((href, i) => {
+      const data = got[i];
+      if (data === undefined || data === 'here') return;
+      const e = { data: null };
+      S.icons.set(href, e);
+      if (data) iconIn(e, data);
+    });
+  }
   function iconOf(href) {
-    if (!href || href.length > 200000 || !/^(https?:|data:image\/(png|jpe?g|gif|webp|svg\+xml)[;,])/i.test(href)) return null;
+    if (!mayBeIcon(href)) return null;
     let e = S.icons.get(href);
     if (e) return e.data;
     if (S.icons.size >= ICONS_MAX || !env.icon) return null;
@@ -4077,14 +4245,7 @@ function makeEngine(core, win, env) {
     const icons = S.icons;
     env.icon(href, S.cfg && S.cfg.key).then((data) => (data === 'here' && S.P ? pictureHere(win, href).then((p) => (p && S.P && core.recolorIcon(S.P, p.px, p.w, p.h) ? p.data() : null)) : data)).then((data) => {
       if (!data || data === 'here' || !S.on || S.icons !== icons) return;
-      if (data.length > ICON_BIG) {
-        const name = '--bifrost-icon-' + ++S.iconN;
-        const rule = `:root{${name}:url("${data.replace(/["\\\n\r]/g, '')}")}`;
-        S.iconVars.set(name, rule);
-        try { S.docBase.insertRule(rule, S.docBase.cssRules.length); } catch { /* fine */ }
-        e.data = 'var(' + name + ')';
-      } else e.data = 'url("' + data + '")';
-      S.iconGen++;
+      iconIn(e, data);
       (S.iconsIn || (S.iconsIn = new Set())).add(href);
       // (all the icons that come in together: the page's stylesheets that use one of them written once again —
       // only those: Docs' big one was written again for each handful of its icons, its sheet of icons' rules)
@@ -4170,7 +4331,7 @@ function makeEngine(core, win, env) {
     if (had) { try { had.engine.setConfig(null); } catch { /* its document went */ } kidOf.delete(f); }
     if (!w) return;
     let engine;
-    try { engine = makeEngine(core, w, { main: false, cssNow: env.cssNow, cssNowMany: env.cssNowMany, css: env.css, irGet: env.irGet, irPut: env.irPut, icon: env.icon, pageWorld: null }); } catch { return; }
+    try { engine = makeEngine(core, w, { main: false, cssNow: env.cssNow, cssNowMany: env.cssNowMany, css: env.css, irGet: env.irGet, irPut: env.irPut, icon: env.icon, iconsNow: env.iconsNow, pageWorld: null }); } catch { return; }
     kidOf.set(f, { win: w, engine });
     S.kids.push(new WeakRef(f));
     try { engine.setConfig(S.cfg); } catch { /* its document went */ }
@@ -4186,6 +4347,7 @@ function makeEngine(core, win, env) {
   function onMutations(sc, records) {
     if (!S.on) return;
     let sheets = false;
+    const fresh = new Set();
     for (const r of records) {
       const t = r.target;
       if (r.type === 'attributes') {
@@ -4197,13 +4359,17 @@ function makeEngine(core, win, env) {
         continue;
       }
       if (r.type === 'characterData' || (t && t.localName === 'style')) { sheets = true; continue; }
-      for (const node of r.addedNodes) {
-        if (node.nodeType !== 1) continue;
-        const ln = node.localName;
-        if (ln === 'style' || ln === 'link' || (node.firstElementChild && node.querySelector('style,link'))) { sheets = true; watchIn(sc, node); }
-        added(node);
-      }
-      if (!sheets) for (const node of r.removedNodes) if (node.localName === 'style' || node.localName === 'link') { sheets = true; break; }
+      const put = r.addedNodes, gone = sheets ? [] : r.removedNodes;
+      for (let i = 0, n = put.length; i < n; i++) { const node = put[i]; if (node.nodeType === 1) fresh.add(node); }
+      for (let i = 0, n = gone.length; i < n; i++) if (gone[i].localName === 'style' || gone[i].localName === 'link') { sheets = true; break; }
+    }
+    // (a page as it's read is a record for every element of it: only the outermost of those are looked through, not each
+    // one's insides again for all that it's in)
+    for (const node of fresh) {
+      if (fresh.has(node.parentNode)) { if (node.shadowRoot) addShadow(node.shadowRoot); continue; }
+      const ln = node.localName;
+      if (ln === 'style' || ln === 'link' || (node.firstElementChild && node.querySelector('style,link'))) { sheets = true; watchIn(sc, node); }
+      added(node);
     }
     if (sheets) update(sc); else flush();
     if (S.domReady) fgSoon(1200);
@@ -4354,6 +4520,7 @@ function makeEngine(core, win, env) {
     S.on = true;
     S.cfg = cfg;
     S.P = core.prepare(cfg.palette);
+    hearFiles();
     S.docBase = new CSSStyleSheet({ media: 'screen' });
     S.shadowBase = new CSSStyleSheet({ media: 'screen' });
     S.ours.add(S.docBase);
@@ -4397,7 +4564,7 @@ function makeEngine(core, win, env) {
     Object.assign(S, {
       cfg: null, P: null, roots: [], scopes: new WeakMap(), sources: new WeakMap(), live: new Set(), codes: new Map(), defSources: new Map(),
       dirty: new Set(), twinDirty: new Set(), seen: new WeakMap(), applied: new WeakMap(), attrRules: new Map(), pendingLinks: new Set(), cover: null, canvas: false,
-      icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(),
+      icons: new Map(), imgRules: new Map(), imgHref: new Map(), art: new WeakMap(), used: new Map(), toPut: new Map(), readings: new Map(),
       picSels: new Set(), picDone: new WeakSet(), picColors: new Map(), fgDone: new WeakSet(), overDone: new WeakSet(), overPending: false,
     });
     if (S.overTimer) { clearTimeout(S.overTimer); S.overTimer = 0; }

@@ -29,6 +29,7 @@ const YT_ADS_URL = /^(https?|wss?):\/\/([^/?#@]*\.)?(doubleclick\.net|googlesynd
 const isYouTube = (host) => !!host && YT_SITE.test(host);
 // (the tests make "a player stuck saying it's showing an ad" seconds instead of minutes)
 const YT_STUCK_MS = process.env.BIFROST_TEST === '1' ? Number(process.env.BIFROST_YT_STUCK_MS) || 0 : 0;
+const YT_DRY_MS = process.env.BIFROST_TEST === '1' ? Number(process.env.BIFROST_YT_DRY_MS) || 0 : 0;
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
 
 // Stand-ins for what a filter redirects (an ad script that pages call into, a tracking pixel…), served
@@ -99,6 +100,11 @@ class AdBlock extends EventEmitter {
     ipcMain.handle('bifrost-adblock:features', (event, url, features) => {
       const r = this.cosmeticsFor(event, url, { first: false, features: features || {} });
       return r ? r.styles : null;
+    });
+    // YouTube, about the video it's on (youtube-ads.js tell).
+    ipcMain.handle('bifrost-adblock:youtube', (event, what, video, data) => {
+      const f = event.senderFrame;
+      return !!f && !f.parent && isYouTube(hostOf(f.url)) && require('./youtube-ads').tell(event.sender, what, video, data);
     });
     ctx.settings.on('changed', ({ path: p }) => {
       if (!p || p.startsWith('privacy.adblock')) {
@@ -485,7 +491,13 @@ class AdBlock extends EventEmitter {
     const ytHere = isYouTube(hostOf(url));
     // (what's hidden and pressed in its pages comes from the rules in use: youtube-rules.js)
     const yt = ctx.youtubeRules ? ctx.youtubeRules.current() : null;
-    const youtube = first && ytHere && s.youtubeSkip !== false ? { hide: !!s.cosmetic, stuckMs: YT_STUCK_MS || undefined, skip: yt ? yt.page.skip : [], pageAds: yt ? yt.page.hide : [], rules: yt ? yt.version : 0 } : null;
+    // (what its own tab changes in a page as it comes: in the player's data a watch page starts with, its ads renamed; in any
+    // page of its own site, some of its switches)
+    const data = yt && yt.inPage && isTop && yt.kindOf(url, 'Document') === 'page' ? yt.inPage : null;
+    const switches = yt && isTop && yt.page.switches.length && /^www\.youtube\.com$/i.test(hostOf(url)) ? yt.page.switches : null;
+    // (what a page's ads are called, when its videos can be asked for without: youtube-ask.js)
+    const ask = yt && yt.ask && isTop && s.youtubeAsk !== false ? yt.ask.adKeys : null;
+    const youtube = first && ytHere && s.youtubeSkip !== false ? { data, switches, ask, hide: !!s.cosmetic, stuckMs: YT_STUCK_MS || undefined, dryMs: YT_DRY_MS || undefined, skip: yt ? yt.page.skip : [], pageAds: yt ? yt.page.hide : [], rules: yt ? yt.version : 0 } : null;
     if (!this.engine) return youtube ? { styles: '', scripts: [], watch: false, youtube } : null;
     // Request works out the host and its registrable domain (sub.example.co.uk -> example.co.uk).
     const { Request } = blockerModule();
@@ -494,7 +506,7 @@ class AdBlock extends EventEmitter {
     // None of the lists' page scripts on YouTube.
     const scriptlets = first && !(ytHere || isYouTube(host));
     // The first answer for a site (its own rules and scriptlets) is the same every time: keep it a minute.
-    const cacheKey = first ? [isTop ? 'T' : 'F', hostname, s.cosmetic ? 1 : 0, scriptlets ? 1 : 0, youtube ? youtube.rules || 1 : 0].join('|') : null;
+    const cacheKey = first ? [isTop ? 'T' : 'F', hostname, s.cosmetic ? 1 : 0, scriptlets ? 1 : 0, youtube ? youtube.rules || 1 : 0, data ? 1 : 0, switches ? 1 : 0, ask ? 1 : 0].join('|') : null;
     if (cacheKey) {
       if (this.cosmeticCache && this.cosmeticCache.engine === this.engine) {
         const hit = this.cosmeticCache.map.get(cacheKey);

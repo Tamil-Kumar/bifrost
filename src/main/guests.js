@@ -171,9 +171,14 @@ function init() {
     try { v = ctx.webStyles ? ctx.webStyles.irGet(event, key) : null; } catch { v = null; }
     event.returnValue = v;
   });
-  ipcMain.on('recolor:ir-put', (event, key, nodes) => { try { if (ctx.webStyles) ctx.webStyles.irPut(event, key, nodes); } catch { /* kept nothing */ } });
+  ipcMain.on('recolor:ir-put', (event, key, nodes, size) => { try { if (ctx.webStyles) ctx.webStyles.irPut(event, key, nodes, size); } catch { /* kept nothing */ } });
   // …and a picture it shows that may be an icon: given back in text's colors if it is one (web-styles.js).
   ipcMain.handle('recolor:icon', (event, url) => (ctx.webStyles ? ctx.webStyles.iconFetch(event, String(url || '')) : null));
+  ipcMain.on('recolor:icons-now', (event, urls) => {
+    let out = null;
+    try { out = ctx.webStyles ? ctx.webStyles.iconsNow(event, urls) : null; } catch { out = null; }
+    event.returnValue = out;
+  });
   // …and in Chromium's dark mode, a sheet of icons in SVG it leaves dark (web-styles.js darkIconFetch).
   ipcMain.handle('recolor:dark-icon', (event, url) => (ctx.webStyles ? ctx.webStyles.darkIconFetch(event, String(url || '')) : null));
   ipcMain.handle('recolor:look', (event, arg) => (ctx.webStyles ? ctx.webStyles.lookAt(event, arg) : null));

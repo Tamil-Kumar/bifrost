@@ -2,7 +2,7 @@
 // history, commands and web suggestions with Bifrost's ranking. How it opens, behaves and looks is
 // Settings → Launcher, which has every setting of the Waypoint extension it grew out of.
 import { S, on, emit, activeTab, setting, curWs, tabById } from './state.js';
-import { h, animate, anim, isNewTab, copyText, keycaps } from './util.js';
+import { h, animate, anim, dur, isNewTab, copyText, keycaps } from './util.js';
 import { icon } from './icons.js';
 import { ring, rests } from '/_/common/light.js';
 import { ResultList, SearchBox, makeSearcher, openResult } from './results.js';
@@ -41,6 +41,15 @@ function orbitMark() {
     svg.append(p);
   }
   return svg;
+}
+
+// …and beats with each key you type: a small wave of light goes out from it.
+function beat(lens) {
+  if (!document.documentElement.classList.contains('glow-moves')) return;
+  let wave = lens.querySelector('.l-wave');
+  if (!wave) lens.append(wave = h('span.l-wave', { 'aria-hidden': 'true' }));
+  wave.animate([{ opacity: 0.9, transform: 'scale(.55)' }, { opacity: 0, transform: 'scale(1.9)' }], { duration: dur(480), easing: 'cubic-bezier(.16, 1, .3, 1)' });
+  lens.querySelector('.l-orbit').animate([{ scale: '1' }, { scale: '1.2', offset: 0.3 }, { scale: '1' }], { duration: dur(260), easing: 'ease-out' });
 }
 
 export function isOpen() { return !!L && !L.closed; }
@@ -431,7 +440,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   input.addEventListener('keydown', onKey);
   input.addEventListener('keydown', onMods);
   input.addEventListener('keyup', onMods);
-  input.addEventListener('input', () => { clear.hidden = !input.value || cfg.clearButton === false; results.reset(); searcher.run(box.type()); });
+  input.addEventListener('input', () => { clear.hidden = !input.value || cfg.clearButton === false; results.reset(); searcher.run(box.type()); if (motion) beat(panel.querySelector('.l-lens')); });
   input.addEventListener('blur', () => {
     layer.classList.remove('show-nums');
     // Something else in the window taking the keyboard closes it. Switching to another app leaves it as it is
@@ -470,7 +479,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   updateChip(null);
   if (motion) {
     animate(back, [{ opacity: 0 }, { opacity: 1 }], { duration: 140 }, 'launcher');
-    animate(panel, [{ opacity: 0, transform: 'translateY(-8px) scale(.985)' }, { opacity: 1, transform: 'none' }], { duration: 190, easing: 'cubic-bezier(.16,1,.3,1)' }, 'launcher');
+    animate(panel, [{ opacity: 0, transform: 'translateY(-10px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 210, easing: 'cubic-bezier(.16,1,.3,1)' }, 'launcher');
   }
   // Settings → Launcher → "Opens with what you last typed": that, all selected (typing replaces it).
   if (!text && cfg.rememberQuery && lastText && mode === 'current') me.setText(lastText, true);

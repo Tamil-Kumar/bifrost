@@ -12,7 +12,7 @@ const EASE = 'cubic-bezier(.16, 1, .3, 1)';
 const narrow = window.matchMedia('(max-width: 760px)');   // (the navigation is a few rows of buttons there: page.css)
 
 export function navigation(nav, sections) {
-  const items = sections.map((sec) => h('a.nav-item', { href: '#' + sec.id, dataset: { sec: sec.id } }, icon(sec.icon), sec.title));
+  const items = sections.map((sec) => h('a.nav-item', { href: '#' + sec.id, dataset: { sec: sec.id } }, icon(sec.icon), h('span', null, sec.title)));
   nav.replaceChildren(...items);
   let cur = '';          // the section you're in
   let open = null;       // the one that's unfolded: { sec, el, fill, groups: [{ el, link }] }

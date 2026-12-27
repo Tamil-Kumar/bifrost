@@ -36,7 +36,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { net, webContents, nativeTheme, nativeImage } = require('electron');
+const { app, net, webContents, nativeTheme, nativeImage } = require('electron');
 const { EventEmitter } = require('node:events');
 const ctx = require('./context');
 const { capture } = require('./capture');
@@ -44,6 +44,7 @@ const U = require('../shared/usercss');
 const C = require('../shared/catppuccin');
 const Themes = require('../shared/themes');
 const { LessBuilder } = require('./less-builder');
+const { Readings } = require('./readings');
 
 const isWeb = (url) => /^(https?|file):/i.test(String(url || ''));
 const hostOf = (url) => { try { return new URL(url).hostname.toLowerCase(); } catch { return ''; } };
@@ -94,8 +95,7 @@ class WebStyles extends EventEmitter {
     this.palettes = new Map();     // what a page gets for Catppuccin for every site, by what it's made from
     this.icons = new Map();        // palette key + a picture's address -> { data (it as an icon in text's colors, or null), wait }
     this.iconBytes = 0;
-    this.irs = new Map();          // a site's origin + what a stylesheet is -> { nodes, size }: irGet/irPut
-    this.irBytes = 0;
+    this.readings = null;          // what was read of the big stylesheets of pages it turned (readings.js): irGet/irPut
     this.looks = new Map();        // a tab's id -> { url, count }: pictures looked at on the screen for its page (lookAt)
     this.iconPalettes = new Map(); // palette key -> recolor.js's prepared palette
   }
@@ -111,6 +111,8 @@ class WebStyles extends EventEmitter {
   }
 
   init() {
+    this.readings = new Readings(path.join(ctx.profile.dir, 'Readings'), app.getVersion());
+    setTimeout(() => this.readings.tidy(), 90e3).unref();
     this.file = path.join(ctx.profile.dir, 'styles.json');
     this.themedFile = path.join(ctx.profile.dir, 'styles-themed.json');
     try {
@@ -469,9 +471,8 @@ class WebStyles extends EventEmitter {
   }
 
   // What a page's engine read of a big stylesheet (preload/recolor.js irCached: its nodes, the same in any
-  // colors), kept for the site's next pages. Kept under the asking frame's site, which the frame can't choose: a
-  // page can only find what its own site's pages kept. 400 at most, 40 MB (by their text's length), the oldest
-  // going first; in memory only.
+  // colors), kept for the site's next pages (readings.js), under the asking frame's site, which the frame can't
+  // choose: a page can only find what its own site's pages kept.
   irKey(event, key) {
     if (typeof key !== 'string' || key.length > 4000 || !event || !event.senderFrame) return '';
     let origin = '';
@@ -480,30 +481,17 @@ class WebStyles extends EventEmitter {
     return origin + '\n' + key;
   }
 
-  // (as the page's JSON of them: kept and given back as it is, nothing read or written here)
+  // (as the page's JSON of them: kept and given back as it is, nothing read or written here; with the size of the file
+  // they were read from, by which the page knows it's the same one)
   irGet(event, key) {
     const k = this.irKey(event, key);
-    const e = k && this.irs.get(k);
-    if (!e) return null;
-    // (used: the newest again)
-    this.irs.delete(k); this.irs.set(k, e);
-    return e.text;
+    return k && this.readings ? this.readings.get(k, event.sender.session === ctx.mainSession) : null;
   }
 
-  irPut(event, key, text) {
+  irPut(event, key, text, size) {
     const k = this.irKey(event, key);
-    if (!k || typeof text !== 'string' || text[0] !== '[') return;
-    const size = text.length;
-    if (size > 8e6) return;
-    // (read again: what was kept before is replaced)
-    const was = this.irs.get(k);
-    if (was) { this.irs.delete(k); this.irBytes -= was.size; }
-    this.irs.set(k, { text, size });
-    this.irBytes += size;
-    for (const [key2, v] of this.irs) {
-      if (this.irs.size <= 400 && this.irBytes <= 40e6) break;
-      this.irs.delete(key2); this.irBytes -= v.size;
-    }
+    if (!k || !this.readings || typeof text !== 'string' || !/^[[{]/.test(text)) return;
+    this.readings.put(k, text, Number(size) || 0, event.sender.session === ctx.mainSession);
   }
 
   // What's been read already (at once: the page waits for it), or null.
@@ -670,6 +658,14 @@ class WebStyles extends EventEmitter {
     const pal = this.recolorFor(page, event.sender.getURL());
     if (!pal) return null;
     return this.iconKept(pal.key + '\u0001' + url, () => this.iconMake(event.sender.session, url, page, pal));
+  }
+
+  // …those of them known already (icons in text's colors, or null: not one), at once; undefined: not looked at yet.
+  iconsNow(event, urls) {
+    const page = this.cssAsker(event);
+    const pal = page && Array.isArray(urls) ? this.recolorFor(page, event.sender.getURL()) : null;
+    if (!pal) return null;
+    return urls.slice(0, 600).map((u) => { const e = this.icons.get(pal.key + '\u0001' + u); return e && !e.wait ? e.data : undefined; });
   }
 
   // In Chromium's dark mode (makeInk asks): an icon drawn from a sheet of icons in SVG (a sprite: Google's, for

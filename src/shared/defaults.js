@@ -57,9 +57,10 @@
       pageFrame: true,           // the rounded frame (padding, corners, outline) around web pages; off = edge to edge
       shadows: 'normal',         // none | subtle | normal | strong
       menuStyle: 'solid',        // solid | glass (see-through, blurred menus, popovers and dialogs)
-      // Light in the theme's colors on what you're on and what you opened: the tab in front, the page you work in in
-      // split view, the field you type in, the launcher, menus and dialogs, and round the address bar as a page loads.
+      // Light in the theme's colors on what you're on, what you point at and what you opened: the tab in front, the page you
+      // work in in split view, the field you type in, the launcher, menus and dialogs, and round the address bar as a page loads.
       glow: 'moving',            // moving (lights circle the launcher, dialogs and, as a page loads, the address bar) | still | off
+      glowStrength: 'bright',    // soft | bright | neon: how strong all of that is, and the glow on what you point at
       typingFade: true,          // the sidebar and toolbar fade back while you write in a page (ui/js/typing.js)
       activeTab: 'card',         // card | rail | fill | outline: how the current tab stands out
       loadingStyle: 'light',     // light (a spinner on the tab and lights running round the address bar) | both (a spinner and a bar over the page) | spinner | bar | none
@@ -291,6 +292,7 @@
         enabled: true,
         cosmetic: true,
         youtubeSkip: true,           // YouTube's ads: taken out of what it sends (main/youtube-ads.js), any that get through skipped, its pages' ads hidden
+        youtubeAsk: true,            // …and its videos asked for without any, so its servers don't hold them back (main/youtube-ask.js)
         // domains: HaGeZi's DNS blocklists (Ultimate and the rest), whole domains (main/domain-list.js)
         lists: { ads: true, tracking: true, annoyances: false, cookieNotices: false, domains: true },
         customFilters: '',

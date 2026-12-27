@@ -5,7 +5,7 @@
 .tnode.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .tnode > svg.i { width: 16px; height: 16px; color: var(--yellow); flex: none; }
 .tnode.on > svg.i { color: var(--accent); }
-.tname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tname { flex: 1; min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; }
 .tcount { color: var(--subtext); font-size: .8rem; }
 .tchev { width: 18px; height: 18px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--overlay); transition: transform var(--t-fast); }
 .tchev svg.i { width: 12px; height: 12px; }
@@ -29,3 +29,12 @@
 .drop-before { box-shadow: inset 0 2px 0 var(--accent); }
 .drop-after { box-shadow: inset 0 -2px 0 var(--accent); }
 .drop-into { background: var(--accent-soft) !important; box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+/* What you point at (base.css, page.css) */
+.tnode > svg.i, .bico svg.i { --ic: var(--yellow); }
+.tnode, .crumb { transition: color var(--t-fast), text-shadow var(--t-fast), background var(--t-fast); }
+:root.glow .tnode:hover > .tname, :root.glow .crumb:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .tnode:hover > svg.i, :root.glow .li:hover > .bico svg.i { filter: --lit-icon(var(--ic)); }
+:root.glow .tchev:is(:hover, :focus-visible) > svg.i { color: --lit-ink(var(--accent)); filter: --lit-icon(var(--accent)); }
+:root.glow .tnode.on { box-shadow: inset 0 0 0 1px --edge(var(--accent), 46%), 0 0 20px -8px --glow(var(--accent), 80%); }
+:root.glow :is(.drop-before, .drop-after) { filter: drop-shadow(0 0 6px --glow(var(--accent), 85%)); }

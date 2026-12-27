@@ -17,15 +17,16 @@ src/main        main process: windows, tabs (guests.js), settings, history/bookm
                 (adblock.js; domain-list.js: HaGeZi's lists and what keeps them from breaking sites; domain-set.js:
                 that list as Bifrost keeps it, a table of hashes read back in place; youtube-ads.js: YouTube's ads
                 taken out of what it sends, a YouTube tab's answers held through its DevTools protocol session,
-                tab-debugger.js; youtube-edit.js: what becomes of them, by rules that are data; youtube-rules.js:
-                those rules kept up to date from this repository), dangerous-site warnings (safety.js; its lists'
+                tab-debugger.js; youtube-edit.js: what becomes of them, by rules that are data; youtube-ask.js: its
+                videos asked for without ads, so they start at once; youtube-rules.js: those rules kept up to date
+                from this repository), dangerous-site warnings (safety.js; its lists'
                 engines kept between starts), extensions (extensions/), imports from other browsers (import/),
                 sessions, sync (sync/: the folder engine, merging, position keys), the fingers on the touchpad
                 (touchpad.js: when they lift, for swipes), which Google account Google's sites open with
                 (google-accounts.js), how websites look (web-styles.js: dark mode for websites, your userstyles,
                 Catppuccin's in your theme, which pages get Catppuccin's colors and the other sites' stylesheets
-                read for them; less-builder.js: userstyles written in LESS, built in a worker, less-worker.js, and
-                the files they import; web-theme.js: their color scheme, and Chromium's dark mode, per tab, and the
+                read for them; readings.js: what was read of big stylesheets, kept for the next page;
+                less-builder.js: userstyles written in LESS, built in a worker, less-worker.js, and the files they import; web-theme.js: their color scheme, and Chromium's dark mode, per tab, and the
                 sites whose own dark theme is partly white), timing.js (when each part of starting up happened,
                 for tests/bench)
 src/preload     tab.js (every web page: shortcuts, Vim keys, swipes, dialogs, pop-up blocker, site styles),
@@ -39,7 +40,7 @@ src/pages       internal pages (bifrost://settings, history, downloads, bookmark
                 or is gone to moves, for the window too)
 src/shared      defaults.js (every setting and command), themes.js (the themes, and the sidebar's and
                 toolbar's colors with "Match the page"), youtube-rules.json (how YouTube's ads are taken
-                out: see "YouTube's ads" below), engine.js (launcher ranking),
+                out, and its videos asked for: see "YouTube's ads" below), engine.js (launcher ranking),
                 launcher-settings.js (the launcher's settings files, Waypoint's included, and its keys),
                 google-accounts.js (which pages get which Google account, and Google's list of your accounts),
                 usercss.js (userstyles: their header and variables, which pages each part is for, Stylus backups),
@@ -84,8 +85,11 @@ open and in use, and still or gone as Glow says), `light` (what Glow lights and 
 front going along to the next one, a click in the other half of a split view making that the page you work in, the bars
 fading while you write in a page and back as soon as you do anything else (also in a page that takes its keys in a blank
 frame, as Google Docs does), menus, popovers and dialogs taking a click from the first frame they're on screen, a flyout's
-gap, Settings' navigation unfolding and its changed settings' bars, the start page's dial, nothing cut off at the edges,
-Glow off, animations off, no graphics card), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
+gap, what you point at lighting up, its name and its icon, and going out again, names cut off keeping their dots, Glow
+strength, the lights that run once (round a menu, across a tab opened behind, through the sidebar to another space, round the
+address bar when a slow page is in, out of the launcher's mark) gone after, a playing tab's bars, the light on a card's edge
+going along with the pointer, Settings' navigation unfolding and its changed settings' bars, the start page's dial, nothing cut
+off at the edges, Glow off, animations off, no graphics card), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
 you see and building the rest after; its side navigation scrolling on its own when it's taller than the window; a box of text too big to show, and My filters' Clear button; a web search's text in the launcher's box and the address
 bar while you're on it, by the keys and by the pointer; "Match the page": a dark page's color taken as it is, the bars staying dark next to a bright one with the page in its frame, or going light, or taking it exactly, with text that reads on each; "Blur the page": the page's picture behind the bars, under dark glass next to a bright page), `everyday` (video, full screen and what shows
 over it, a video that hides the pointer as it goes full screen (the pointer really gone, also when Chromium last saw the
@@ -110,7 +114,9 @@ site's own user agent in what's sent and what its pages read),
 `passwords` (Bitwarden against a local stand-in server; needs the extension in ~/cache/exts/bitwarden),
 `youtube` (YouTube's ads against a local stand-in for youtube.com: only YouTube's tabs held (a tab sent on to
 YouTube by another site too), taken out of what it sends (a watch page's
-player data, the player's answers, a watch page asked for) with nothing else changed and its cookies set, the
+player data as the page streams in, cut in the middle of it, with Trusted Types on, the player's answers, a watch page asked for) with nothing else changed and its cookies set, the
+videos asked for without ads by a stand-in that holds back those it chose ads for (opened by their address, from a place in them, clicked, in a tab
+out of sight; refused, answered with ads all the same, never sent, not answered again; none, Shorts, previews, the setting off), the
 player's check for a video without ads passing, nothing it asks for blocked (Google's ad status script) while
 other sites still are, its "abnormality" callback and 17-second wait quiet and looking untouched, its service
 worker gone past; video ads that get through covered and skipped, whatever kind; the ads in its pages hidden;
@@ -175,7 +181,8 @@ too, and in your theme's colors (Frost) only with dark mode on; text over a phot
 in the page's own colors in Catppuccin's; a grid drawn late on a canvas that was there blank turned by the second
 frame after it's drawn; a Catppuccin style that leaves a page's text black (as on Google's "unusual traffic" page)
 with Catppuccin for every site over it;
-a big stylesheet's work kept for the next load, a changed one read again; a page with no background of its own dark
+a big stylesheet's work kept for the next load, a changed one read again, also when it comes too late for its page's timing
+to say which it is, and over a new start, not a private window's, till cached files are cleared; a page with no background of its own dark
 in dark mode, a new tab dark while its page loads, a side panel's website dark too; in dark mode, text Chromium
 would turn light on a middle color (as Hacker News' bar and Purdue's square gold buttons), over a light photo under
 a link laid over its tile and on a light background picture in the page's own colors and readable on the screen,
@@ -202,13 +209,15 @@ reading Google's list of your accounts (both its forms) and which pages get whic
 headers, variables and @-moz-document parts and the pages they match, Stylus backups and files for importing into
 Stylus, `less` the LESS compiler against what less.js makes of the same LESS (and Catppuccin's library),
 `youtube-edit` YouTube's answers without their ads (its player data, a watch page's, Shorts' reels, the
-player's check), which answers those are, and which rules for it are taken (newer ones that follow what
-YouTube changed) and which refused, `catppuccin` a theme as Catppuccin's colors, the filters for them (as close as Catppuccin's own) and
+player's check), what a page's own tab changes in it, which answers those are, and which rules for it are taken (newer ones that follow what
+YouTube changed) and which refused, `youtube-ask` which requests for a video ask for no ads and how, and what comes of it when YouTube
+refuses, ignores it or sends nothing, `catppuccin` a theme as Catppuccin's colors, the filters for them (as close as Catppuccin's own) and
 Catppuccin's library with them in it, `recolor` Catppuccin for every site's colors (every way CSS writes a color
 read; what a background, text, a line and a shadow become in Mocha, in Latte and in Bifrost's themes, by lightness
 and hue; text readable on them; values rewritten: gradients, shadows, variables pointed at their twins, the numbers
 Bootstrap, shadcn and Tailwind keep in variables, url()s; icons in pictures and SVGs, logos kept, masks, the
-filter for a page drawn on a canvas), `domain-list` the ad
+filter for a page drawn on a canvas; what one page worked out taken in by the next), `readings` what's kept of big stylesheets
+(found again, over a new start too, by the same version only; a private window's in no file; its limits; cleared), `domain-list` the ad
 blocker's domain list made from HaGeZi's files, which sites are the same company's, and the bundled list with
 Bifrost's exceptions (what it blocks and what it leaves alone), `domain-set` that list's table (whole domains,
 exceptions, rules with a *; its file; for the bundled list, blocked or not as the filter engine it replaced has
@@ -261,19 +270,32 @@ new one.
 Settings → Look & feel → Glow is one light, in the theme's colors (its accent, its second accent and the third color of
 the window's aurora), and it marks where you are:
 
+- what you point at, or the keyboard is on: its name and its icon light up, in the window (buttons, tabs, menus' rows,
+  bookmarks, the launcher's results) and in Bifrost's pages, in the accent or in a color of its own (a tab group's, a
+  space's, a site's on the start page, a theme's; red for what deletes), and its icon moves the way it acts (reload turns, back
+  steps back); the edge of the card you're in is lit round the pointer, and the light goes along with it;
 - what you're on: the tab in front, the page you work in beside another, the field you type in, the setting you've
   changed, the section of Settings you're looking at;
 - what you opened: a menu, a popover, suggestions, the find bar and a notification have a lit edge; what waits for you
   (the launcher, a dialog, Ctrl+Tab's list) has three lights circling its edge;
-- what's going on: two lights run round the address bar while the page in front loads, once that has taken 0.3 seconds
-  (where there's no address bar on screen, a bar with a glow runs over the page instead); a notification's time runs out
-  along its foot; a button flashes once when its download is done or its page is bookmarked.
+- what's going on: two lights run round the address bar while the page in front loads, once that has taken 0.3 seconds, and
+  it flashes when the page is in (where there's no address bar on screen, a bar with a glow runs over the page instead); a
+  notification's time runs out along its foot; a tab that plays has bars that move; a button flashes once when its download
+  is done or its page is bookmarked;
+- what just happened, once: two lights run round what opened, from where you opened it, one each way; one goes across a tab
+  that opens in the background, and through the sidebar to the space you go to; the launcher's mark sends a ring out with
+  each key.
+
+Glow strength, under it, is how much of the color there is: Soft, Bright or Neon (`--glow-s` and `--glow-e` in
+common/base.css; the few looks everything lit is made of are functions there: `--lit-text`, `--lit-icon`, `--lit-ink`, which keeps lit
+letters at 4.5:1 or more on every theme, `--glow`, `--edge`). A name too long for its place still ends in dots, but isn't cut off where its
+light is: its box clips 16 pixels out (`overflow-clip-margin`).
 
 It goes to the next place from the last one (a tab's bar along the list, the edge of a split view from the side you came
 from), and what opens unrolls from where you opened it. A click counts from the first frame: only a copy of the panel's
 background unrolls, under what's in it (common/light.js `unroll`: what a clip hides can't be clicked).
 
-Nothing moves while the window waits. The lights turn only while what they circle is open and in use: left alone for 15
+Nothing moves while the window waits, but a playing tab's bars. The lights turn only while what they circle is open and in use: left alone for 15
 seconds, or with the window in the background, they rest. The compositor turns them (a layer turning under a
 ring-shaped mask), so nothing is painted again, and `tests/e2e/core.mjs` and `light.mjs` check what runs. (Lights
 round the whole page as it loads were tried: all of it is drawn again for every frame then, and on a computer without a
@@ -295,15 +317,54 @@ ring of 60 ticks that light up with the seconds, one step a second, and not at a
 
 How YouTube's ads are taken out is in `src/shared/youtube-rules.json`: which of its answers are held
 (`hold`), which kind each is (`answers`), what's done to each kind (`edits`: `rename` JSON keys, `prune` items
-from lists, `replace` a pattern in the player's script, `inside` the object a script names), and what's hidden
-and pressed in its pages (`page`). Bifrost looks at this file on `main` a minute after it starts and every six
+from lists, `replace` a pattern in the player's script, `inside` the object a script names), what's hidden
+and pressed in its pages and which of YouTube's own switches they get another way (`page`), and how a video is asked for
+without ads (`ask`). Bifrost looks at this file on `main` a minute after it starts and every six
 hours (and with Settings → Privacy & security → Update filter lists now), and takes a copy with a higher
 `version` at once, in tabs already open too. So when YouTube changes something (a key's name, an address, the
-wording of its player's check), change the file, raise `version` (the date and a count: 2026111601), run
-`node tests/unit/youtube-edit.test.mjs` and push to `main`: no new version of Bifrost is needed, and none is
+wording of its player's check, what a request has to say), change the file, raise `version` (the date and a count: 2026122701), run
+`node tests/unit/youtube-edit.test.mjs` and `youtube-ask.test.mjs`, and push to `main`: no new version of Bifrost is needed, and none is
 made (package.json hasn't changed). The rules are data, checked before they're used: a file with anything in
-it that a version of Bifrost doesn't know is refused whole, and that version keeps the rules it has. They
-only apply to YouTube's own sites.
+it that a version of Bifrost doesn't know is refused whole, and that version keeps the rules it has (`ask` and
+`page.switches`, new in 0.55.0, are passed over by older ones). They only apply to YouTube's own sites.
+
+A watch page you go to isn't held till all of it is there: YouTube sends its start at once and the rest, a megabyte with
+the player's data in it, up to half a second later, and nothing showed till then. Its own tab changes the data as the page's
+script hands it over, before anything of YouTube's has read it (`pageData` in src/preload/adblock.js, by the same `rename` rules:
+in the page's own world, a property that's ours till the script gives it its value and then the one the script would have made;
+youtube-edit.js `inPage` says whether the rules in use ask for no more than that, else pages are held as before). The script's text is
+left alone: it can still be on its way when it's first seen, and a page whose policy is Trusted Types won't run one that was changed then.
+A page asked for by the page you're on is still held. Measured on YouTube, in turn in one browser: a watch page's first paint
+812 → 648 ms, its search box 1268 → 1038, its video's title 1927 → 1710.
+
+Its videos are asked for without ads (`src/main/youtube-ask.js`; Settings → Privacy & security → Start YouTube videos
+right away). YouTube chooses a video's ads as it answers for its data, and its servers then hold the video back for
+about as long as they'd have played, whether anything plays them or not, so with the ads only taken out of the answer
+a video starts seconds late. The request says none are wanted instead: a few bytes after its own `params`
+(`ask.params`, in the order they're tried: the first is what ad blockers' lists use too, the second half of it). What
+comes back is the same but for the ads and three things (compared field by field on YouTube), which are put right: it
+says to start without sound, it doesn't say the small player is allowed, and the player would tell YouTube the video
+had played by itself rather than that you opened it (your history, where you stopped); what it tells is what it told
+before. A request is only changed once YouTube has put ads in an answer (never for Premium), and not for Shorts or
+previews.
+
+The answer is looked at before the page gets it: one that isn't OK is asked for again as the page made it, one with
+ads all the same the next way (a redirect to the same address, held again as it goes out, so the page only sees the
+last answer), and a way that fails for two videos in a row isn't used again till the next start. A video that then
+gets nothing at all for 7 seconds is loaded again, asked for another way. A video opened by its address has its data
+in its page, where nothing could be asked: its player loads it again as soon as it's ready, unless some of it has come
+by then, and if YouTube won't answer for it a second time the player gets what the page had. With no way left, all is
+as it was before: the ads taken out, the start late.
+
+And they're asked for by themselves (`page.switches`: YouTube's own `web_streaming_watch`, off). It would otherwise
+answer a click with the video's data and the rest of the page in one: the video's part there in under a tenth of a
+second and the rest half a second later, and an answer can only be held whole.
+
+Measured on YouTube, 0.54.0's way and this in turn in one browser, 19 times each, with the one video it gives a test
+machine without signing in: from the click till it plays, 1.2 to 1.7 seconds in 0.54.0, or 5.2 to 14.8 when YouTube
+held it back (7 of the 19), and 0.4 to 0.7 now, every time (0.4 to 0.8 with YouTube left as it is, when it had no ad
+to show); opened by its address, 1.1 to 2.0, or 5.2 to 10.4 when held back (7 again), and 1.1 to 3.1 now, half of them
+within 1.6.
 
 How fast (medians over several runs; compare two versions one after the other on the same machine, the
 numbers move with what else it's doing):
@@ -458,11 +519,19 @@ end of a short page is the body's background, as CSS draws it: those points were
 its styles are as they were). A frame from another site looks too, once it's shown (a menu has no size until
 then): Google's account menu is one, in every Google page, and Catppuccin's Google style is for it, written for
 the menu Google had before, so it stayed white. Then that site's frames are turned too ("frame:" and the site in
-styles-missed.json), and its own pages are left to the style (Google's search pages, which it does well). What a
-big stylesheet's rules come to is kept in the main process
-(per site, up to 400 stylesheets or 40 MB), so the next page that uses it doesn't read it again: a site's own file
-by its address and size, and only when it came from the browser's cache (one downloaded fresh is read again and
-replaces it); a `<style>` or another site's stylesheet by a hash of all of its text.
+styles-missed.json), and its own pages are left to the style (Google's search pages, which it does well).
+
+Reading a big stylesheet is most of the time this takes: YouTube's is 3.2 MB, 22,000 rules, a quarter of a second of its
+page. So what its rules come to is kept (`src/main/readings.js`: per site, up to 400 stylesheets or 40 MB, in memory and in the
+profile's Readings folder, which goes with cached files; a private window's in memory only), and the next page that uses
+it doesn't read it again: a site's own file by its address, how many rules it has, what three of them say and its size, and
+only when it came from the browser's cache (one downloaded fresh is read again and replaces it); a `<style>` or another
+site's stylesheet by a hash of all of its text. A page can't always say at once whether it had the file (its timing is a moment
+late, and has its first 250 files only): then what's kept is used, and it's read again if it turns out to have been
+downloaded. What the site's values became in the palette is kept with it, and the icons an earlier page asked for come at once,
+so a stylesheet is written once and not again with its icons in. Measured on YouTube, 0.54.0's way and this in turn in one
+browser: its home page's first paint 528 → 388 ms, a watch page's 928 → 692, the search box there 1508 → 1143 (as a page
+without all this: 404, 648 and 1038).
 
 Behind every website (tabs and the side panel's) is the color it would have: Chromium's dark gray in dark mode,
 Catppuccin's base in Catppuccin for every site, white otherwise. A page with no background of its own showed the

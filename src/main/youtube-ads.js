@@ -10,29 +10,51 @@
 // Off with the ad blocker or "Block YouTube ads" off, or YouTube allowed in the ad blocker. A tab with DevTools
 // open has no session for this while they're open: an ad there is skipped in the page instead
 // (preload/adblock.js), as it is in a YouTube player embedded in another site.
+// A video's data is also asked for without ads in the first place (youtube-ask.js says how, and why: the video
+// starts at once): its request is held as it goes out and gets a few bytes more, and an answer the page should
+// not have is asked for again, unseen by it.
 const { app } = require('electron');
 const ctx = require('./context');
 const TD = require('./tab-debugger');
 const { compile } = require('./youtube-edit');
+const { Asking } = require('./youtube-ask');
 
 // Which answers are held and what becomes of them: the rules in use (youtube-rules.js keeps them up to date;
 // the built-in ones, without it).
 let builtin = null;
 const rules = () => (ctx.youtubeRules ? ctx.youtubeRules.current() : builtin || (builtin = compile(require('../shared/youtube-rules.json'))));
-// The answers held: YouTube's player data, Shorts' reels, its watch pages and playlists, the player's script
-// (as the rules say), from YouTube's own sites.
-const patterns = () => ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com']
-  .flatMap((d) => rules().hold.map((p) => `*${d}${p}`))
-  .map((urlPattern) => ({ urlPattern, requestStage: 'Response' }));
+// The answers held: YouTube's player data, Shorts' reels, the player's script (as the rules say), from YouTube's own sites;
+// and its watch pages and playlists, when the page you're on asks for one. One you go to isn't held: YouTube sends the start
+// of it at once and the rest up to half a second later, and its own tab changes what's in it as it comes (preload/adblock.js
+// pageData). (Unless the rules ask for more than that can do: youtube-edit.js inPage.)
+// And YouTube's requests for a video's data, as they go out.
+function patterns() {
+  const R = rules();
+  return ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com'].flatMap((d) => R.hold.flatMap(({ pattern, page }) => {
+    const held = { urlPattern: `*${d}${pattern}`, requestStage: 'Response' };
+    return page && R.inPage ? ['XHR', 'Fetch'].map((resourceType) => Object.assign({ resourceType }, held)) : [held];
+  })).concat(asksToo() ? R.ask.requests.map((pattern) => ({ urlPattern: `*youtube.com${pattern}`, requestStage: 'Request' })) : []);
+}
 const MAX_BODY = 16 * 1024 * 1024;
 // A page on YouTube (its short links included: a tab going to one is going to YouTube).
 const YT_PAGE = /^https?:\/\/([^/?#@]*\.)?(youtube\.com|youtube-nocookie\.com|youtubekids\.com|youtu\.be)(:\d+)?([/?#]|$)/i;
 
 const tabs = new Map();   // webContents id -> { wc, on }
 
+const setting = () => (ctx.settings && ctx.settings.get('privacy.adblock')) || {};
 function wanted() {
-  const a = (ctx.settings && ctx.settings.get('privacy.adblock')) || {};
+  const a = setting();
   return a.enabled !== false && a.youtubeSkip !== false;
+}
+// Videos asked for without ads: with the setting on, and rules that say how.
+const asksToo = () => !!rules().ask && setting().youtubeAsk !== false;
+const asking = new WeakMap();     // session -> what's known of its YouTube's answers (youtube-ask.js)
+function askingFor(wc) {
+  const ses = wc.session;
+  let a = asking.get(ses);
+  if (!a) asking.set(ses, (a = new Asking()));
+  a.use(asksToo() ? rules().ask : null);
+  return a;
 }
 
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ''; } };
@@ -48,26 +70,52 @@ const header = (headers, name) => {
   return h ? h.value : '';
 };
 
-// A YouTube answer, held as it arrives: on to the page, changed or as it came. Anything going wrong sends it on
-// as it came (a page waiting on an answer that never comes would be worse than an ad).
+// The body a request goes out with, all of it, or null (none, or not to be had).
+function bodyOf(request) {
+  const parts = (request && request.postDataEntries) || [];
+  return parts.length && parts.every((x) => typeof x.bytes === 'string') ? Buffer.concat(parts.map((x) => Buffer.from(x.bytes, 'base64'))) : null;
+}
+const pathOf = (url) => { try { return new URL(url).pathname; } catch { return ''; } };
+// A request for a video's data, from a page where ads are blocked.
+const forVideo = (url, page) => asksToo() && wanted() && /(^|\.)youtube\.com$/i.test(hostOf(url)) && rules().ask.path.test(pathOf(url)) && !allowed(page);
+
+// A YouTube answer, held as it arrives: on to the page, changed or as it came. (And a request for a video's data, held as
+// it goes out: the same.) Anything going wrong sends it on as it came (a page waiting on an answer that never comes would
+// be worse than an ad).
 async function paused(t, p) {
   const wc = t.wc;
   const send = (method, args) => wc.debugger.sendCommand(method, args);
   const onAsItCame = () => send('Fetch.continueRequest', { requestId: p.requestId }).catch(() => {});
+  const id = p.networkId || p.requestId;    // (the same when it's asked again)
   try {
     const status = Number(p.responseStatusCode) || 0;
     const url = (p.request && p.request.url) || '';
+    if (!status && !p.responseErrorReason) {
+      const body = forVideo(url, wc.getURL()) ? askingFor(wc).out(id, bodyOf(p.request), pathOf(wc.getURL())) : null;
+      if (!body) return onAsItCame();
+      return await send('Fetch.continueRequest', { requestId: p.requestId, postData: body.toString('base64') });
+    }
     // (a page is a page whoever asks for it)
     const page = p.resourceType === 'Document' || /^\s*text\/html/i.test(header(p.responseHeaders, 'content-type'));
     const R = rules();
     const kind = !p.responseErrorReason && status >= 200 && status < 300 && status !== 204 ? R.kindOf(url, page ? 'Document' : p.resourceType) : '';
+    const A = askingFor(wc), ours = A.jobs.has(id);
+    if (ours && p.responseErrorReason) A.gone(id);
     // (the site you're on: for a page, the one it is)
-    if (!kind || !wanted() || allowed(page ? url : wc.getURL())) return onAsItCame();
-    if (Number(header(p.responseHeaders, 'content-length')) > MAX_BODY) return onAsItCame();
-    const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId: p.requestId });
-    const text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
-    if (text.length > MAX_BODY) return onAsItCame();
-    const out = R.edit(kind, text);
+    if ((!kind && !(ours && status >= 400)) || !wanted() || allowed(page ? url : wc.getURL())) return onAsItCame();
+    let text = '';
+    if (kind) {
+      if (Number(header(p.responseHeaders, 'content-length')) > MAX_BODY) return onAsItCame();
+      const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId: p.requestId });
+      text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
+      if (text.length > MAX_BODY) return onAsItCame();
+    }
+    const asked = ours ? A.back(id, status, text) : null;
+    // Asked for again: sent back to the same address, which holds it as it goes out once more (above), with all it had
+    // but its body. The page is still waiting for its first answer.
+    if (asked && asked.again) return await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: 307, responseHeaders: [{ name: 'Location', value: url }], body: Buffer.from(' ').toString('base64') });
+    if (!kind) return onAsItCame();
+    const out = R.edit(kind, asked ? asked.text : text);
     if (out === text) return onAsItCame();
     // (the body as the page will read it: not compressed, its length its own)
     const headers = (p.responseHeaders || []).filter((h) => !/^(content-length|content-encoding)$/i.test(h.name));
@@ -137,22 +185,30 @@ function setUp(wc) {
 
 function init() {
   app.on('web-contents-created', (_e, wc) => { if (wc.getType() === 'webview') setUp(wc); });
+  // What's held changed (a setting, newer rules): the tabs on YouTube hold that, from their next request on.
+  const again = () => {
+    for (const t of tabs.values()) {
+      if (!t.on || t.wc.isDestroyed()) continue;
+      try { if (t.wc.debugger.isAttached()) t.wc.debugger.sendCommand('Fetch.enable', { patterns: patterns() }).catch(() => {}); } catch { /* gone */ }
+    }
+  };
   ctx.settings.on('changed', ({ path: p }) => {
     if (p && !p.startsWith('privacy')) return;
     for (const t of tabs.values()) sync(t);
+    if (!p || p.startsWith('privacy.adblock.youtubeAsk')) again();
   });
-  // Newer rules: the tabs on YouTube hold what those say, from their next request on.
-  if (ctx.youtubeRules) {
-    ctx.youtubeRules.on('changed', () => {
-      for (const t of tabs.values()) {
-        if (!t.on || t.wc.isDestroyed()) continue;
-        try { if (t.wc.debugger.isAttached()) t.wc.debugger.sendCommand('Fetch.enable', { patterns: patterns() }).catch(() => {}); } catch { /* gone */ }
-      }
-    });
-  }
+  if (ctx.youtubeRules) ctx.youtubeRules.on('changed', again);
 }
 
-// (for the tests: whether a tab's answers are being held)
+// Whether a tab's answers are being held.
 const isOn = (wc) => { const t = wc && tabs.get(wc.id); return !!(t && t.on); };
 
-module.exports = { init, patterns, isOn };
+// What a YouTube page's own side says of a video (preload/adblock.js): it came with ads in the page itself ('ads', and its data
+// without them), or its data came and then nothing of the video ('stuck'). Whether to have the player load it again.
+function tell(wc, what, video, data) {
+  if (!isOn(wc) || !asksToo() || typeof video !== 'string' || !/^[\w-]{1,40}$/.test(video)) return false;
+  const a = askingFor(wc);
+  return what === 'ads' ? a.hadAds(video, data) : what === 'stuck' ? a.stuck(video) : false;
+}
+
+module.exports = { init, patterns, isOn, tell, askingFor };

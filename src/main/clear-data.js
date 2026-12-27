@@ -22,6 +22,7 @@ async function clear(what, since = 0, { local = false } = {}) {
     await ses.clearCodeCaches({}).catch(() => {});
     await ses.clearHostResolverCache().catch(() => {});
     if (!since) ctx.db.clearSiteIcons();
+    if (ctx.webStyles && ctx.webStyles.readings) await ctx.webStyles.readings.clear();
     done.push('cache');
   }
   if (what.downloads) { ctx.db.clearDownloads(); done.push('downloads'); }

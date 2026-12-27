@@ -1,7 +1,7 @@
 // Bifrost — shared runtime for the internal pages (bifrost://settings, history, bookmarks…):
 // theme and animation settings, settings access, and the components shared with the window UI.
 import { h, setAnimConfig, setupRipples } from './util.js';
-import { glowClasses, glide } from './light.js';
+import { glowClasses, glide, follow } from './light.js';
 
 export * from './util.js';
 export { icon, iconHTML, ICONS } from './icons.js';
@@ -9,7 +9,7 @@ export { showMenu, popover, place, closeMenus, closePopovers } from './menus.js'
 export { dialog, confirmDialog, promptDialog, toast } from './dialogs.js';
 
 export const wb = window.wb;
-export const page = { settings: null, defaults: null, systemDark: true };
+export const page = { settings: null, defaults: null, systemDark: true, card: true };
 const root = document.documentElement;
 const reducedMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
 const darkMQ = window.matchMedia('(prefers-color-scheme: dark)');
@@ -46,11 +46,12 @@ export function applyTheme() {
   root.dataset.animStyle = an.style || 'smooth';
   for (const k of ['buttons', 'internalPages', 'ripple', 'menus']) root.classList.toggle('no-' + k, enabled && an[k] === false);
   setAnimConfig(an, reduced, { off: !p.animations });
-  glowClasses(root, a.glow, { moves: enabled, plain: !!p.lowVisuals });
+  glowClasses(root, a.glow, { moves: enabled && page.card, plain: !!p.lowVisuals, strength: a.glowStrength });
 }
 
 // Loads settings, applies the theme and keeps it in step. Returns the settings.
-export async function boot({ title, onSettings } = {}) {
+// lit: a selector, for the cards whose edge is lit round the pointer (light.js follow).
+export async function boot({ title, onSettings, lit = '.card' } = {}) {
   if (!document.getElementById('overlay-root')) document.body.append(h('div#overlay-root'));
   page.systemDark = darkMQ.matches;
   page.settings = await wb.invoke('settings:get');
@@ -67,6 +68,9 @@ export async function boot({ title, onSettings } = {}) {
   // (in a window, or a page, that isn't the one in use, lights that circle rest: base.css)
   for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => root.classList.toggle('blurred', !document.hasFocus()));
   setupRipples();
+  if (lit) follow(lit);
+  // (once the page is there: without a graphics card its lights hold still)
+  requestIdleCallback(() => { wb.invoke('graphics-card').then((on) => { if (on === false) { page.card = false; applyTheme(); } }).catch(() => { /* as if there were */ }); });
   requestAnimationFrame(() => root.classList.add('ready'));
   return page.settings;
 }

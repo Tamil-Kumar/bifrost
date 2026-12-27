@@ -12,7 +12,7 @@ function themeCard(key) {
   const prev = t
     ? h('div.w-prev', { style: { background: t.mantle } }, h('i', { style: { background: t.accent } }), h('div', { style: { background: t.base } }, h('b', { style: { background: t.text } }), h('b', { style: { background: t.overlay } })))
     : h('div.w-prev.auto');
-  const b = h('button.w-theme' + (get('appearance.theme') === key ? '.on' : ''), { type: 'button', onclick: () => { set('appearance.theme', key); for (const x of b.parentElement.children) x.classList.toggle('on', x === b); } },
+  const b = h('button.w-theme' + (get('appearance.theme') === key ? '.on' : ''), { type: 'button', style: t ? { '--tc': t.accent } : null, onclick: () => { set('appearance.theme', key); for (const x of b.parentElement.children) x.classList.toggle('on', x === b); } },
     prev, h('span', null, t ? t.name : 'Match the system'));
   return b;
 }
@@ -135,7 +135,7 @@ async function finish() {
   location.href = 'bifrost://newtab/';
 }
 
-await boot({ title: 'Welcome to Bifrost' });
+await boot({ title: 'Welcome to Bifrost', lit: '.w-theme, .w-layout, .w-import' });
 stage = h('main.w');
 document.body.append(h('div#w-bg'), stage);
 go(0);

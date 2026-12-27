@@ -61,7 +61,7 @@ async function render() {
   grid.replaceChildren(...list.map(card));
 }
 
-await boot({ title: 'Extensions' });
+await boot({ title: 'Extensions', lit: '.card, .ext' });
 search = h('input.field', { type: 'search', placeholder: 'Search extensions', spellcheck: 'false' });
 const storeInput = h('input.field', { type: 'text', placeholder: 'Paste a Chrome Web Store link or extension ID', spellcheck: 'false' });
 const storeBtn = h('button.btn.primary', { type: 'button' }, icon('plus'), 'Install');

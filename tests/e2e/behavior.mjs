@@ -198,7 +198,7 @@ try {
     await open(site.url + '/sound.html'); await sleep(2500);
     const audible = await t.ui(() => window.__wbTest.state.tabs.some((tb) => tb.audible));
     if (!audible) { console.log('    (no sound device here: the tab never becomes audible; checked the setting’s wiring only)'); }
-    const speaker = () => t.ui(() => { const tb = window.__wbTest.state.tabs.find((x) => /sound\.html/.test(x.url)); const el = document.querySelector(`.tab[data-id="${tb.id}"] .tab-audio`); return el ? el.childElementCount : -1; });
+    const speaker = () => t.ui(() => { const tb = window.__wbTest.state.tabs.find((x) => /sound\.html/.test(x.url)); const el = document.querySelector(`.tab[data-id="${tb.id}"] .tab-audio`); return el ? el.querySelectorAll('svg').length : -1; });
     if (audible) assert(await speaker() === 1, 'no speaker on a tab playing sound');
     await set('tabs.showAudioIndicator', false); await sleep(400);
     assert(await speaker() === 0, 'the speaker is still there with the setting off');
@@ -652,7 +652,10 @@ try {
     await t.ui((text) => window.__wbTest.command('launcher', { text }), text);
     await t.until(() => document.querySelectorAll('.launcher .rrow').length || 0, null, 4000, 'the launcher’s results');
     await sleep(250);
+    await still();
   };
+  // (it comes in from a few pixels away: where its rows are, once it's there)
+  const still = () => t.ui(() => { const p = document.querySelector('.launcher'); return p ? Promise.all(p.getAnimations().map((a) => a.finished.catch(() => null))).then(() => true) : true; });
   // (a launcher fading out takes no input: closed)
   const lOpen = () => t.ui(() => !!document.querySelector('.launcher-layer:not(.closing)'));
   const DEF_L = await t.main(() => global.__require('../shared/defaults').DEFAULTS.launcher);
@@ -868,6 +871,7 @@ try {
       // Picking with the mouse, from a tab in a split: the pick joins that split.
       await t.ui(() => window.__wbTest.command('splitPick'));
       const rows = await pickTabs('the tabs to pick from, again');
+      await still();
       assert(!rows.some((r) => sp[0].includes(r.tab)), 'tabs already in the split are offered: ' + JSON.stringify(rows));
       // (the last one offered: any tab will do)
       const c = await t.ui(() => { const el = [...document.querySelectorAll('.launcher .rrow')].pop(); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2, tab: el.dataset.tab }; });
@@ -1254,8 +1258,8 @@ try {
       // Pointing at one: the same, a moment later (passing over the rest doesn't run them through the box).
       await openL(''); await type('zeb'); await sleep(600);
       let p = await rowAt('zebra print');
-      // (as a hand goes there, from outside the window: slower and slower)
-      for (let k = 1; k <= 14; k++) { const left = (1 - k / 14) ** 3; await x.move(p.x + (700 - p.x) * left, p.y + (1040 - p.y) * left); await sleep(9); }
+      // (as a hand goes there, from outside the window, in half a second: slower and slower)
+      for (let k = 1; k <= 20; k++) { const left = (1 - k / 20) ** 3; await x.move(p.x + (700 - p.x) * left, p.y + (1040 - p.y) * left); await sleep(20); }
       await sleep(250);
       want(await now(), 'zebra print', 'pointing at it');
       // Typing with the pointer still there: it's yours again, whatever comes up under the pointer; nor does a nudge change it.

@@ -278,7 +278,100 @@ const ytPageAds = (list) => (Array.isArray(list) ? list : []).filter(selectorOk)
 // A reel in the Shorts player that is an ad (its content is an ad slot).
 const AD_REEL = ':scope > :is(:has(> ytd-ad-slot-renderer), .ytd-shorts:has(> .ytd-reel-video-renderer > ytd-ad-slot-renderer))';
 
+// A watch page has its video's data written in it (ytInitialPlayerResponse = {…}, in a script), ads and all, and any page of YouTube's own
+// site starts with its settings (ytcfg.set({…}), its switches among them). Both are changed as the page's scripts hand them over, before
+// anything of YouTube's has read them, so a page is never held back till all of it is there. In the page's own world, before its scripts: until
+// the page has given these a value they're ours to hear of, and from then on they're what its scripts would have made of them.
+//  parts: what's renamed in what a script gives a name ([{ after, rename: [{ keys, to }] }], the same rules as main/youtube-edit.js follows for
+//         the answers it holds);
+//  switches: which of its switches are set another way ([{ name, to }]);
+//  ads, onAds: told when the video's data came with ads chosen for it (the keys they're under): its id, and that data without them.
+function pageData(parts, switches, ads, onAds) {
+  const isObject = (v) => !!v && typeof v === 'object';
+  // The property a page's own "var name = …" makes, kept from it till hear() has seen what it's given and says that's the one.
+  const once = (name, hear) => {
+    if (Object.getOwnPropertyDescriptor(window, name)) return;
+    let value;
+    const settle = () => Object.defineProperty(window, name, { value, writable: true, enumerable: true, configurable: false });
+    Object.defineProperty(window, name, {
+      configurable: true, enumerable: true, get: () => value,
+      set: (v) => { value = v; let done = true; try { done = hear(v); } catch { /* as it came */ } if (done) settle(); },
+    });
+    // (never given one)
+    window.addEventListener('DOMContentLoaded', () => {
+      const d = Object.getOwnPropertyDescriptor(window, name);
+      if (!d || !d.get) return;
+      if (value === undefined) delete window[name]; else settle();
+    }, { once: true });
+  };
+  const rename = (o, list, depth) => {
+    if (!isObject(o) || depth > 40) return;
+    if (Array.isArray(o)) { for (const x of o) rename(x, list, depth + 1); return; }
+    for (const key of Object.keys(o)) {
+      const to = list.get(key);
+      if (to) { const v = o[key]; delete o[key]; o[to] = v; } else rename(o[key], list, depth + 1);
+    }
+  };
+  const chosen = (v) => (Array.isArray(v) ? v.length > 0 : isObject(v));
+  for (const part of parts || []) {
+    const list = new Map(part.rename.flatMap((e) => e.keys.map((k) => [k, e.to])));
+    once(part.after, (v) => {
+      if (!isObject(v)) return false;       // (it's declared empty first)
+      const of = v.videoDetails && v.videoDetails.videoId, fine = v.playabilityStatus && v.playabilityStatus.status === 'OK';
+      const had = onAds && of && fine && (ads || []).some((k) => chosen(v[k]));
+      rename(v, list, 0);
+      if (had) onAds(String(of), JSON.stringify(v));
+      return true;
+    });
+  }
+  if (switches && switches.length) {
+    once('ytcfg', (cfg) => {
+      if (!isObject(cfg) || typeof cfg.set !== 'function') return true;
+      const set = cfg.set;
+      cfg.set = function (first, second) {
+        const flags = isObject(first) ? first.EXPERIMENT_FLAGS : first === 'EXPERIMENT_FLAGS' ? second : null;
+        if (isObject(flags)) { cfg.set = set; for (const s of switches) if (flags[s.name] === !s.to) flags[s.name] = s.to; }
+        return set.apply(this, arguments);
+      };
+      return true;
+    });
+  }
+}
+
+// In the page's own world, where the player's methods are: has it load the video it has over again, from where it was to start, as
+// soon as it can and you're looking. (It asks YouTube for the video's data again then, and that request asks for no ads: main/youtube-ask.js.)
+// Not when it's playing or paused by now, or has some of the video already, or the page has gone on to another.
+function loadAgain(id) {
+  let turns = 0;
+  const later = () => {
+    if (!document.hidden) return void setTimeout(look, 25);
+    document.addEventListener('visibilitychange', () => { turns = 0; setTimeout(look, 0); }, { once: true });
+  };
+  const look = () => {
+    try {
+      if (new URLSearchParams(location.search).get('v') !== id || ++turns > 2400) return;
+      const p = document.getElementById('movie_player');
+      const data = p && typeof p.getPlayerResponse === 'function' && typeof p.loadVideoById === 'function' ? p.getPlayerResponse() : null;
+      if (document.hidden || !data || !data.videoDetails || data.videoDetails.videoId !== id) return later();
+      const video = p.querySelector('video'), state = p.getPlayerState();
+      if (state === 0 || state === 1 || state === 2 || (video && video.buffered.length)) return;
+      const from = data.playerConfig && data.playerConfig.playbackStartConfig;
+      const at = Math.max(Number(from && from.startSeconds) || 0, Number(p.getCurrentTime()) || 0);
+      if (at > 0.5 && !data.videoDetails.isLive) p.loadVideoById(id, at); else p.loadVideoById(id);
+      // (loaded, once in a while the player waits to be told to play)
+      setTimeout(() => { try { if (p.getPlayerState() === 5 && !document.hidden && new URLSearchParams(location.search).get('v') === id) p.playVideo(); } catch { /* as it is */ } }, 1500);
+    } catch { /* as it is */ }
+  };
+  look();
+}
+
 function youtubeAds(opts) {
+  // (main/youtube-ads.js says whether there's a point: a way left to ask for a video without ads)
+  const again = (what, id, data) => ipcRenderer.invoke('bifrost-adblock:youtube', what, id, data)
+    .then((yes) => { if (yes) contextBridge.executeInMainWorld({ func: loadAgain, args: [id] }); }).catch(() => {});
+  if (opts && (opts.data || opts.switches) && document.readyState === 'loading') {
+    try { contextBridge.executeInMainWorld({ func: pageData, args: [opts.data, opts.switches, opts.ask, (id, data) => { again('ads', id, data); }] }); } catch { /* as it came */ }
+  }
   try { webFrame.insertCSS(YT_COVER + (opts && opts.hide === false ? '' : ytPageAds(opts && opts.pageAds)), { cssOrigin: 'user' }); } catch { /* frame gone */ }
   quietDetection();
   // An ad's "Skip" button, under the names the rules give it ("page.skip").
@@ -362,7 +455,18 @@ function youtubeAds(opts) {
     if (next) next.click();
     else if (on.nextElementSibling) on.nextElementSibling.scrollIntoView({ block: 'start' });
   };
+  // A video that wants to play and gets nothing at all, for so long that its servers aren't sending it (they do hold one back that was
+  // asked for in a way they've stopped honoring): it's asked for another way, once for each.
+  const DRY_MS = (opts && opts.dryMs) || 7000;
+  let dry = { id: '', since: 0 };
+  const thirsty = () => {
+    const v = location.pathname === '/watch' && !document.hidden && navigator.onLine ? document.querySelector('#movie_player video') : null;
+    const id = v && !v.paused && !v.ended && v.readyState === 0 && !v.buffered.length ? new URLSearchParams(location.search).get('v') || '' : '';
+    if (id !== dry.id) dry = { id, since: Date.now() };
+    else if (id && Date.now() - dry.since > DRY_MS) { dry.since = Date.now(); again('stuck', id); }
+  };
   const tick = () => {
+    if (opts && opts.ask) thirsty();
     const list = document.querySelectorAll(PLAYERS);
     let ads = false;
     const off = new Set();

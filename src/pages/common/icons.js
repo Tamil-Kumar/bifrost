@@ -115,11 +115,14 @@ const P = {
 
 const NS = 'http://www.w3.org/2000/svg';
 
+// (which one it is, for what it does when you point at it: base.css)
+const names = (name) => 'i i-' + name + (name === 'dotsH' ? ' i-dots' : '');
+
 export function icon(name, cls = '') {
   const svg = document.createElementNS(NS, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'i' + (name === 'dots' || name === 'dotsH' ? ' i-dots' : '') + (cls ? ' ' + cls : ''));
+  svg.setAttribute('class', names(name) + (cls ? ' ' + cls : ''));
   const p = document.createElementNS(NS, 'path');
   p.setAttribute('d', P[name] || P.globe);
   svg.appendChild(p);
@@ -127,7 +130,7 @@ export function icon(name, cls = '') {
 }
 
 export function iconHTML(name) {
-  return `<svg viewBox="0 0 24 24" aria-hidden="true" class="i${name === 'dots' || name === 'dotsH' ? ' i-dots' : ''}"><path d="${P[name] || P.globe}"/></svg>`;
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" class="${names(name)}"><path d="${P[name] || P.globe}"/></svg>`;
 }
 
 export const ICONS = P;

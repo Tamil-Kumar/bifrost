@@ -2,6 +2,8 @@
 // the player's data, a watch page's own, Shorts' reels, the player's script; what each answer is; what's left
 // alone; and what rules are taken (newer ones come from the repository: only ones that pass these checks).
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +83,53 @@ check('the built-in rules: a version that says when they’re from, and everythi
 ], [true, true, true, true, true, true, true]);
 check('an answer of a kind the rules don’t have: as it was', R.edit('nothing', '{"adSlots":[1]}'), '{"adSlots":[1]}');
 
+// A page isn't held: its own tab changes the player's data in it as it comes (preload/adblock.js pageData), as this would have.
+check('what’s done to a page can be done by its own tab, and which patterns are for pages', [
+  R.inPage, R.hold.filter((h) => h.page).map((h) => h.pattern), R.hold.filter((h) => !h.page).length,
+], [[{ after: 'ytInitialPlayerResponse', rename: [{ keys: ['adPlacements', 'adSlots', 'playerAds'], to: 'no_ads' }] }], ['/watch?*', '/playlist?*'], 4]);
+check('…unless the rules ask for more than that: then it’s held', [
+  ((r) => { r.edits.page.push({ do: 'rename', keys: ['x'], to: 'y' }); return E.compile(r).inPage; })(copy()),
+  ((r) => { r.edits.page[0].edits.push({ do: 'replace', has: 'a', find: 'a', with: 'b' }); return E.compile(r).inPage; })(copy()),
+  ((r) => { r.edits.page[0].after = 'yt.data'; return E.compile(r).inPage; })(copy()),
+], [null, null, null]);
+{
+  const preload = fs.readFileSync(new URL('../../src/preload/adblock.js', import.meta.url), 'utf8');
+  const src = preload.slice(preload.indexOf('function pageData('), preload.indexOf('// In the page\'s own world, where the player\'s methods are'));
+  // A page: this first, then its scripts, one after another; then the page is all there.
+  const page = (what, scripts) => {
+    const w = vm.createContext({});
+    vm.runInContext('globalThis.window = globalThis; const later = []; globalThis.addEventListener = (n, f) => { if (n === "DOMContentLoaded") later.push(f); };', w);
+    const told = [];
+    w.what = Object.assign({ parts: null, switches: null, ads: null }, what, { told: (id, data) => told.push([id, data]) });
+    vm.runInContext(src + '; pageData(what.parts, what.switches, what.ads, what.told); delete globalThis.what;', w);
+    const during = scripts.map((x) => { vm.runInContext(x, w); return vm.runInContext('Object.getOwnPropertyNames(globalThis).filter((k) => { const d = Object.getOwnPropertyDescriptor(globalThis, k); return !!d.get; }).join()', w); });
+    vm.runInContext('for (const f of later) f();', w);
+    return { get: (code) => JSON.parse(vm.runInContext('JSON.stringify(' + code + ')', w) || 'null'), told, during };
+  };
+  const both = (x) => { const as = page({ parts: R.inPage }, [x]).get('[globalThis.ytInitialPlayerResponse, globalThis.ytInitialData]'); const held = vm.createContext({}); vm.runInContext('globalThis.window = globalThis;', held); vm.runInContext(R.edit('page', x), held); return JSON.stringify(as) === vm.runInContext('JSON.stringify([globalThis.ytInitialPlayerResponse, globalThis.ytInitialData])', held); };
+  const data = 'var a = 1; var ytInitialPlayerResponse = {"v":{"adSlots":[1]},"title":"\\"adSlots\\":","adPlacements":[{"t":"}{\\"adSlots\\": x"}]};var ytInitialData = {"adSlots":["kept"]};';
+  check('in the page, as it would be here: strings, deeper ones, and nothing outside', [data, 'var ytInitialData = {"adSlots":1};', 'window.ytInitialPlayerResponse={"x":1}', 'var ytInitialPlayerResponse = {"list":[{"playerAds":{}},[{"adSlots":2}]]};'].map(both), [true, true, true, true]);
+  const empty = page({ parts: R.inPage }, ['var ytInitialPlayerResponse = null;', 'var ytInitialPlayerResponse = {"adSlots":[1],"a":2};var ytInitialData = {};', 'ytInitialPlayerResponse = {"adSlots":[3]}']);
+  check('…declared empty first, then given; what the page does with it after is its own', [empty.get('ytInitialPlayerResponse'), empty.during], [{ adSlots: [3] }, ['ytInitialPlayerResponse', '', '']]);
+  check('…and it’s the same kind of property as the page’s own would have been', [page({ parts: R.inPage }, [data]), page({ parts: R.inPage }, ['var ytInitialPlayerResponse = null;'])].map((p) => p.get('[Object.getOwnPropertyDescriptor(globalThis, "ytInitialPlayerResponse")].map((d) => [!!d.get, d.writable, d.enumerable, d.configurable])[0]')), [[false, true, true, false], [false, true, true, false]]);
+  check('…one that never comes leaves nothing behind', page({ parts: R.inPage }, ['var other = 1;']).get('"ytInitialPlayerResponse" in globalThis'), false);
+  // Its settings, in any of its pages: some of its switches another way.
+  const CFG = 'var ytcfg={d:function(){return ytcfg.data_||(ytcfg.data_={})},get:function(k){return ytcfg.d()[k]},set:function(){var a=arguments;if(a.length>1)ytcfg.d()[a[0]]=a[1];else{var k;for(k in a[0])ytcfg.d()[k]=a[0][k]}}};window.ytcfg.set("EMERGENCY_BASE_URL","/x");window.__set=ytcfg.set;';
+  const settings = (on) => `ytcfg.set({"CLIENT_NAME":"WEB","EXPERIMENT_FLAGS":{"a_flag":true,"web_streaming_watch":${on},"web_streaming_watch_other":true},"n":1});`;
+  const flags = 'ytcfg.get("EXPERIMENT_FLAGS")', OFF = { a_flag: true, web_streaming_watch: false, web_streaming_watch_other: true };
+  const one = page({ switches: R.page.switches }, [CFG, settings(true), 'window.__after = ytcfg.set !== window.__set;']);
+  check('a page’s switches: the one the rules say, before anything has read it, and no other; its settings’ own function is back after', [one.get(flags), one.get('[ytcfg.get("EMERGENCY_BASE_URL"), ytcfg.get("CLIENT_NAME"), ytcfg.get("n"), window.__after]'), one.during], [OFF, ['/x', 'WEB', 1, true], ['', '', '']]);
+  check('…off already, set by itself, or not there: as they are', [
+    page({ switches: R.page.switches }, [CFG, settings(false)]).get(flags), page({ switches: R.page.switches }, [CFG, 'ytcfg.set("EXPERIMENT_FLAGS",{"web_streaming_watch":true})']).get(flags),
+    page({ switches: R.page.switches }, [CFG, 'ytcfg.set({"EXPERIMENT_FLAGS":{"b":true}})']).get(flags), page({ switches: R.page.switches }, ['var ytcfg = 5;']).get('ytcfg'), page({ switches: R.page.switches }, ['var x = 1;']).get('"ytcfg" in globalThis')],
+  [OFF, { web_streaming_watch: false }, { b: true }, 5, false]);
+  const video = (id, ads, status = 'OK') => `var ytInitialPlayerResponse = {"playabilityStatus":{"status":"${status}"},${ads}"videoDetails":{"videoId":"${id}","title":"x"}};`;
+  const watch = (...x) => page({ switches: R.page.switches, parts: R.inPage, ads: R.ask.adKeys }, [CFG, settings(true), ...x]);
+  const w = watch(video('v-1_a', '"adSlots":[{"a":1}],'));
+  check('a watch page: both, and it’s told which video had ads, with its data as the page has it', [w.get(flags).web_streaming_watch, w.get('Object.keys(ytInitialPlayerResponse).sort()'), w.told], [false, ['no_ads', 'playabilityStatus', 'videoDetails'], [['v-1_a', '{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"v-1_a","title":"x"},"no_ads":[{"a":1}]}']]]);
+  check('…not one that had none, or that can’t be played', [watch(video('none', '')).told, watch(video('empty', '"adPlacements":[],"adSlots":[ ],')).told, watch(video('cannot', '"adSlots":[{"a":1}],', 'UNPLAYABLE')).told], [[], [], []]);
+}
+
 // What YouTube changes, followed by newer rules alone: a key's new name, a new address, another wording of the
 // player's check, another mark on an ad reel.
 const newer = copy();
@@ -97,7 +146,7 @@ check('newer rules: a new key, a new address, another check in the player and an
   N.kindOf('https://www.youtube.com/youtubei/v2/player?x=1', 'Fetch'), R.kindOf('https://www.youtube.com/youtubei/v2/player?x=1', 'Fetch'),
   N.edit('script', 'if(!a.adBreaks&&b){x()}'),
   JSON.parse(N.edit('reels', JSON.stringify({ entries: [{ command: { reelWatchEndpoint: { videoId: 'a' } } }, { command: { reelWatchEndpoint: { videoId: 'b', sponsored: true } } }] }))).entries.length,
-  N.hold.includes('/youtubei/v2/player*'), N.page.skip.includes('.ytp-new-skip'), N.version > R.version,
+  N.hold.some((h) => h.pattern === '/youtubei/v2/player*' && !h.page), N.page.skip.includes('.ytp-new-skip'), N.version > R.version,
 ], [{ no_ads: [2], x: 1 }, 'player', '', 'if(0&&b){x()}', 1, true, true, true]);
 check('…a replacement’s $ signs mean what they do in one; a renamed key’s don’t', [
   E.compile(Object.assign(copy(), { edits: { player: [{ do: 'rename', keys: ['a'], to: '$b' }] }, answers: [{ kind: 'player', path: '^/x$' }] })).edit('player', '{"a":1}'),

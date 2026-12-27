@@ -95,7 +95,7 @@ body.on-image #clock.grad #time { filter: drop-shadow(0 2px 14px rgba(0, 0, 0, .
 .arc { stroke-dasharray: 100 100; stroke-linecap: round; }
 .arc.minutes { stroke: var(--accent); }
 .arc.hours { stroke: var(--accent2); }
-:root.glow .tick.now { filter: drop-shadow(0 0 3px var(--accent)); }
+:root.glow .tick.now { filter: drop-shadow(0 0 3px var(--accent)) drop-shadow(0 0 7px --glow(var(--accent), 80%)); }
 :root:not(.anim-off):not(.no-newTabPage) .tick { transition: stroke 260ms ease, stroke-width 260ms ease; }
 :root:not(.anim-off):not(.no-newTabPage) .emptying .tick:not(.on) { transition: stroke 420ms ease calc(var(--i) * 9ms), stroke-width 260ms ease; }
 :root:not(.anim-off):not(.no-newTabPage) .arc { transition: stroke-dashoffset 600ms cubic-bezier(.16, 1, .3, 1); }
@@ -104,7 +104,7 @@ body.on-image .arc-track { stroke: rgba(255, 255, 255, .16); }
 
 #search { width: min(620px, 100%); margin-bottom: 42px; }
 #search-box {
-  width: 100%; height: 52px;
+  position: relative; width: 100%; height: 52px;
   display: flex; align-items: center; gap: 12px;
   padding: 0 14px 0 18px;
   border: 1px solid var(--s0); border-radius: 16px;
@@ -118,7 +118,7 @@ body.on-image .arc-track { stroke: rgba(255, 255, 255, .16); }
 #search-box:focus-visible, #search-box.focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft), var(--shadow-1); }
 #search-lens { color: var(--accent); display: grid; }
 #search-lens svg.i { width: 20px; height: 20px; stroke-width: 2.2; }
-#search-text { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#search-text { flex: 1; min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; transition: color var(--t-fast), text-shadow var(--t-fast); }
 #search-keys { flex: none; display: flex; gap: 4px; }
 @media (max-width: 460px) { #search-keys { display: none; } }
 
@@ -159,7 +159,7 @@ body.tiles-large { --tile: 136px; }
 .tile-letter { width: 46%; aspect-ratio: 1 / 1; display: grid; place-items: center; border-radius: 30%; background: color-mix(in srgb, var(--tc) 24%, transparent); color: var(--tc); font-weight: 800; font-size: calc(var(--tile) * .26); }
 :root[data-scheme="light"] .tile-letter { color: color-mix(in srgb, var(--tc) 55%, var(--text)); background: color-mix(in srgb, var(--tc) 16%, transparent); }
 .tile-face svg.i { width: 40%; height: 40%; color: var(--yellow); stroke-width: 1.5; }
-.tile-label { width: 100%; text-align: center; font-size: .9rem; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--subtext); }
+.tile-label { width: 100%; text-align: center; font-size: .9rem; font-weight: 550; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; color: var(--subtext); transition: color var(--t-fast), text-shadow var(--t-fast); }
 body.on-image .tile-label { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .6); }
 .tile.add .tile-face { background: transparent; border: 1.5px dashed var(--s1); box-shadow: none; color: var(--overlay); }
 .tile.add .tile-face svg.i { color: var(--overlay); width: 30%; height: 30%; }
@@ -168,12 +168,24 @@ body.on-image .tile-label { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .6
 
 /* The light (Look & feel → Glow): the search box and the site you point at are lit at their edge, a site in its own
    color. (It takes the place of the tile's lift.) */
-:root.glow #search-box:hover { border-color: var(--lit); box-shadow: 0 0 30px -10px color-mix(in srgb, var(--accent) 65%, transparent), var(--shadow-1); }
-:root.glow #search-box:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 34px -8px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow-1); }
+:root.glow #search-box:hover { border-color: var(--lit); box-shadow: 0 0 36px -6px --glow(var(--accent), 72%), inset 0 0 26px -16px --glow(var(--accent), 80%), var(--shadow-1); }
+:root.glow #search-lens { filter: drop-shadow(0 0 6px --glow(var(--accent), 62%)); }
+:root.glow #search-box:hover > #search-text { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow #search-box:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 42px -4px --glow(var(--accent), 80%), var(--shadow-1); }
 :root.glow .tile:not(.add):is(:hover, :focus-visible) .tile-face {
-  transform: none; border-color: color-mix(in srgb, var(--tc, var(--accent)) 72%, transparent);
-  box-shadow: 0 0 28px -8px color-mix(in srgb, var(--tc, var(--accent)) 78%, transparent), inset 0 0 22px -14px color-mix(in srgb, var(--tc, var(--accent)) 70%, transparent), var(--shadow-1);
+  transform: none; border-color: --edge(var(--tc, var(--accent)), 88%);
+  box-shadow: 0 0 34px -4px --glow(var(--tc, var(--accent)), 85%), inset 0 0 30px -14px --glow(var(--tc, var(--accent)), 85%), var(--shadow-1);
 }
+:root.glow .tile:is(:hover, :focus-visible) > .tile-label { color: --lit-ink(var(--tc, var(--accent))); text-shadow: --lit-text(var(--tc, var(--accent))); }
+:root.glow .tile.add:hover > .tile-face { box-shadow: 0 0 26px -6px --glow(var(--accent), 75%); }
+:root.glow .mod-link:is(:hover, :focus-visible) > span:last-child, :root.glow .todo-list li:hover label > span, :root.glow .modrow:hover .modrow-main > span:last-child { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow:not(.anim-off, .no-newTabPage) .mod-link:hover > span:last-child { translate: calc(2px * var(--anim-amp, 1)) 0; }
+:root.glow .modrow:hover small { text-shadow: none; }
+:root.glow :is(.mod-more, .mod-x):is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); }
+:root.glow :is(.mod-more, .mod-x):is(:hover, :focus-visible) > svg.i { filter: --lit-icon(var(--accent)); }
+:root.glow .cal-d.today { box-shadow: 0 0 16px -2px --glow(var(--accent), 85%); }
+/* (over a picture: light letters, whatever the theme) */
+body.on-image { --glow-k: var(--glow-s); --ink-mix: 26%; --ink-to: #fff; --ink-l: max(l, .9); }
 :root.glow .tile:active .tile-face { transform: scale(.96); }
 :root.glow .mod:focus-within { border-color: var(--lit); }
 .tile:focus-visible { outline: none; }
@@ -193,7 +205,7 @@ body.on-image .tile-label { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .6
 
 /* Modules. */
 .mod {
-  width: var(--mod-w, 300px); max-width: 100%;
+  position: relative; width: var(--mod-w, 300px); max-width: 100%;
   display: flex; flex-direction: column;
   border: 1px solid color-mix(in srgb, var(--s0) 80%, transparent); border-radius: calc(var(--r-tile, calc(var(--radius) + 8px)) * .8);
   background: color-mix(in srgb, var(--mantle) 84%, transparent); backdrop-filter: blur(12px);
@@ -265,7 +277,7 @@ body.on-image .mod { background: color-mix(in srgb, var(--mantle) 72%, transpare
 .links { display: flex; flex-direction: column; gap: 1px; max-height: 320px; overflow-y: auto; }
 .mod-link { display: flex; align-items: center; gap: 10px; padding: 6px 8px; margin: 0 -6px; border: 0; border-radius: var(--r-btn); background: none; color: var(--text); text-decoration: none; font: inherit; text-align: left; }
 .mod-link:hover { background: var(--hover); }
-.mod-link span:last-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mod-link span:last-child { min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; transition: translate var(--t-fast) var(--ease-out); }
 .mod-fav { width: 16px; height: 16px; color: var(--yellow); }
 .mod-fav svg.i { width: 16px; height: 16px; }
 .mod-link.up { color: var(--subtext); }
@@ -299,6 +311,7 @@ body.on-image .mod { background: color-mix(in srgb, var(--mantle) 72%, transpare
 .pos i { width: 9px; height: 4px; border-radius: 2px; background: var(--s2); }
 .pos:hover { border-color: var(--s2); }
 .pos.on { border-color: var(--accent); background: var(--accent-soft); }
+:root.glow .pos:is(:hover, :focus-visible) { border-color: --edge(var(--accent), 80%, var(--s1)); box-shadow: 0 0 14px -3px --glow(var(--accent), 85%); }
 .pos.on i { background: var(--accent); }
 /* The customize popover's note about right-clicking. */
 .cust-note { margin: 6px 0 0; color: var(--overlay); font-size: .8rem; line-height: 1.35; }

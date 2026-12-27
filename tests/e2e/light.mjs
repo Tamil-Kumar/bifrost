@@ -1,12 +1,14 @@
 // The light (Look & feel → Glow) and what moves with it: the tab in front, pages side by side, fading while you
-// type, menus and dialogs, Settings' navigation and changed settings, the start page. That it goes where you go, that
-// nothing runs once it's there, and that it's all gone with Glow, or animations, off.
+// type, what you point at, menus and dialogs, tabs that open and play, going to another space, a page that's in, Settings'
+// navigation, cards and changed settings, the start page. That it goes where you go, that nothing runs once it's there, and
+// that it's all gone with Glow, or animations, off.
 import { launch, startSite, reporter, assert, sleep, xinput } from './lib.mjs';
 
 const R = reporter('light');
 const html = (body) => (req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end('<!doctype html>' + body); };
 const site = await startSite(undefined, { routes: {
   '/write.html': html('<title>Essay draft</title><body style="margin:40px;font:17px sans-serif;background:#fff"><h1>Essay draft</h1><textarea style="width:90%;height:320px;font:inherit"></textarea><p><input type="checkbox" id="box"> <input id="line" placeholder="Search"></p></body>'),
+  '/slow.html': (req, res) => site.slow(req, res),
   // (as Google Docs does it: what you see is one thing, and your keys go to a blank frame off its edge)
   '/doc.html': html(`<title>Document</title><body style="margin:0;background:#fff;font:17px sans-serif"><div id="page" style="height:100vh;padding:40px;box-sizing:border-box">A document</div>
     <iframe id="keys" style="position:absolute;left:20px;top:-60px;width:90px;height:20px"></iframe>
@@ -14,6 +16,7 @@ const site = await startSite(undefined, { routes: {
     document.getElementById('page').addEventListener('mousedown', (e) => { e.preventDefault(); f.contentWindow.focus(); f.contentDocument.body.focus(); });</script></body>`),
   '/framed.html': html('<title>Framed</title><body style="margin:0;background:#fff;font:17px sans-serif"><h1 style="margin:20px">With a frame</h1><iframe src="/a.html" style="width:94%;height:70vh;margin:0 3%"></iframe></body>'),
 } });
+site.slow = (req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.write('<!doctype html><title>Slow page</title><p>Coming</p>'); setTimeout(() => res.end('<p>Here</p>'), 1400); };
 const t = await launch({ profile: 'light', args: [site.url + '/a.html'] });
 const x = xinput();
 const set = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
@@ -193,6 +196,98 @@ try {
     assert(!(await running()).length, 'still running: ' + (await running()).join(', '));
   });
 
+  await R.step('what you point at lights up, its name and its icon, and goes out again: tabs, buttons, a menu’s rows, Settings’ navigation and rows, history; names cut off keep their dots and have room for their light; stronger or softer as you set it', async () => {
+    const LIT = `(sel, i = 0) => { const e = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length)[i]; if (!e) return null; const c = getComputedStyle(e); return { text: c.textShadow !== 'none', icon: c.filter !== 'none', shadow: c.textShadow, clip: c.overflowX + ' ' + c.overflowClipMargin + ' ' + c.textOverflow }; }`;
+    const win = async (sel, i = 0) => { const l = await t.ui(({ LIT, sel, i }) => (0, eval)(LIT)(sel, i), { LIT, sel, i }); assert(l, 'there’s no ' + sel); return l; };
+    const over = async (sel, i = 0) => { const r = await t.ui(([sel, i]) => { const e = [...document.querySelectorAll(sel)].filter((e) => e.getClientRects().length)[i]; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, [sel, i]); await x.move(r.x - 6, r.y); await sleep(30); await x.move(r.x, r.y); await sleep(330); };
+    await open(site.url + '/b.html?pointed'); await open(site.url + '/colors.html?front'); await away(); await sleep(300);
+    for (const [name, at, text, icon] of [['a tab', '#tablist .tab:not(.active)', '#tablist .tab:not(.active) .tab-title', '#tablist .tab:not(.active) .tab-fav'], ['New tab', '.newtab-row', '.newtab-row .tab-title', '.newtab-row svg.i'], ['the menu button', '[data-tb="menu"]', null, '[data-tb="menu"] > svg.i'], ['the star', '.addr-btn.star', null, '.addr-btn.star > svg.i'], ['the space', '.wsb', '.wsb-name > span', '.wsb .ws-ico svg.i']]) {
+      assert(!(text && (await win(text)).text) && !(icon && (await win(icon)).icon), name + ' is lit with the pointer elsewhere');
+      await over(at);
+      const on = [text ? (await win(text)).text : true, icon ? (await win(icon)).icon : true];
+      assert(on.every(Boolean), name + ', pointed at (its name, its icon): ' + on.join(', '));
+      await away(); await sleep(260);
+      assert(!(text && (await win(text)).text) && !(icon && (await win(icon)).icon), name + ' stays lit');
+    }
+    await t.ui(() => document.querySelector('[data-tb="menu"]').click()); await sleep(700);
+    await over('.menu .menu-item', 2);
+    const row = { name: await win('.menu .menu-item.hot > .mi-label'), icon: await win('.menu .menu-item.hot > .mi-icon > svg.i'), other: await win('.menu .menu-item:not(.hot) > .mi-label') };
+    assert(row.name.text && row.icon.icon && !row.other.text, 'a menu’s row: ' + JSON.stringify(row));
+    assert(/^clip (1[0-9]|2[0-9])px ellipsis$/.test(row.name.clip), 'a long name, and the room round it: ' + row.name.clip);
+    await t.shot('light-hover-menu');
+    // (its strength: how much of the color there is in the glow; a color written without a share is all of it)
+    const alpha = (sh) => Math.max(...[...sh.matchAll(/[a-z]+\(([^()]*)\)/g)].map((m) => { const a = /\/ ([0-9.]+)$/.exec(m[1]); return a ? Number(a[1]) : 1; }));
+    const strong = {};
+    for (const k of ['soft', 'bright', 'neon']) { await set('appearance.glowStrength', k); await sleep(250); strong[k] = alpha((await win('.menu .menu-item.hot > .mi-label')).shadow); }
+    await set('appearance.glowStrength', 'bright');
+    assert(strong.soft > 0.2 && strong.soft < strong.bright && strong.bright < strong.neon, 'soft, bright, neon: ' + JSON.stringify(strong));
+    await x.key('Escape'); await sleep(400);
+    // Bifrost's pages
+    const page = async (url, list) => {
+      const g = (code) => t.guest(url, code);
+      for (const [name, at, what] of list) {
+        const r = await g(`(() => { const e = document.querySelector(${JSON.stringify(at)}); e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getBoundingClientRect(); return { x: r.x + Math.min(60, r.width / 2), y: r.y + r.height / 2 }; })()`), s = await box('#stage');
+        await away(); await sleep(300);
+        assert(!(await g(`(${LIT})(${JSON.stringify(what)})`)).text, name + ' is lit with the pointer elsewhere');
+        await x.move(s.x + r.x - 5, s.y + r.y); await sleep(30); await x.move(s.x + r.x, s.y + r.y); await sleep(380);
+        assert((await g(`(${LIT})(${JSON.stringify(what)})`)).text, name + ' isn’t lit');
+      }
+    };
+    await cmd('openSettings', { section: 'look' }); await sleep(2000);
+    await page('bifrost://settings', [['a group in Settings’ navigation', '.nav-group:nth-of-type(3)', '.nav-group:nth-of-type(3) > span'], ['a section there', '.nav-item[data-sec="tabs"]', '.nav-item[data-sec="tabs"] > span'], ['a setting', '.srow[data-path="appearance.shadows"] > .srow-label', '.srow[data-path="appearance.shadows"] > .srow-label > b']]);
+    // The light on a card's edge goes along with the pointer; there's one, and it goes when you leave.
+    const g = (code) => t.guest('bifrost://settings', code), edge = () => g(`({ n: document.querySelectorAll('.edge-light:not(.out)').length, at: (document.querySelector('.edge-light:not(.out) > i') || { style: {} }).style.transform || '' })`);
+    const c = await g(`(() => { const e = document.querySelector('.srow[data-path="appearance.shadows"]').closest('.card'), r = e.getBoundingClientRect(); return { x: r.x, y: Math.max(r.y, 160), w: r.width }; })()`), st = await box('#stage');
+    await x.move(st.x + c.x + 40, st.y + c.y + 60); await sleep(250); const one = await edge();
+    await x.move(st.x + c.x + c.w - 60, st.y + c.y + 90); await sleep(250); const two = await edge();
+    assert(one.n === 1 && two.n === 1 && one.at && two.at && one.at !== two.at, 'the light on the card’s edge: ' + JSON.stringify([one, two]));
+    await t.shot('light-edge');
+    await away(); await x.move(5, 500); await sleep(500);
+    assert((await edge()).n === 0 && !(await g(`document.querySelectorAll('.edge-light').length`)), 'it’s still there, with the pointer gone');
+    await cmd('closeTab'); await sleep(400);
+    await open('bifrost://history/'); await sleep(500);
+    await page('bifrost://history', [['a visit', '.li a.li-main', '.li .li-title']]);
+    await cmd('closeTab'); await sleep(400); await away();
+  });
+
+  await R.step('lights that move, each once, and gone after: round a menu as it opens, across a tab that opens in the background, through the sidebar on the way to another space, round the address bar when a page that took a while is in, out of the launcher’s mark with a key; bars on a tab that plays, the speaker back when you point at it', async () => {
+    // (what there is of it at each frame for a while: how many at most, and how many at the end)
+    const seen = (sel, ms) => t.ui(([sel, ms]) => new Promise((done) => { let most = 0; const t0 = performance.now(); const look = () => { const n = document.querySelectorAll(sel).length; most = Math.max(most, n); if (performance.now() - t0 < ms) requestAnimationFrame(look); else done([most, n]); }; look(); }), [sel, ms]);
+    let w = seen('.lap', 1500);
+    await t.ui(() => document.querySelector('[data-tb="menu"]').click());
+    let n = await w; assert(n[0] === 1 && n[1] === 0, 'round a menu: ' + n);
+    await x.key('Escape'); await sleep(300);
+    // (closed before it's on its way, or halfway: none left)
+    for (const ms of [10, 200]) { await t.ui(() => document.querySelector('[data-tb="menu"]').click()); await sleep(ms); await x.key('Escape'); await sleep(350); assert(!(await t.ui(() => document.querySelectorAll('.lap').length)), 'the menu’s lights outlive it'); }
+    w = seen('.tab-sweep', 1800);
+    await t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url, background: true }), site.url + '/b.html?swept');
+    n = await w; assert(n[0] === 1 && n[1] === 0, 'across a tab: ' + n);
+    w = seen('.load-there', 4200);
+    await t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url, background: false }), site.url + '/slow.html');
+    n = await w; assert(n[0] === 1 && n[1] === 0, 'round the address bar, once the page is in: ' + n);
+    w = seen('.load-there', 1500);
+    await open(site.url + '/a.html?quick'); n = await w; assert(n[0] === 0, 'for a page that was there at once: ' + n);
+    // Another space and back
+    await t.ui(async () => { const W = await import('/js/state.js'); W.createWorkspace({ name: 'School', color: '#94e2d5', icon: 'book' }); }); await sleep(500);
+    w = seen('.ws-wave', 1700); await cmd('nextWorkspace'); n = await w; assert(n[0] === 1 && n[1] === 0, 'to another space: ' + n);
+    await cmd('prevWorkspace'); await sleep(1200);
+    // A key in the launcher
+    await cmd('launcher'); await sleep(700); await x.key('b'); await sleep(40);
+    const beat = await t.ui(() => { const e = document.querySelector('.l-wave'); return e ? e.getAnimations().length : -1; });
+    assert(beat >= 1, 'the launcher’s mark, with a key: ' + beat);
+    await x.key('Escape'); await sleep(150); await x.key('Escape'); await sleep(500);
+    // Sound
+    const plays = (on) => t.ui((on) => { const S = window.__wbTest.state; const tb = S.tabs.find((y) => y.url.includes('swept')); tb.audible = on; window.__wbTest.render(); return tb.id; }, on);
+    const id = await plays(true); await sleep(300);
+    const bars = () => t.ui((id) => { const b = document.querySelector(`.tab[data-id="${id}"] .tab-audio`), s = (sel) => { const e = b.querySelector(sel); return e ? getComputedStyle(e).display : 'none'; }; return { bars: s('.tab-bars'), speaker: s('svg.i'), moving: b.getAnimations({ subtree: true }).filter((a) => a.playState === 'running').length, title: b.title }; }, id);
+    let b = await bars();
+    assert(b.bars === 'flex' && b.speaker === 'none' && b.moving >= 3 && b.title === 'Mute tab', 'a tab that plays: ' + JSON.stringify(b));
+    const at = await box(`.tab[data-id="${id}"] .tab-audio`); await x.move(at.cx - 3, at.cy); await sleep(30); await x.move(at.cx, at.cy); await sleep(250);
+    b = await bars(); assert(b.bars === 'none' && b.speaker !== 'none', '…pointed at: ' + JSON.stringify(b));
+    await away(); await plays(false); await sleep(400);
+    assert(!(await running()).length, 'still running: ' + (await running()).join(', '));
+  });
+
   await R.step('Settings: the section you’re in unfolds to its groups, the one you’re looking at lit; a changed setting has a bar and the way back; a search lights what it found', async () => {
     const g = (code) => t.guest('bifrost://settings', code);
     const at = async (sel, i = 0) => { const r = await g(`(() => { const e = document.querySelectorAll(${JSON.stringify(sel)})[${i}]; if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`); const s = await box('#stage'); return r && { x: r.x + s.x, y: r.y + s.y }; };
@@ -292,7 +387,7 @@ try {
     } finally { for (const [k, v] of [['sidebarAutoHide', false], ['sidebarSide', 'left'], ['sidebarWidth', 264]]) await set('appearance.' + k, v); await sleep(400); }
   });
 
-  await R.step('Glow off: no lit edges, no rings, no lines; animations off: menus and dialogs are just there', async () => {
+  await R.step('Glow off: no lit edges, no rings, no lines, nothing lit where you point; animations off: menus and dialogs are just there', async () => {
     await set('appearance.glow', 'off'); await sleep(300);
     try {
       const dialogOpen = () => t.ui(async () => { const m = await import('/_/common/dialogs.js'); m.dialog({ title: 'A question', body: 'With an answer.', buttons: [{ label: 'Yes', value: true, primary: true }] }); m.toast({ text: 'Said', timeout: 1200 }); return { anims: document.getAnimations().map((a) => a.animationName || a.constructor.name), glow: document.documentElement.classList.contains('glow') }; });
@@ -300,6 +395,13 @@ try {
       const off = await t.ui(() => ({ glow: document.documentElement.className, ring: getComputedStyle(document.querySelector('.dialog-ring')).display, line: getComputedStyle(document.querySelector('.toast-time')).display, tab: getComputedStyle(document.querySelector('#tablist .tab.active')).borderTopColor }));
       assert(!/\bglow\b/.test(off.glow) && off.ring === 'none' && off.line === 'none', 'off: ' + JSON.stringify(off));
       await x.key('Escape'); await sleep(1600);
+      // (nor does anything light up where you point, or go across it)
+      await t.ui(() => document.querySelector('[data-tb="menu"]').click()); await sleep(500);
+      const r = await t.ui(() => { const r = document.querySelectorAll('.menu .menu-item')[2].getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; });
+      await x.move(r.x, r.y); await sleep(300);
+      const row = await t.ui(() => { const e = document.querySelector('.menu .menu-item.hot'); return { hot: !!e, text: getComputedStyle(e.querySelector('.mi-label')).textShadow, icon: getComputedStyle(e.querySelector('svg.i')).filter, laps: document.querySelectorAll('.lap').length }; });
+      assert(row.hot && row.text === 'none' && row.icon === 'none' && !row.laps, 'Glow off, pointed at: ' + JSON.stringify(row));
+      await x.key('Escape'); await away(); await sleep(400);
       await set('appearance.glow', 'moving'); await set('animations.enabled', false); await sleep(300);
       const s = await dialogOpen();
       assert(s.glow && !s.anims.length, 'animations off, yet: ' + s.anims.join(', '));
@@ -324,6 +426,13 @@ try {
       await t2.ui(() => window.__wbTest.command('launcher')); await sleep(1500);
       const s = await t2.ui(() => ({ root: document.documentElement.className, ring: getComputedStyle(document.querySelector('.l-ring')).display, moving: document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.constructor.name) }));
       assert(/\bglow\b/.test(s.root) && !/glow-moves/.test(s.root) && s.ring === 'block' && !s.moving.length, JSON.stringify(s));
+      // (Bifrost's pages too, once they've asked; and no lights run round a menu)
+      await t2.ui(() => { document.querySelector('.launcher .l-q').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); }); await sleep(300);
+      await t2.ui(() => window.__wbTest.command('openSettings', {})); await sleep(3000);
+      const page = await t2.guest('bifrost://settings', 'document.documentElement.className');
+      assert(/\bglow\b/.test(page) && !/glow-moves/.test(page), 'a page of Bifrost’s: ' + page);
+      const laps = await t2.ui(() => new Promise((done) => { document.querySelector('[data-tb="menu"]').click(); let n = 0; const t0 = performance.now(); const look = () => { n = Math.max(n, document.querySelectorAll('.lap').length); if (performance.now() - t0 < 700) requestAnimationFrame(look); else done(n); }; look(); }));
+      assert(laps === 0, 'lights round a menu: ' + laps);
     });
   } finally {
     x.close();

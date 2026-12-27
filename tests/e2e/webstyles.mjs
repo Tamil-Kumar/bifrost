@@ -665,6 +665,7 @@ body{margin:0;background:#fff;color:#0f1111;font:16px sans-serif} .row{display:f
 <div class="tile art"><img id=p2 src="/product.png" alt=""></div><div class="tile yellow"><img id=p3 src="/product.png" alt=""></div></div></body></html>`;
 // A site with big stylesheets (400 rules and more): one the browser keeps (it may), one it's sent anew each time,
 // with one of its colors changed each time (the same size).
+let midN = 0;
 const BIGRULES = Array.from({ length: 420 }, (_, i) => `.c${i} { color: #${(0x203040 + i * 97).toString(16).slice(-6)}; background: #${(0xf0f4f8 - i * 13).toString(16).slice(-6)}; margin: ${i % 7}px; }`).join('\n');
 let liveN = 0;
 const server = http.createServer((req, res) => {
@@ -718,6 +719,13 @@ const server = http.createServer((req, res) => {
   if (host === 'slow.test') { setTimeout(() => send('text/html', '<!doctype html><title>Slow</title><p>At last.</p>'), 3000); return; }
   if (host === 'big.test' && req.url.startsWith('/big.css')) return send('text/css', BIGRULES + '\n.target { background-color: #fff3cd; color: #664d03; }', { 'cache-control': 'max-age=600' });
   if (host === 'big.test' && req.url.startsWith('/live.css')) return send('text/css', BIGRULES + `\n.live { color: ${liveN++ % 2 ? '#00aa00' : '#aa0000'}; }`);
+  // (one its page puts in late, past the 250 files a page's timing keeps, as YouTube's home page its player's; and one that's sent
+  // anew each time, one rule in the middle of it changed, as many bytes as before)
+  if (host === 'big.test' && req.url.startsWith('/late.css')) return send('text/css', BIGRULES + '\n.late { background: linear-gradient(#ffffff, var(--none, #ffffff)); background-repeat: no-repeat; color: #0000aa; }', { 'cache-control': 'max-age=600' });
+  if (host === 'big.test' && req.url.startsWith('/mid.css')) return send('text/css', BIGRULES.replace('.c100 {', `.c100 { outline-color: ${midN++ % 2 ? '#00aa00' : '#aa0000'};`), { 'cache-control': 'no-store' });
+  if (host === 'other.test' && req.url === '/private-big') return send('text/html', '<!doctype html><title>Private</title><style>' + BIGRULES + '</style><body style="background:#fff">Private</body>');
+  if (host === 'big.test' && req.url.startsWith('/dot.svg')) return send('image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>', { 'cache-control': 'max-age=600' });
+  if (host === 'big.test' && req.url.startsWith('/late')) return send('text/html', '<!doctype html><title>Late</title><link rel=stylesheet href="/big.css"><body style="background:#fff;color:#222"><p class=target id=t>Target</p><p class=late id=l>Late</p><p class=c100 id=m>Middle</p><script>(async () => { for (let i = 0; i < 260; i += 20) await Promise.all(Array.from({ length: 20 }, (_, k) => new Promise((r) => { const im = new Image(); im.onload = im.onerror = r; im.src = "/dot.svg?" + (i + k); }))); for (const f of ["late", "mid"]) { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "/" + f + ".css"; document.head.append(l); } })();</scr' + 'ipt></body>');
   if (host === 'big.test') return send('text/html', '<!doctype html><title>Big</title><link rel=stylesheet href="/big.css"><link rel=stylesheet href="/live.css"><body style="background:#fff;color:#222"><p class=target id=t>Target</p><p class=live id=l>Live</p></body>');
   if (host === 'gframe.test') return send('text/html', '<!doctype html><style>body{margin:0;background:#ffffff;color:#1f1f1f;font:14px sans-serif}</style><body><p style="padding:8px">student@purdue.edu</p></body>');
   send('text/html', page(host));
@@ -1307,7 +1315,7 @@ try {
     await t.main(({ webContents }, id) => webContents.fromId(id).close(), again);
   });
 
-  await R.step('Catppuccin for every site: a big stylesheet the site’s next page has from the browser’s cache isn’t read again (what was read of it is kept, for that site), and the page is the same; one sent anew is read again (its changed color shows)', async () => {
+  await R.step('Catppuccin for every site: a big stylesheet the site’s next page has from the browser’s cache isn’t read again (what was read of it is kept, for that site), and the page is the same; one sent anew is read again (its changed color shows); one that comes when the page’s timing says nothing of it isn’t read again either, unless it was sent anew', async () => {
     const was = { dark: await get('webStyles.dark'), recolor: await get('webStyles.recolor') };
     await set('webStyles.dark', false);
     await set('webStyles.recolor', true);
@@ -1323,7 +1331,21 @@ try {
     const s2 = await stats(b);
     assert(s2.cached >= 1, 'the next page read the kept stylesheet again: ' + JSON.stringify(s2));
     assert(got[0] === want[0] && got[1] === want[1], 'the kept one’s colors differ: ' + JSON.stringify({ want, got }));
-    await t.main(({ webContents }) => { for (const w of webContents.getAllWebContents()) if (w.getType() === 'webview' && /big\.test/.test(w.getURL())) w.close(); });
+    const closeAll = () => t.main(({ webContents }) => { for (const w of webContents.getAllWebContents()) if (w.getType() === 'webview' && /big\.test/.test(w.getURL())) w.close(); });
+    await closeAll();
+    // One put in late, when the page's timing says nothing of it any more; and one sent anew with the same size, and the same
+    // rules where it's told apart: what's kept is used, and put right a moment later.
+    const lateLook = (id) => inTab(id, "[getComputedStyle(document.getElementById('l')).color, getComputedStyle(document.getElementById('l')).backgroundImage, getComputedStyle(document.getElementById('m')).outlineColor]");
+    const lateWant = (mid) => [turned(MOCHA, '#0000aa', 't'), `linear-gradient(${turned(MOCHA, '#ffffff', 'b')}, ${turned(MOCHA, '#ffffff', 'b')})`, turned(MOCHA, mid, 'd')];
+    const c = await open('http://big.test/late');
+    await until(async () => JSON.stringify(await lateLook(c)) === JSON.stringify(lateWant('#aa0000')) || null, 8000, 'the first page with late ones turned').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify([await lateLook(c), lateWant('#aa0000')])); });
+    const s3 = await stats(c);
+    await sleep(3200);
+    const d = await open('http://big.test/late');
+    await until(async () => JSON.stringify(await lateLook(d)) === JSON.stringify(lateWant('#00aa00')) || null, 8000, 'the next page, its changed color turned').catch(async (e) => { throw new Error(e.message + ' ' + JSON.stringify([await lateLook(d), lateWant('#00aa00')])); });
+    const s4 = await stats(d);
+    assert(s4.cached >= 2 && s4.rules < s3.rules - 400, 'the late one, read again: ' + JSON.stringify([s3, s4]));
+    await closeAll();
     await set('webStyles.dark', was.dark);
     await set('webStyles.recolor', was.recolor);
     await sleep(400);
@@ -2221,6 +2243,29 @@ try {
   await R.step('nothing on the pages broke', async () => {
     const errs = (await t.pageLogs()).filter((l) => /pageerror/.test(l));
     assert(!errs.length, errs.join('\n'));
+  });
+
+  await R.step('Catppuccin for every site: what was read of a big stylesheet is kept over a new start, not a private window’s, till cached files are cleared', async () => {
+    await set('webStyles.recolor', true);
+    await sleep(500);
+    await t.close();
+    t = await launch({ ...OPTS, fresh: false });
+    await sleep(1000);
+    const id = await open('http://big.test/');
+    const color = () => inTab(id, "getComputedStyle(document.getElementById('t')).color");
+    const s = await until(async () => { const c = await color(); return c !== 'rgb(102, 77, 3)' && c !== 'rgb(34, 34, 34)' ? t.main(async ({ webContents }, id) => JSON.parse(await webContents.fromId(id).executeJavaScriptInIsolatedWorld(999, [{ code: 'JSON.stringify(globalThis.__bifrostRecolor)' }])), id) : null; }, 8000, 'the first page after a start turned');
+    assert(s.cached >= 1, 'read again after a new start: ' + JSON.stringify(s));
+    const files = () => t.main(() => { const fs = global.__require('node:fs'), path = global.__require('node:path'), dir = path.join(global.__bifrost.profile.dir, 'Readings'); const all = []; try { for (const v of fs.readdirSync(dir)) for (const f of fs.readdirSync(path.join(dir, v))) all.push(fs.readFileSync(path.join(dir, v, f), 'utf8').slice(0, 200).split('\n')[0]); } catch { /* none */ } return all; });
+    const had = await files();
+    assert(had.some((f) => /big\.test/.test(f)), 'no file of it: ' + JSON.stringify(had.slice(0, 5)));
+    // (a private window's page: in its colors, and in no file)
+    await t.main(() => { global.__priv = global.__bifrost.windows.create({ isPrivate: true, urls: ['http://other.test/private-big'] }); });
+    await until(() => t.main(({ webContents }) => webContents.getAllWebContents().some((w) => w.getURL().endsWith('/private-big') && !w.isLoading())), 10000, 'the private window’s page');
+    await sleep(4000);
+    const now = await files();
+    assert(!now.some((f) => /other\.test/.test(f)), 'a private window’s page is in a file: ' + JSON.stringify(now.filter((f) => /other/.test(f))));
+    await t.main(() => global.__require('./clear-data').clear({ cache: true }));
+    assert((await files()).length === 0, 'still there with cached files cleared');
   });
 } finally {
   const errs = t.logs.filter((l) => /Uncaught|TypeError|\[styles\]/.test(l)).slice(0, 8);

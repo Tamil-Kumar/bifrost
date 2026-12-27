@@ -326,7 +326,7 @@ async function render() {
       top.length ? h('div.suggest', null, top.filter((x) => /^https?:/.test(x.url)).slice(0, 6).map((x) => h('button.chip.accent', {
         type: 'button', title: x.url,
         onclick: () => wb.invoke('bookmarks:create', { parentId: dial.folder ? dial.folder.id : 2, title: x.title || hostOf(x.url), url: x.url }),
-      }, icon('plus'), x.title ? x.title.slice(0, 28) : hostOf(x.url)))) : null);
+      }, icon('plus'), x.title ? (x.title.length > 30 ? x.title.slice(0, 28).trimEnd() + '…' : x.title) : hostOf(x.url)))) : null);
     box.replaceChildren(empty, add);
   } else {
     box.replaceChildren(...els, add);
@@ -397,7 +397,7 @@ function customize(at) {
 }
 
 // ------------------------------------------------------------------ start
-await boot({ title: 'New tab', onSettings: (p) => { if (!p || p.startsWith('appearance') || p.startsWith('keyboard')) applyOptions(); if (p.startsWith('appearance.newTab.speedDialFolder')) load(); } });
+await boot({ title: 'New tab', lit: '.mod, .tile-face, #search-box', onSettings: (p) => { if (!p || p.startsWith('appearance') || p.startsWith('keyboard')) applyOptions(); if (p.startsWith('appearance.newTab.speedDialFolder')) load(); } });
 $('search-lens').append(icon('search'));
 const sb = $('search-box');
 sb.addEventListener('click', () => command('launcher', { text: '' }));
