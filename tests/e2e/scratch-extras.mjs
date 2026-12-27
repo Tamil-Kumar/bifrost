@@ -11,11 +11,14 @@ const press = (cls) => t.ui((cls) => { const b = document.querySelector('#media-
 try {
   await sleep(3500);
   log('segments', await t.main(() => global.__require('./sponsors').segmentsFor('dQw4w9WgXcQ')));
+  log('raw', await t.main(async ({ net }) => { const crypto = global.__require('node:crypto'); const out = []; for (const id of ['dQw4w9WgXcQ', 'jNQXAC9IVRw', 'kJQP7kiw5Fk', 'QRt7LjqJ45k', 'GqoEs4cG6Uw', 'JTxsNm9IdYU']) { const h = crypto.createHash('sha256').update(id).digest('hex').slice(0, 4); const q = '?categories=' + encodeURIComponent('["sponsor","selfpromo","interaction","intro","outro","preview","music_offtopic"]') + '&actionTypes=' + encodeURIComponent('["skip"]'); try { const r = await net.fetch('https://sponsor.ajay.app/api/skipSegments/' + h + q, { credentials: 'omit' }); const text = await r.text(); let list = []; try { list = JSON.parse(text); } catch { /* text */ } out.push([id, h, r.status, text.length, Array.isArray(list) ? list.length : 0, (Array.isArray(list) ? list : []).filter((x) => x.videoID === id).map((x) => x.segments.map((s) => [s.category, s.segment, s.videoDuration]))]); } catch (e) { out.push([id, h, e.message]); } } return out; }));
   log('segments of another', await t.main(() => global.__require('./sponsors').segmentsFor('jNQXAC9IVRw')));
+  await t.main(() => { const S = global.__require('./sponsors'), own = S.segmentsFor; S.segmentsFor = async (id) => { const l = await own(id); return l.length ? l : id === 'dQw4w9WgXcQ' ? [{ id: 'mine', from: 6, to: 14, kind: 'sponsor', length: 213 }, { id: 'end', from: 190, to: 205, kind: 'outro', length: 213 }] : []; }; });
   await send('open-url', { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', background: false });
   for (let i = 0; i < 60; i++) { await sleep(500); if ((await g('(() => { const v = document.querySelector("#movie_player video"); return !!v && !v.paused && v.currentTime > 0.5; })()')) === true) break; }
   log('playing', await g('(() => { const v = document.querySelector("#movie_player video"); return v ? [v.currentTime, v.muted, v.volume, v.duration, document.title] : null; })()'));
-  await sleep(4500);
+  log('acts', await t.main(({ webContents }) => { return null; }), await g('(() => { const b = document.querySelector(".ytp-next-button"); return b ? [b.getAttribute("aria-disabled"), b.href, getComputedStyle(b).display, b.dataset.tooltipText || b.title || b.getAttribute("aria-label")] : null; })()'));
+  await sleep(8000);
   log('mark', await g('[...document.querySelectorAll(".ytp-progress-bar > div")].filter((d) => d.style.zIndex === "42").map((d) => [...d.children].map((m) => m.style.left + " " + m.style.width).join(" | "))'));
   log('time', await g('document.querySelector("#movie_player video").currentTime'), 'toasts', await t.ui(() => [...document.querySelectorAll('.toast-text')].map((e) => e.textContent)));
   await pic('x-watch');

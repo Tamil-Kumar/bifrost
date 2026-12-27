@@ -39,29 +39,32 @@
     && !(/^_?[A-Za-z0-9]{5,10}$/.test(s) && !/[aeiouy]/i.test(s)) && !/^(is|has|js)-|(^|[-_])(active|open|opened|show|shown|visible|hover|focus|selected|loaded|loading|current|expanded|collapsed)$/.test(s);
   const only = (sel) => { try { return document.querySelectorAll(sel).length === 1; } catch { return false; } };
   const ATTRS = ['data-testid', 'data-test-id', 'data-test', 'data-component', 'data-module', 'data-ad-slot', 'data-name', 'name', 'aria-label', 'role', 'title'];
+  // What it's called, the best first: a kind of element of the site's own, what it says it is, its classes, the rarest first.
   function own(e) {
     const tag = esc(e.localName), out = [];
-    const cls = [...e.classList].filter(named).slice(0, 3).map((k) => '.' + esc(k)).join('');
-    if (cls) out.push(cls, tag + cls);
-    for (const a of ATTRS) { const v = e.getAttribute(a); if (v && v.length < 80 && !/\d{4,}|["\\\n]/.test(v)) out.push(`${e.localName.includes('-') || a === 'role' ? tag : ''}[${a}="${v}"]`); }
-    if (/^(iframe|img)$/.test(e.localName)) { try { const u = new URL(e.src, location.href); if (/^https?:$/.test(u.protocol) && u.host !== location.host) out.push(`${tag}[src*="//${u.host}/"]`); } catch { /* no address */ } }
     if (e.localName.includes('-')) out.push(tag);
+    for (const a of ATTRS) { const v = e.getAttribute(a); if (v && v.length < 80 && !/\d{4,}|["\\\n]/.test(v)) out.push(`${a === 'role' ? tag : ''}[${a}="${v}"]`); }
+    if (/^(iframe|img)$/.test(e.localName)) { try { const u = new URL(e.src, location.href); if (/^https?:$/.test(u.protocol) && u.host !== location.host) out.push(`${tag}[src*="//${u.host}/"]`); } catch { /* no address */ } }
+    const cls = [...e.classList].filter(named).slice(0, 12).map((k) => [k, document.getElementsByClassName(k).length]).sort((a, b) => a[1] - b[1]).slice(0, 2).map(([k]) => '.' + esc(k));
+    if (cls.length) { out.push(cls[0]); if (cls[1]) out.push(cls.join('')); }
     return out;
   }
   // What it and others like it are called, when there are others.
-  function alike(e) { return own(e).find((s) => { try { return !/^[a-z]+$/.test(s) && document.querySelectorAll(s).length > 1; } catch { return false; } }) || ''; }
+  function alike(e) { return own(e).find((s) => { try { return document.querySelectorAll(s).length > 1; } catch { return false; } }) || ''; }
   function selectorFor(e) {
-    if (e.id && named(e.id) && only('#' + esc(e.id))) return '#' + esc(e.id);
-    const mine = own(e);
+    const id = e.id && named(e.id) ? '#' + esc(e.id) : '';
+    const mine = (id ? [id] : []).concat(own(e));
     for (const s of mine) if (only(s)) return s;
-    // From something above it that has a name of its own, step by step.
+    // In something above it that has a name: the nearest it's the only one in.
+    for (let n = e.parentElement, i = 0; n && n !== document.body && i < 14; n = n.parentElement, i++) {
+      const names = (n.id && named(n.id) ? ['#' + esc(n.id)] : []).concat(own(n)).slice(0, 4);
+      for (const up of names) for (const s of mine) if (only(up + ' ' + s)) return up + ' ' + s;
+    }
+    // Step by step from there: which of its kind it is, in what holds it.
     let tail = '';
     for (let n = e, i = 0; n && n !== document.documentElement && i < 12; n = n.parentElement, i++) {
       if (n === document.body) return 'body > ' + tail;
-      if (i) {
-        const names = (n.id && named(n.id) ? ['#' + esc(n.id)] : []).concat(own(n));
-        for (const s of names) { if (only(s + ' > ' + tail)) return s + ' > ' + tail; }
-      }
+      if (i) for (const s of (n.id && named(n.id) ? ['#' + esc(n.id)] : []).concat(own(n))) if (only(s + ' > ' + tail)) return s + ' > ' + tail;
       const same = n.parentElement ? [...n.parentElement.children].filter((k) => k.localName === n.localName) : [n];
       const step = (own(n).find((s) => s.startsWith('.')) || esc(n.localName)) + (same.length > 1 ? `:nth-of-type(${same.indexOf(n) + 1})` : '');
       tail = tail ? step + ' > ' + tail : step;
