@@ -485,7 +485,8 @@ class AdBlock extends EventEmitter {
     const ytHere = isYouTube(hostOf(url));
     // (what's hidden and pressed in its pages comes from the rules in use: youtube-rules.js)
     const yt = ctx.youtubeRules ? ctx.youtubeRules.current() : null;
-    const youtube = first && ytHere && s.youtubeSkip !== false ? { hide: !!s.cosmetic, stuckMs: YT_STUCK_MS || undefined, skip: yt ? yt.page.skip : [], pageAds: yt ? yt.page.hide : [], rules: yt ? yt.version : 0 } : null;
+    const X = process.env.BF_YT || '';
+    const youtube = first && ytHere && s.youtubeSkip !== false ? { x: X, hide: !!s.cosmetic, stuckMs: YT_STUCK_MS || undefined, skip: yt ? yt.page.skip : [], pageAds: yt ? yt.page.hide : [], rules: yt ? yt.version : 0 } : null;
     if (!this.engine) return youtube ? { styles: '', scripts: [], watch: false, youtube } : null;
     // Request works out the host and its registrable domain (sub.example.co.uk -> example.co.uk).
     const { Request } = blockerModule();
@@ -513,7 +514,7 @@ class AdBlock extends EventEmitter {
       callerContext: { frameId: event.frameId, processId: event.processId },
     });
     if (!r || r.active === false) return youtube ? { styles: '', scripts: [], watch: false, youtube } : null;
-    const value = { styles: s.cosmetic ? r.styles || '' : '', scripts: scriptlets ? this.bundle(r.scripts || []) : [], watch: !!s.cosmetic, youtube };
+    const value = { styles: s.cosmetic ? r.styles || '' : '', scripts: scriptlets ? this.bundle(r.scripts || []) : [], watch: !!s.cosmetic && !X.includes('nowatch'), youtube };
     if (cacheKey) {
       const m = this.cosmeticCache.map;
       if (m.size > 300) m.clear();

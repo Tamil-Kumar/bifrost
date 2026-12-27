@@ -21,8 +21,10 @@ let builtin = null;
 const rules = () => (ctx.youtubeRules ? ctx.youtubeRules.current() : builtin || (builtin = compile(require('../shared/youtube-rules.json'))));
 // The answers held: YouTube's player data, Shorts' reels, its watch pages and playlists, the player's script
 // (as the rules say), from YouTube's own sites.
+const X = (process.env.BF_YT || '').split(',');
+const heldPath = (p) => !(X.includes('nodoc') && /^\/(watch|playlist)/.test(p)) && !(X.includes('noscript') && /base\.js/.test(p)) && !(X.includes('nojson') && /youtubei/.test(p));
 const patterns = () => ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com']
-  .flatMap((d) => rules().hold.map((p) => `*${d}${p}`))
+  .flatMap((d) => rules().hold.filter(heldPath).map((p) => `*${d}${p}`))
   .map((urlPattern) => ({ urlPattern, requestStage: 'Response' }));
 const MAX_BODY = 16 * 1024 * 1024;
 // A page on YouTube (its short links included: a tab going to one is going to YouTube).
@@ -64,14 +66,21 @@ async function paused(t, p) {
     // (the site you're on: for a page, the one it is)
     if (!kind || !wanted() || allowed(page ? url : wc.getURL())) return onAsItCame();
     if (Number(header(p.responseHeaders, 'content-length')) > MAX_BODY) return onAsItCame();
+    const h0 = performance.now();
     const { body, base64Encoded } = await send('Fetch.getResponseBody', { requestId: p.requestId });
+    const h1 = performance.now();
     const text = base64Encoded ? Buffer.from(body, 'base64').toString('utf8') : body;
     if (text.length > MAX_BODY) return onAsItCame();
+    const h2 = performance.now();
     const out = R.edit(kind, text);
+    const h3 = performance.now();
+    (global.__ytHeld ||= []).push({ kind, url: url.slice(0, 90), size: text.length, body: Math.round(h1 - h0), edit: Math.round(h3 - h2), same: out === text });
     if (out === text) return onAsItCame();
     // (the body as the page will read it: not compressed, its length its own)
     const headers = (p.responseHeaders || []).filter((h) => !/^(content-length|content-encoding)$/i.test(h.name));
+    const f0 = performance.now();
     await send('Fetch.fulfillRequest', { requestId: p.requestId, responseCode: status, responseHeaders: headers, body: Buffer.from(out, 'utf8').toString('base64') });
+    global.__ytHeld[global.__ytHeld.length - 1].send = Math.round(performance.now() - f0);
   } catch {
     onAsItCame();
   }
@@ -89,8 +98,10 @@ function turnOn(t) {
   const send = (method, args) => wc.debugger.sendCommand(method, args).catch(() => {});
   send('Fetch.enable', { patterns: patterns() });
   // (what it'd hear of requests isn't kept: nothing here reads it)
+  if (!X.includes('nonet')) {
   send('Network.enable', { maxTotalBufferSize: 0, maxResourceBufferSize: 0, maxPostDataSize: 0 });
   send('Network.setBypassServiceWorker', { bypass: true });
+  }
 }
 function turnOff(t) {
   const wc = t.wc;
@@ -114,7 +125,7 @@ function setUp(wc) {
   if (tabs.has(wc.id)) return;
   const t = { wc, on: false };
   tabs.set(wc.id, t);
-  wc.debugger.on('message', (_e, method, params) => { if (method === 'Fetch.requestPaused' && t.on) paused(t, params); });
+  wc.debugger.on('message', (_e, method, params) => { const g = (global.__ytEvents ||= {}); g[method] = (g[method] || 0) + 1; if (method === 'Fetch.requestPaused' && t.on) paused(t, params); });
   // Going to YouTube: on, before the page is asked for. (Going elsewhere: off once it's there. Until then
   // the tab still has YouTube's page.)
   wc.on('did-start-navigation', (d) => { if (d && d.isMainFrame && !d.isSameDocument && want(d.url)) turnOn(t); });

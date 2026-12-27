@@ -223,6 +223,7 @@ function apply(first, href, isTop) {
   const startWatching = () => {
     monitor = new DOMMonitor((update) => {
       if (update.type !== 'features') return;
+      globalThis.__bfFeatures = (globalThis.__bfFeatures || 0) + 1;
       ipcRenderer.invoke('bifrost-adblock:features', href, { classes: update.classes, ids: update.ids, hrefs: update.hrefs })
         .then((styles) => { if (styles) webFrame.insertCSS(styles, { cssOrigin: 'user' }); })
         .catch(() => {});
@@ -280,7 +281,8 @@ const AD_REEL = ':scope > :is(:has(> ytd-ad-slot-renderer), .ytd-shorts:has(> .y
 
 function youtubeAds(opts) {
   try { webFrame.insertCSS(YT_COVER + (opts && opts.hide === false ? '' : ytPageAds(opts && opts.pageAds)), { cssOrigin: 'user' }); } catch { /* frame gone */ }
-  quietDetection();
+  const X = ((opts && opts.x) || '').split(',');
+  if (!X.includes('nothen')) quietDetection();
   // An ad's "Skip" button, under the names the rules give it ("page.skip").
   const skips = (opts && Array.isArray(opts.skip) ? opts.skip : []).filter((s) => { if (!selectorOk(s)) return false; try { document.createDocumentFragment().querySelector(s); return true; } catch { return false; } });
   const SKIP = skips.join(', ');
@@ -393,7 +395,7 @@ function youtubeAds(opts) {
     for (const b of document.querySelectorAll('.ytp-ad-overlay-close-button')) b.click();
     if (location.pathname.startsWith('/shorts')) shorts();
   };
-  setInterval(tick, 250);
+  if (!X.includes('notick')) setInterval(tick, 250);
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', tick, { once: true });
   else tick();
 }
