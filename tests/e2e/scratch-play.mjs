@@ -60,10 +60,10 @@ try {
   ok.push(['dQw4w9WgXcQ', 'rick astley never gonna give you up official', true]);
   for (const [id, q] of []) { const o = await visit('plain', id); log('is it given', id, JSON.stringify({ first: o.page && o.page.first, ads: o.page && o.page.ads, playing: o.playing || null, said: o.said || null, err: o.err, steps: (o.steps || []).slice(0, 12) })); if (o.page && o.page.first === 'OK') ok.push([id, q, !!o.page.ads]); if (ok.length >= 6) break; }
   log('GIVEN', JSON.stringify(ok));
-  for (let r = 0; r < Number(process.env.ROUNDS || 4); r++) for (const [id, q] of ok.slice(0, 5)) for (const mode of ['click']) for (const how of ['p:eAE', 'p:YAE', 'p:YAF4AaIGAS4', 'p:YAHIAQE', 'p:yAEB', 'p:oAEBogYBLg', 'p:eAFgAQ'].sort(() => Math.random() - 0.5)) {
+  for (let r = 0; r < Number(process.env.ROUNDS || 4); r++) for (const [id, q] of ok.slice(0, 5)) for (const mode of ['open', 'click']) for (const how of ['was', 'now', 'plain'].sort(() => Math.random() - 0.5)) {
     
     const o = await visit(how, id, mode === 'click' ? q : ''); (all[mode + ' ' + how] ||= []).push(o);
-    log('WAY', how, JSON.stringify({ playing: o.playing || null, said: o.said, told: o.told.filter((x) => 'back' in x).map((x) => [x.way, x.status, x.ads ? 'ads' : 'no ads', x.mute ? 'mute' : '']) }));
+    log('WAY', mode, how, JSON.stringify({ playing: o.playing || null, said: o.said, told: o.told.filter((x) => 'back' in x).map((x) => [x.way, x.status, x.ads ? 'ads' : 'no ads', x.mute ? 'mute' : '']) }));
     if (false && r < 3 || (how === 'now' && mode === 'open') || (how === 'was' && o.playing > 4000)) log(mode, how, id, JSON.stringify({ playing: o.playing || null, muted: o.muted, said: o.said, toast: o.toast, toastText: o.toastText, err: o.err, page: o.page && { first: o.page.first, noads: o.page.noads, now: o.page.now }, title: o.title, related: o.related, small: o.small, pings: r < 3 ? o.pings : undefined, level: o.levels, steps: (o.steps || []).slice(0, 16), told: o.told.map(({ ask, ...x }) => x), errs: o.errs }));
     if (r < 1 && how === 'now' && o.told[0]) log('   asked with', JSON.stringify(o.told[0].ask));
   }
