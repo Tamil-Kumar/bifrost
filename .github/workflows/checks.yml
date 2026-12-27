@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        page: [watch, home]
+        page: [where]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -38,4 +38,4 @@ jobs:
           ROUNDS: '9'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
-          nproc; timeout 3300 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-newtab.mjs 2>&1 | grep '^YT\|^     \|Error\|error' | grep -v 'dbus\|NameHasOwner' | cut -c1-2500
+          nproc; timeout 3300 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-where.mjs 2>&1 | grep '^YT\|^   \|Error\|error' | grep -v 'dbus\|NameHasOwner' | cut -c1-6000
