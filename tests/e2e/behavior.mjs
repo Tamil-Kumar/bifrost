@@ -1220,7 +1220,9 @@ try {
     }, [rows, box]);
     const want = (s, box, what) => assert(s.box === box && s.end, `${what}: ${JSON.stringify(s)}`);
     const rowAt = (text) => t.ui((text) => { const el = [...document.querySelectorAll('.launcher .rrow')].find((r) => r.querySelector('.r-title').textContent === text); const b = el.getBoundingClientRect(); return { x: b.x + 220, y: b.y + b.height / 2 }; }, text);
-    // (the search engine's suggestions, without the network)
+    // (the search engine's results and suggestions, without the network)
+    const engines = await t.main(() => global.__bifrost.settings.get('search.engines')), first = await t.main(() => global.__bifrost.settings.get('search.defaultEngine'));
+    await set('search.engines', engines.map((e) => (e.id === first ? { ...e, url: site.url + '/a.html?q=%s' } : e)));
     await t.main(() => {
       const S = global.__bifrost.search, all = ['zebra crossing', 'zebra fish', 'zebra print', 'zebra crossing sign', 'zebra crossing sign meaning', 'cats playing piano', 'cats sleeping'];
       S.realSuggest = S.suggest;
@@ -1246,7 +1248,7 @@ try {
       await x.key('Down'); await sleep(120); want(await now(), 'zebra crossing sign', 'gone to');
       const n = await tabCount();
       await x.key('Return'); await sleep(900);
-      const opened = (await tabs()).map((tb) => tb.pendingUrl || tb.url).find((u) => /[?&]q=zebra(\+|%20)crossing(\+|%20)sign(&|$)/.test(u));
+      const opened = (await tabs()).map((tb) => tb.pendingUrl || tb.url).find((u) => /\/a\.html\?q=zebra(\+|%20)crossing(\+|%20)sign(&|$)/.test(u));
       assert(await tabCount() === n + 1 && opened, 'Enter opened: ' + JSON.stringify((await tabs()).map((tb) => tb.pendingUrl || tb.url)));
       await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
       // Pointing at one: the same, a moment later (passing over the rest doesn't run them through the box).
@@ -1286,6 +1288,7 @@ try {
     } finally {
       await shutL();
       await t.main(() => { const S = global.__bifrost.search; S.suggest = S.realSuggest; });
+      await set('search.engines', engines);
       await L('sources.history.enabled', true);
       await resetL('fillSearches');
     }
