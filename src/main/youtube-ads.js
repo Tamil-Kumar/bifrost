@@ -21,7 +21,7 @@ let builtin = null;
 const rules = () => (ctx.youtubeRules ? ctx.youtubeRules.current() : builtin || (builtin = compile(require('../shared/youtube-rules.json'))));
 // The answers held: YouTube's player data, Shorts' reels, its watch pages and playlists, the player's script
 // (as the rules say), from YouTube's own sites.
-const X = (process.env.BF_YT || '').split(',');
+const X = { includes: (k) => String(global.__bfX != null ? global.__bfX : process.env.BF_YT || '').split(',').includes(k) };
 const heldPath = (p) => !(X.includes('nodoc') && /^\/(watch|playlist)/.test(p)) && !(X.includes('noscript') && /base\.js/.test(p)) && !(X.includes('nojson') && /youtubei/.test(p));
 const patterns = () => ['youtube.com', 'youtube-nocookie.com', 'youtubekids.com']
   .flatMap((d) => rules().hold.filter(heldPath).map((p) => `*${d}${p}`))
