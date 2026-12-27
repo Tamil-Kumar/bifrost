@@ -35,7 +35,7 @@
   // Names a site gives things, not ones its tools make up afresh with every release (css-1x9k2, sc-bdVaJa) or that come and
   // go with what you do (open, active).
   const esc = CSS.escape;
-  const named = (s) => typeof s === 'string' && s.length > 1 && s.length < 60 && !/\d{3,}|^\d/.test(s) && !/^(css|sc|jsx|svelte|emotion|chakra|styled|r)-/.test(s) && !/[a-z]\d[a-z]|\d[a-zA-Z]\d|[a-z]{2}[A-Z][a-z]?[A-Z][a-z]?[A-Z]/.test(s)
+  const named = (s) => typeof s === 'string' && s.length > 1 && s.length < 60 && !/\d{3,}|^\d/.test(s) && !/^(css|sc|jsx|svelte|emotion|chakra|styled|r)-/.test(s) && !/[a-z]\d[a-z]|\d[a-z]\d/i.test(s) && !/[a-z]{2}[A-Z][a-z]?[A-Z][a-z]?[A-Z]/.test(s)
     && !(/^_?[A-Za-z0-9]{5,10}$/.test(s) && !/[aeiouy]/i.test(s)) && !/^(is|has|js)-|(^|[-_])(active|open|opened|show|shown|visible|hover|focus|selected|loaded|loading|current|expanded|collapsed)$/.test(s);
   const only = (sel) => { try { return document.querySelectorAll(sel).length === 1; } catch { return false; } };
   const ATTRS = ['data-testid', 'data-test-id', 'data-test', 'data-component', 'data-module', 'data-ad-slot', 'data-name', 'name', 'aria-label', 'role', 'title'];

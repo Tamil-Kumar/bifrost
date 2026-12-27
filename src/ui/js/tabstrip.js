@@ -221,6 +221,7 @@ export function render() {
     markHGroupEnds();
     syncChildren(pinnedEl, []);
     syncChildren(tablistEl, []);
+    fitSoon();
   }
   // Forget elements of tabs and groups that no longer exist.
   const ids = new Set(S.tabs.map((t) => t.id));
@@ -283,6 +284,7 @@ function lightTo(t, from) {
 }
 
 function scrollToActive() {
+  if (mode() !== 'v' && hscrollEl) fitStrip(hscrollEl);
   const t = activeTab();
   const el = t && tabEls.get(t.id);
   if (el && el.isConnected) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: anim('tabSwitch') ? 'smooth' : 'auto' });
@@ -298,6 +300,14 @@ function fitStrip(el) {
   if (fits === was) return;
   el.classList.toggle('fits', fits);
   if (!fits) requestAnimationFrame(scrollToActive);
+}
+// (tabs across the top: their row stays as wide as it is however many there are, so nothing says when they stop fitting;
+// looked at as they change, and once they've grown or shrunk into place)
+let fitting = 0;
+function fitSoon() {
+  clearTimeout(fitting);
+  requestAnimationFrame(() => fitStrip(hscrollEl));
+  fitting = setTimeout(() => fitStrip(hscrollEl), 320);
 }
 function watchFit(el, inner) {
   if (fitted.has(el)) return;

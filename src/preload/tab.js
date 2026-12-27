@@ -102,8 +102,15 @@ if (/^(https?|file):$/.test(location.protocol)) {
           media((what, arg) => {
             const player = /(^|\.)youtube\.com$/.test(location.hostname) ? document.getElementById('movie_player') : null;
             switch (what) {
-              case 'acts': return [...acts.keys()];
-              case 'act': { const fn = acts.get(arg); if (!fn) return false; fn({ action: arg }); return true; }
+              // (YouTube gives the system no next for a video by itself, but its player has one)
+              case 'acts': { const out = [...acts.keys()]; if (player) for (const [name, cls] of [['nexttrack', 'next'], ['previoustrack', 'prev']]) if (!acts.has(name) && player.querySelector(`.ytp-${cls}-button[href^="http"]:not([aria-disabled="true"])`)) out.push(name); return out; }
+              case 'act': {
+                const fn = acts.get(arg);
+                if (fn) { fn({ action: arg }); return true; }
+                const b = player && player.querySelector(arg === 'nexttrack' ? '.ytp-next-button[href^="http"]' : arg === 'previoustrack' ? '.ytp-prev-button[href^="http"]' : ':not(*)');
+                if (b) b.click();
+                return !!b;
+              }
               case 'loose': return loose ? { playing: !loose.paused && !loose.ended, muted: loose.muted, volume: loose.volume, duration: loose.duration, time: loose.currentTime, rate: loose.playbackRate } : null;
               case 'toggle': if (loose.paused) loose.play().catch(() => {}); else loose.pause(); return true;
               case 'seek': loose.currentTime = arg; return true;
