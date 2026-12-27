@@ -17,7 +17,7 @@ const visit = (how, q) => t.main(async ({ app, BrowserWindow }, [how, q]) => {
   const B = global.__bifrost, wait = (ms) => new Promise((r) => setTimeout(r, ms)); const { compile } = global.__require('./youtube-edit');
   const base = JSON.parse(JSON.stringify(global.__require('../shared/youtube-rules.json'))); global.__v = (global.__v || base.version) + 1; base.version = global.__v;
   if (how === 'was') { delete base.ask; delete base.page.switches; }
-  B.youtubeRules.use(compile(base), true); global.__told.length = 0;
+  B.youtubeRules.use(compile(base), true); global.__told.length = 0; B.settings.set('privacy.adblock.youtubeSkip', how !== 'plain'); await wait(200);
   let wc = null; const got = new Promise((r) => { const f = (_e, c) => { if (c.getType() === 'webview') { app.off('web-contents-created', f); wc = c; r(); } }; app.on('web-contents-created', f); });
   const errs = []; B.registry.lastFocused().send('open-url', { url: 'https://www.youtube.com/results?search_query=' + q, background: false }); await got;
   wc.on('console-message', (e) => { if (e.level === 'error' || /Trusted|Content Security|SyntaxError/i.test(e.message)) errs.push(e.message.slice(0, 140)); });
@@ -26,7 +26,7 @@ const visit = (how, q) => t.main(async ({ app, BrowserWindow }, [how, q]) => {
     for (let i = 0; i < 60 && !(await wc.executeJavaScript(`document.querySelectorAll('ytd-video-renderer a#video-title').length > 4`).catch(() => false)); i++) await wait(250);
     await wait(1500);
     out.flag = await wc.executeJavaScript(`ytcfg.get('EXPERIMENT_FLAGS').web_streaming_watch`);
-    if (how === 'asked') global.__require('./youtube-ads').askingFor(wc).seen = true;
+    out.desc = await wc.executeJavaScript(`(() => { const d = Object.getOwnPropertyDescriptor(window, 'ytcfg'); return [!!d.get, d.writable, d.configurable, typeof ytcfg.set]; })()`);
     for (let i = 0; i < 3; i++) {
       const r = await Promise.race([wc.executeJavaScript(`new Promise((done) => {
         const a = [...document.querySelectorAll('ytd-video-renderer a#video-title')].filter((a) => !/shorts/.test(a.href))[${i}]; if (!a) return done(null);
@@ -36,6 +36,7 @@ const visit = (how, q) => t.main(async ({ app, BrowserWindow }, [how, q]) => {
           for (const e of performance.getEntriesByType('resource')) { const m = /youtubei\\/v1\\/(player|get_watch|next)\\?/.exec(e.name); if (m && !(m[1] in at)) { at[m[1]] = Math.round(e.responseEnd - t0); at[m[1] + 'Sent'] = Math.round(e.startTime - t0); } }
           if (!at.watch && location.pathname === '/watch') at.watch = Math.round(now);
           if (!at.said && seen(q('#movie_player .ytp-error, yt-playability-error-supported-renderers #container, ytd-watch-flexy yt-player-error-message-renderer'))) at.said = Math.round(now);
+          if (!at.player0) { const p = q('#movie_player'); let id = ''; try { id = p.getVideoData().video_id; } catch {} if (id && location.search.includes('v=' + id)) at.player0 = Math.round(now); }
           const h = q('ytd-watch-metadata h1'); if (!at.title && h && h.innerText.trim().startsWith(want.slice(0, 12))) at.title = Math.round(now);
           if (now > 5000) return done(at); (++n % 3 ? requestAnimationFrame : (f) => setTimeout(f, 8))(look); };
         look(); })`), wait(9000).then(() => ({ late: true }))]);
@@ -48,11 +49,30 @@ const visit = (how, q) => t.main(async ({ app, BrowserWindow }, [how, q]) => {
 }, [how, q]);
 const all = {};
 try {
-  for (let r = 0; r < Number(process.env.ROUNDS || 7); r++) for (const how of ['was', 'now', 'asked'].sort(() => Math.random() - 0.5)) {
+  for (let r = 0; r < Number(process.env.ROUNDS || 7); r++) for (const how of ['plain', 'was', 'now'].sort(() => Math.random() - 0.5)) {
     const o = await visit(how, QUERIES[r % QUERIES.length]);
     for (const c of o.clicks) if (c && !c.late) (all[how] ||= []).push(c);
-    if (r < 2 || o.err) { log(how, 'switch', o.flag, o.err || '', 'console', JSON.stringify(o.errs)); for (const c of o.clicks) log('   ', JSON.stringify(c)); if (r < 1) for (const x of o.told) log('      told', JSON.stringify(x)); }
+    if (r < 2 || o.err) { log(how, 'switch', o.flag, JSON.stringify(o.desc), o.err || '', 'console', JSON.stringify(o.errs)); for (const c of o.clicks) log('   ', JSON.stringify(c)); if (r < 1) for (const x of o.told) log('      told', JSON.stringify(x)); }
   }
 } catch (e) { log('FAILED', (e.stack || e.message).slice(0, 600)); }
+// Its pages, opened one after another: does each come up, with nothing said about it?
+try {
+  let bad = 0, n = 0; const URLS = ['https://www.youtube.com/', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'https://www.youtube.com/results?search_query=tea', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/@Blender', 'https://www.youtube.com/playlist?list=PLa1F2ddGya_-UvuAqHAksYnB0qL9yWDO6'];
+  await t.main(() => { const { compile } = global.__require('./youtube-edit'); const base = JSON.parse(JSON.stringify(global.__require('../shared/youtube-rules.json'))); base.version = ++global.__v; global.__bifrost.youtubeRules.use(compile(base), true); global.__bifrost.settings.set('privacy.adblock.youtubeSkip', true); });
+  for (let i = 0; i < Number(process.env.PAGES || 60); i++) {
+    const url = URLS[i % URLS.length];
+    const r = await t.main(async ({ app, BrowserWindow }, url) => {
+      const B = global.__bifrost, wait = (ms) => new Promise((r) => setTimeout(r, ms)); let wc = null; const errs = [];
+      const got = new Promise((r) => { const f = (_e, c) => { if (c.getType() === 'webview') { app.off('web-contents-created', f); wc = c; c.on('console-message', (e) => { if (e.level === 'error') errs.push(e.message.slice(0, 160)); }); r(); } }; app.on('web-contents-created', f); });
+      B.registry.lastFocused().send('open-url', { url, background: false }); await got; for (let k = 0; k < 40 && !(await wc.executeJavaScript(`document.readyState === 'complete' && !!document.querySelector('ytd-masthead')`).catch(() => false)); k++) await wait(150); await wait(500);
+      const o = await wc.executeJavaScript(`(() => { const D = (n) => { const d = Object.getOwnPropertyDescriptor(window, n); return d ? [!!d.get, d.configurable].join() : 'none'; }; let P = null; try { P = ytInitialPlayerResponse; } catch {} return { flag: ytcfg.get('EXPERIMENT_FLAGS').web_streaming_watch, cfg: D('ytcfg'), data: D('ytInitialPlayerResponse'), play: P && P.playabilityStatus && P.playabilityStatus.status, ads: P ? Object.keys(P).filter((k) => /ads|^ad/i.test(k)) : [], title: document.title.slice(0, 40) }; })()`).catch((e) => ({ err: e.message }));
+      const B2 = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); await B2.webContents.executeJavaScript(`window.__wbTest.command('closeTab')`).catch(() => {});
+      return { ...o, errs: [...new Set(errs)] };
+    }, url); n++;
+    const wrong = r.err || r.flag !== false || !/^false/.test(r.cfg) || /^true/.test(r.data) || r.errs.some((e) => /Trusted|SyntaxError|TypeError|ytcfg|ytInitial/.test(e)); if (wrong) bad++;
+    if (wrong || i < 6) log('page', url.slice(23), JSON.stringify(r));
+  }
+  log('PAGES', n, 'opened,', bad, 'wrong');
+} catch (e) { log('FAILED pages', (e.stack || e.message).slice(0, 600)); }
 for (const [k, l] of Object.entries(all)) { const keys = [...new Set(l.flatMap((x) => Object.keys(x)))]; log('SUM', k.padEnd(6), JSON.stringify({ n: l.length, ...Object.fromEntries(keys.map((f) => [f, [med(l.map((x) => x[f])), l.filter((x) => x[f] != null).length]])) })); }
 await t.close().catch(() => {}); process.exit(0);

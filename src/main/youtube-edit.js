@@ -116,7 +116,7 @@ function steps(edits, nested) {
 // inside what a script gives a name: [{ after, rename: [{ keys, to }] }]. null when the rules ask for anything else: then a page
 // is held till it's all there, and changed here.
 function pageParts(edits) {
-  if (!edits || !edits.every((o) => o.do === 'inside' && o.edits.every((e) => e.do === 'rename'))) return null;
+  if (!edits || !edits.every((o) => o.do === 'inside' && KEY.test(o.after) && o.edits.every((e) => e.do === 'rename'))) return null;
   return edits.map((o) => ({ after: o.after, rename: o.edits.map((e) => ({ keys: e.keys.slice(), to: e.to })) }));
 }
 
@@ -135,8 +135,7 @@ function asks(o) {
   need(o.leave == null || (Array.isArray(o.leave) && o.leave.length <= 20 && o.leave.every((n) => Number.isSafeInteger(n) && n > 0)), 'which requests to leave');
   need(list(o.ads, 20) && o.ads.every((k) => KEY.test(k)), 'an answer’s ads');
   // (a list with something in it)
-  const ads = '"(' + o.ads.map(esc).join('|') + ')"\\s*:\\s*\\[\\s*[^\\s\\]]';
-  return { requests: o.requests.slice(), path, params, leave: new Set(o.leave || []), ads: new RegExp(ads), adsText: ads };
+  return { requests: o.requests.slice(), path, params, leave: new Set(o.leave || []), adKeys: o.ads.slice(), ads: new RegExp('"(' + o.ads.map(esc).join('|') + ')"\\s*:\\s*\\[\\s*[^\\s\\]]') };
 }
 
 // A selector that only selects: nothing that could end the rule it's put in, or start another.

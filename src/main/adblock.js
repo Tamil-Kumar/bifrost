@@ -496,7 +496,7 @@ class AdBlock extends EventEmitter {
     const data = yt && yt.inPage && isTop && yt.kindOf(url, 'Document') === 'page' ? yt.inPage : null;
     const switches = yt && isTop && yt.page.switches.length && /^www\.youtube\.com$/i.test(hostOf(url)) ? yt.page.switches : null;
     // (what a page's ads are called, when its videos can be asked for without: youtube-ask.js)
-    const ask = yt && yt.ask && isTop && s.youtubeAsk !== false ? yt.ask.adsText : '';
+    const ask = yt && yt.ask && isTop && s.youtubeAsk !== false ? yt.ask.adKeys : null;
     const youtube = first && ytHere && s.youtubeSkip !== false ? { data, switches, ask, hide: !!s.cosmetic, stuckMs: YT_STUCK_MS || undefined, dryMs: YT_DRY_MS || undefined, skip: yt ? yt.page.skip : [], pageAds: yt ? yt.page.hide : [], rules: yt ? yt.version : 0 } : null;
     if (!this.engine) return youtube ? { styles: '', scripts: [], watch: false, youtube } : null;
     // Request works out the host and its registrable domain (sub.example.co.uk -> example.co.uk).

@@ -278,80 +278,63 @@ const ytPageAds = (list) => (Array.isArray(list) ? list : []).filter(selectorOk)
 // A reel in the Shorts player that is an ad (its content is an ad slot).
 const AD_REEL = ':scope > :is(:has(> ytd-ad-slot-renderer), .ytd-shorts:has(> .ytd-reel-video-renderer > ytd-ad-slot-renderer))';
 
-// A watch page has its video's data written in it (ytInitialPlayerResponse = {…}, in a script), ads and all: they're renamed in
-// that script as it comes, once all of its text is there and before it runs (what watches a page hears of a script just before it
-// runs). So the page isn't held back till the whole of it is there. The same as main/youtube-edit.js does to the answers it
-// holds, and what's renamed comes from the same rules.
-const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-// Where the object starting at text[i] ('{') ends: the index of its '}', or -1 (it isn't all there yet).
-function objectEnd(text, i) {
-  let depth = 0;
-  for (let k = i; k < text.length; k++) {
-    const c = text.charCodeAt(k);
-    if (c === 34) {   // "
-      for (k++; k < text.length; k++) { const d = text.charCodeAt(k); if (d === 92) k++; else if (d === 34) break; }
-    } else if (c === 123) depth++;
-    else if (c === 125 && --depth === 0) return k;
+// A watch page has its video's data written in it (ytInitialPlayerResponse = {…}, in a script), ads and all, and any page of YouTube's own
+// site starts with its settings (ytcfg.set({…}), its switches among them). Both are changed as the page's scripts hand them over, before
+// anything of YouTube's has read them, so a page is never held back till all of it is there. In the page's own world, before its scripts: until
+// the page has given these a value they're ours to hear of, and from then on they're what its scripts would have made of them.
+//  parts: what's renamed in what a script gives a name ([{ after, rename: [{ keys, to }] }], the same rules as main/youtube-edit.js follows for
+//         the answers it holds);
+//  switches: which of its switches are set another way ([{ name, to }]);
+//  ads, onAds: told the video's id when its data came with ads chosen for it (the keys they're under).
+function pageData(parts, switches, ads, onAds) {
+  const isObject = (v) => !!v && typeof v === 'object';
+  // The property a page's own "var name = …" makes, kept from it till hear() has seen what it's given and says that's the one.
+  const once = (name, hear) => {
+    if (Object.getOwnPropertyDescriptor(window, name)) return;
+    let value;
+    const settle = () => Object.defineProperty(window, name, { value, writable: true, enumerable: true, configurable: false });
+    Object.defineProperty(window, name, {
+      configurable: true, enumerable: true, get: () => value,
+      set: (v) => { value = v; let done = true; try { done = hear(v); } catch { /* as it came */ } if (done) settle(); },
+    });
+    // (never given one)
+    window.addEventListener('DOMContentLoaded', () => {
+      const d = Object.getOwnPropertyDescriptor(window, name);
+      if (!d || !d.get) return;
+      if (value === undefined) delete window[name]; else settle();
+    }, { once: true });
+  };
+  const rename = (o, list, depth) => {
+    if (!isObject(o) || depth > 40) return;
+    if (Array.isArray(o)) { for (const x of o) rename(x, list, depth + 1); return; }
+    for (const key of Object.keys(o)) {
+      const to = list.get(key);
+      if (to) { const v = o[key]; delete o[key]; o[to] = v; } else rename(o[key], list, depth + 1);
+    }
+  };
+  const chosen = (v) => (Array.isArray(v) ? v.length > 0 : isObject(v));
+  for (const part of parts || []) {
+    const list = new Map(part.rename.flatMap((e) => e.keys.map((k) => [k, e.to])));
+    once(part.after, (v) => {
+      if (!isObject(v)) return false;       // (it's declared empty first)
+      const of = v.videoDetails && v.videoDetails.videoId, fine = v.playabilityStatus && v.playabilityStatus.status === 'OK';
+      if (onAds && of && fine && (ads || []).some((k) => chosen(v[k]))) onAds(String(of));
+      rename(v, list, 0);
+      return true;
+    });
   }
-  return -1;
-}
-// Any page of YouTube's own site starts with its settings (EXPERIMENT_FLAGS, in a script), and some of them are changed on the way
-// (switches: the same rules'). onAds: told the video's id when its data came with ads in it (ads: what they're called).
-function pageData({ parts, switches, ads, onAds }) {
-  const names = (parts || []).map((p) => ({
-    name: p.after, start: new RegExp(escaped(p.after) + '\\s*=\\s*\\{', 'g'),
-    rename: p.rename.map((e) => ({ re: new RegExp('"(' + e.keys.map(escaped).join('|') + ')"(?=\\s*:)', 'g'), to: '"' + e.to + '"' })),
-  }));
-  const adsIn = ads ? new RegExp(ads) : null;
-  let flags = (switches || []).map((x) => ({ re: new RegExp('("' + escaped(x.name) + '"\\s*:\\s*)' + !x.to), to: '$1' + x.to }));
-  const change = (text) => {
-    let out = text;
-    if (flags.length && out.includes('"EXPERIMENT_FLAGS"') && /"EXPERIMENT_FLAGS"\s*:\s*\{/.test(out)) {
-      for (const f of flags) out = out.replace(f.re, f.to);
-      flags = [];
-    }
-    for (const p of names) {
-      if (!out.includes(p.name)) continue;
-      p.start.lastIndex = 0;
-      for (let m; (m = p.start.exec(out));) {
-        const from = m.index + m[0].length - 1, end = objectEnd(out, from);
-        if (end < 0) break;
-        const was = out.slice(from, end + 1);
-        if (adsIn && onAds && adsIn.test(was)) {
-          const of = /"videoDetails"\s*:\s*\{\s*"videoId"\s*:\s*"([\w-]+)"/.exec(was), ok = /"playabilityStatus"\s*:\s*\{\s*"status"\s*:\s*"OK"/.test(was);
-          if (of && ok) onAds(of[1]);
-        }
-        let now = was;
-        for (const e of p.rename) now = now.replace(e.re, () => e.to);
-        if (now !== was) out = out.slice(0, from) + now + out.slice(end + 1);
-        p.start.lastIndex = from + now.length;
-      }
-    }
-    return out;
-  };
-  // (YouTube's pages take a script's text only from a Trusted Types policy: one of our own, made when there's something to change)
-  let policy = null;
-  const trusted = (text) => {
-    if (!window.trustedTypes) return text;
-    if (!policy) policy = window.trustedTypes.createPolicy('page', { createScript: (x) => x });
-    return policy.createScript(text);
-  };
-  const look = (s) => {
-    if (!s || s.localName !== 'script' || s.hasAttribute('src')) return;
-    const was = s.textContent, now = change(was);
-    if (now !== was) s.textContent = trusted(now);
-  };
-  const watch = new MutationObserver((records) => {
-    for (const r of records) {
-      if (r.type === 'characterData') look(r.target.parentNode);
-      else if (r.target.localName === 'script') look(r.target);
-      else for (const n of r.addedNodes) look(n);
-    }
-    // (nothing left to change: a page whose only change was in its settings, at its start)
-    if (!names.length && !flags.length) watch.disconnect();
-  });
-  watch.observe(document, { childList: true, subtree: true, characterData: true });
-  window.addEventListener('DOMContentLoaded', () => watch.disconnect(), { once: true });
+  if (switches && switches.length) {
+    once('ytcfg', (cfg) => {
+      if (!isObject(cfg) || typeof cfg.set !== 'function') return true;
+      const set = cfg.set;
+      cfg.set = function (first, second) {
+        const flags = isObject(first) ? first.EXPERIMENT_FLAGS : first === 'EXPERIMENT_FLAGS' ? second : null;
+        if (isObject(flags)) { cfg.set = set; for (const s of switches) if (flags[s.name] === !s.to) flags[s.name] = s.to; }
+        return set.apply(this, arguments);
+      };
+      return true;
+    });
+  }
 }
 
 // In the page's own world, where the player's methods are: has it load the video it has over again, from where it was to start, as
@@ -374,6 +357,8 @@ function loadAgain(id) {
       const from = data.playerConfig && data.playerConfig.playbackStartConfig;
       const at = Math.max(Number(from && from.startSeconds) || 0, Number(p.getCurrentTime()) || 0);
       if (at > 0.5 && !data.videoDetails.isLive) p.loadVideoById(id, at); else p.loadVideoById(id);
+      // (loaded, once in a while the player waits to be told to play)
+      setTimeout(() => { try { if (p.getPlayerState() === 5 && !document.hidden && new URLSearchParams(location.search).get('v') === id) p.playVideo(); } catch { /* as it is */ } }, 1500);
     } catch { /* as it is */ }
   };
   look();
@@ -384,7 +369,7 @@ function youtubeAds(opts) {
   const again = (what, id) => ipcRenderer.invoke('bifrost-adblock:youtube', what, id)
     .then((yes) => { if (yes) contextBridge.executeInMainWorld({ func: loadAgain, args: [id] }); }).catch(() => {});
   if (opts && (opts.data || opts.switches) && document.readyState === 'loading') {
-    try { pageData({ parts: opts.data, switches: opts.switches, ads: opts.ask, onAds: (id) => again('ads', id) }); } catch { /* as it came */ }
+    try { contextBridge.executeInMainWorld({ func: pageData, args: [opts.data, opts.switches, opts.ask, (id) => { again('ads', id); }] }); } catch { /* as it came */ }
   }
   try { webFrame.insertCSS(YT_COVER + (opts && opts.hide === false ? '' : ytPageAds(opts && opts.pageAds)), { cssOrigin: 'user' }); } catch { /* frame gone */ }
   quietDetection();
