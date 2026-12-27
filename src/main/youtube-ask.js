@@ -104,9 +104,17 @@ function videoPart(text) {
 }
 const STATUS = /"playabilityStatus"\s*:\s*\{\s*"status"\s*:\s*"(\w+)"/;
 
-// Data asked for this way is what YouTube uses where videos play by themselves, so it says to start without sound. You opened
-// this one: it starts as you last had the player.
-const withSound = (text) => text.replace(/("muteOnStart"\s*:\s*)true/g, '$1false');
+// Data asked for this way is what YouTube uses where a video plays by itself (a channel's own page), and it's the same as you'd have had but
+// for two things. It says to start without sound: you opened this one, so it starts as you last had the player. And it doesn't say that the
+// video may go on in the small player as you leave its page, which the page takes for a no.
+const SMALL = ',"miniplayer":{"miniplayerRenderer":{"playbackMode":"PLAYBACK_MODE_ALLOW"}}';
+function asOpened(text) {
+  const out = text.replace(/("muteOnStart"\s*:\s*)true/g, '$1false');
+  const m = STATUS.exec(out);
+  if (!m || m[1] !== 'OK') return out;
+  const from = out.indexOf('{', m.index), end = objectEnd(out, from), at = m.index + m[0].length;
+  return end < 0 || out.slice(from, end).includes('"miniplayer"') ? out : out.slice(0, at) + SMALL + out.slice(at);
+}
 
 // A map that forgets its oldest.
 const remember = (map, key, value) => { map.delete(key); map.set(key, value); if (map.size > KEEP) map.delete(map.keys().next().value); return value; };
@@ -198,7 +206,7 @@ class Asking {
     const page = this.page && this.page.video === job.video && job.r.one === job.r.all ? this.page.text : '';
     if (page) this.page = null;
     if (page && status !== 'OK') { this.twice = false; return { text: page }; }   // (it did play a moment ago)
-    return { text: job.way >= 0 ? withSound(text) : text };
+    return { text: job.way >= 0 ? asOpened(text) : text };
   }
   gone(id) { this.jobs.delete(id); }
 

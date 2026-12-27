@@ -1,8 +1,9 @@
 'use strict';
 // The rules YouTube's ads are taken out by (shared/youtube-rules.json: which of YouTube's answers are held, what's
-// done to each, and what's hidden and pressed in its pages; main/youtube-edit.js reads them), kept up to date
-// without a new version of Bifrost. YouTube changes what it sends now and then (a key's name, an address, the
-// wording of a check in its player), and its ads are back until the rules follow: the copy in Bifrost's
+// done to each, how its videos are asked for, and what's hidden and pressed in its pages; main/youtube-edit.js
+// reads them), kept up to date without a new version of Bifrost. YouTube changes what it sends now and then (a
+// key's name, an address, the wording of a check in its player, what it honors in a request), and its ads are back,
+// or its videos slow to start, until the rules follow: the copy in Bifrost's
 // repository is looked at a minute after Bifrost starts and every six hours, and a newer one (a higher
 // "version") that passes the same checks as the built-in one takes its place at once, in tabs already open too,
 // and is kept for the next start. Anything else (not reachable, not JSON, made for a later Bifrost, something

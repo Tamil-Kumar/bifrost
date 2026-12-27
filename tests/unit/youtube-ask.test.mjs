@@ -98,6 +98,14 @@ check('params as bytes: their fields; not a message, cut short: none', [[...fiel
   check('the first video YouTube has ads for: asked for again without, and the page only hears of that', [short(get(A, Y, watch('a'))), Y.asked], ['OK, no ads, with sound', ['plain', 'first']]);
   Y.asked.length = 0;
   check('…and from then on without from the start, with the sound as you have it', [short(get(A, Y, watch('b'))), short(get(A, Y, player('c'))), Y.asked], ['OK, no ads, with sound', 'OK, no ads, with sound', ['first', 'first']]);
+  // (asked this way, YouTube's answer leaves out that the video may go on in its small player)
+  const small = (v) => { const j = JSON.parse(get(A, Y, v).text), p = (Array.isArray(j) ? j[0].playerResponse : j).playabilityStatus; return [p.status, p.miniplayer && p.miniplayer.miniplayerRenderer.playbackMode]; };
+  check('…and the small player allowed, as it is for a video asked for plainly', [small(watch('s1')), small(player('s2'))], [['OK', 'PLAYBACK_MODE_ALLOW'], ['OK', 'PLAYBACK_MODE_ALLOW']]);
+  {
+    const B = asking(), said = '{"playabilityStatus" : {"status":"OK","x":{"}":1},"miniplayer":{"miniplayerRenderer":{"playbackMode":"PLAYBACK_MODE_NONE"}}},"b":1}';
+    B.out('m1', player('s3'), '/');
+    check('…what YouTube says of it itself stays', B.back('m1', 200, said).text, said);
+  }
   check('…the rest of the answer as YouTube sent it', JSON.parse(get(A, Y, watch('d')).text)[1], { watchNextResponse: { adSlots: [{ not: 'the video’s' }] } });
 }
 {
