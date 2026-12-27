@@ -5,7 +5,7 @@
 //    ads, adPlacements, adSlots and playerAds, renamed no_ads, so the player has none to play (YouTube Premium's
 //    answers have none either);
 //  · a watch page itself: the same, in the player's data it starts with (ytInitialPlayerResponse = {…}), and
-//    nowhere else in it;
+//    nowhere else in it. (Its own tab does that as it comes, so it isn't held till all of it is there: inPage, below);
 //  · Shorts (youtubei/v1/reel/…): the reels that are ads taken out of the lists of them;
 //  · the player's script (s/player/…/base.js): its check that a video came with no ads (which tells YouTube
 //    you block them) made to pass.
@@ -126,11 +126,19 @@ function steps(edits, nested) {
   return (t) => { let out = t; for (const fn of fns) { try { out = fn(out); } catch { /* as it was */ } } return out; };
 }
 
+// What's done to a page, as its own tab can do it while the page is still coming (preload/adblock.js pageData): keys renamed
+// inside what a script gives a name: [{ after, rename: [{ keys, to }] }]. null when the rules ask for anything else: then a page
+// is held till it's all there, and changed here.
+function pageParts(edits) {
+  if (!edits || !edits.every((o) => o.do === 'inside' && o.edits.every((e) => e.do === 'rename'))) return null;
+  return edits.map((o) => ({ after: o.after, rename: o.edits.map((e) => ({ keys: e.keys.slice(), to: e.to })) }));
+}
+
 // A selector that only selects: nothing that could end the rule it's put in, or start another.
 const selector = (s) => text(s, 300) && !/[{};@<\\\n\r]|\/\*/.test(s);
 
-// The rules, checked and made ready: { format, version, hold, kindOf(url, resourceType), edit(kind, text),
-// page: { skip, hide }, raw }. Throws when anything in them isn't as it should be.
+// The rules, checked and made ready: { format, version, hold: [{ pattern, page }], kindOf(url, resourceType), edit(kind, text),
+// inPage, page: { skip, hide }, raw }. (hold: page: a pattern for pages.) Throws when anything in them isn't as it should be.
 function compile(raw) {
   need(raw && typeof raw === 'object' && !Array.isArray(raw), 'not an object');
   need(raw.format === FORMAT, 'made for another version of Bifrost (format ' + JSON.stringify(raw.format) + ')');
@@ -163,7 +171,8 @@ function compile(raw) {
     return '';
   }
   const edit = (kind, t) => (Object.prototype.hasOwnProperty.call(edits, kind) ? edits[kind](t) : t);
-  return { format: raw.format, version: raw.version, hold: raw.hold.slice(), kindOf, edit, page: { skip: (page.skip || []).slice(), hide: (page.hide || []).slice() }, raw };
+  const hold = raw.hold.map((pattern) => ({ pattern, page: kindOf('https://www.youtube.com' + pattern.replace(/[?*].*$/, ''), 'Document') === 'page' }));
+  return { format: raw.format, version: raw.version, hold, kindOf, edit, inPage: pageParts(raw.edits.page), page: { skip: (page.skip || []).slice(), hide: (page.hide || []).slice() }, raw };
 }
 
 module.exports = { compile, objectEnd, HOSTS, FORMAT };

@@ -223,7 +223,6 @@ function apply(first, href, isTop) {
   const startWatching = () => {
     monitor = new DOMMonitor((update) => {
       if (update.type !== 'features') return;
-      globalThis.__bfFeatures = (globalThis.__bfFeatures || 0) + 1;
       ipcRenderer.invoke('bifrost-adblock:features', href, { classes: update.classes, ids: update.ids, hrefs: update.hrefs })
         .then((styles) => { if (styles) webFrame.insertCSS(styles, { cssOrigin: 'user' }); })
         .catch(() => {});
@@ -279,10 +278,72 @@ const ytPageAds = (list) => (Array.isArray(list) ? list : []).filter(selectorOk)
 // A reel in the Shorts player that is an ad (its content is an ad slot).
 const AD_REEL = ':scope > :is(:has(> ytd-ad-slot-renderer), .ytd-shorts:has(> .ytd-reel-video-renderer > ytd-ad-slot-renderer))';
 
+// A watch page has its video's data written in it (ytInitialPlayerResponse = {…}, in a script), ads and all: they're renamed in
+// that script as it comes, once all of its text is there and before it runs (what watches a page hears of a script just before it
+// runs). So the page isn't held back till the whole of it is there. The same as main/youtube-edit.js does to the answers it
+// holds, and what's renamed comes from the same rules.
+const escaped = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Where the object starting at text[i] ('{') ends: the index of its '}', or -1 (it isn't all there yet).
+function objectEnd(text, i) {
+  let depth = 0;
+  for (let k = i; k < text.length; k++) {
+    const c = text.charCodeAt(k);
+    if (c === 34) {   // "
+      for (k++; k < text.length; k++) { const d = text.charCodeAt(k); if (d === 92) k++; else if (d === 34) break; }
+    } else if (c === 123) depth++;
+    else if (c === 125 && --depth === 0) return k;
+  }
+  return -1;
+}
+function pageData(parts) {
+  const names = parts.map((p) => ({
+    name: p.after, start: new RegExp(escaped(p.after) + '\\s*=\\s*\\{', 'g'),
+    rename: p.rename.map((e) => ({ re: new RegExp('"(' + e.keys.map(escaped).join('|') + ')"(?=\\s*:)', 'g'), to: '"' + e.to + '"' })),
+  }));
+  const change = (text) => {
+    let out = text;
+    for (const p of names) {
+      if (!out.includes(p.name)) continue;
+      p.start.lastIndex = 0;
+      for (let m; (m = p.start.exec(out));) {
+        const from = m.index + m[0].length - 1, end = objectEnd(out, from);
+        if (end < 0) break;
+        const was = out.slice(from, end + 1);
+        let now = was;
+        for (const e of p.rename) now = now.replace(e.re, () => e.to);
+        if (now !== was) out = out.slice(0, from) + now + out.slice(end + 1);
+        p.start.lastIndex = from + now.length;
+      }
+    }
+    return out;
+  };
+  // (YouTube's pages take a script's text only from a Trusted Types policy: one of our own, made when there's something to change)
+  let policy = null;
+  const trusted = (text) => {
+    if (!window.trustedTypes) return text;
+    if (!policy) policy = window.trustedTypes.createPolicy('page', { createScript: (x) => x });
+    return policy.createScript(text);
+  };
+  const look = (s) => {
+    if (!s || s.localName !== 'script' || s.hasAttribute('src')) return;
+    const was = s.textContent, now = change(was);
+    if (now !== was) s.textContent = trusted(now);
+  };
+  const watch = new MutationObserver((records) => {
+    for (const r of records) {
+      if (r.type === 'characterData') look(r.target.parentNode);
+      else if (r.target.localName === 'script') look(r.target);
+      else for (const n of r.addedNodes) look(n);
+    }
+  });
+  watch.observe(document, { childList: true, subtree: true, characterData: true });
+  window.addEventListener('DOMContentLoaded', () => watch.disconnect(), { once: true });
+}
+
 function youtubeAds(opts) {
+  if (opts && Array.isArray(opts.data) && document.readyState === 'loading') { try { pageData(opts.data); } catch { /* as it came */ } }
   try { webFrame.insertCSS(YT_COVER + (opts && opts.hide === false ? '' : ytPageAds(opts && opts.pageAds)), { cssOrigin: 'user' }); } catch { /* frame gone */ }
-  const X = ((opts && opts.x) || '').split(',');
-  if (!X.includes('nothen')) quietDetection();
+  quietDetection();
   // An ad's "Skip" button, under the names the rules give it ("page.skip").
   const skips = (opts && Array.isArray(opts.skip) ? opts.skip : []).filter((s) => { if (!selectorOk(s)) return false; try { document.createDocumentFragment().querySelector(s); return true; } catch { return false; } });
   const SKIP = skips.join(', ');
@@ -395,7 +456,7 @@ function youtubeAds(opts) {
     for (const b of document.querySelectorAll('.ytp-ad-overlay-close-button')) b.click();
     if (location.pathname.startsWith('/shorts')) shorts();
   };
-  if (!X.includes('notick')) setInterval(tick, 250);
+  setInterval(tick, 250);
   if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', tick, { once: true });
   else tick();
 }

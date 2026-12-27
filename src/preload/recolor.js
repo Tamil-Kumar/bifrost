@@ -3154,11 +3154,14 @@ function makeEngine(core, win, env) {
     };
     return n + '|' + t(rules[0]) + '|' + t(rules[n >> 1]) + '|' + t(rules[n - 1]);
   }
-  // (how many rules, near enough: those at the top and those just inside them; Bootstrap's 5,000 are in 92)
-  function sizeOf(rules, n) {
+  // (whether it has that many rules, near enough: those at the top and those just inside them; Bootstrap's 5,000 are in
+  // 92. Only as many looked at as it takes to know: each is something the browser makes for a script that asks, and all of
+  // YouTube's took longer than reading what's kept of them.)
+  function isBig(rules, n) {
+    if (n >= IR_MIN) return true;
     let k = 0;
-    for (let i = 0; i < n; i++) { const r = rules[i]; let c = 1; try { if (r.cssRules) c += r.cssRules.length; } catch { /* fine */ } k += c; }
-    return k;
+    for (let i = 0; i < n && k < IR_MIN; i++) { k++; try { const own = rules[i].cssRules; if (own) k += own.length; } catch { /* fine */ } }
+    return k >= IR_MIN;
   }
   // (nodes read while a stylesheet they import was still on its way aren't all of it: not kept; fresh: read now,
   // whatever was kept, and kept instead)
@@ -3223,7 +3226,7 @@ function makeEngine(core, win, env) {
       } else {
         if (src.raw) src.raw.used = new Map();
         let key = '', fresh = false;
-        if (n && sizeOf(rules, n) >= IR_MIN) {
+        if (n && isBig(rules, n)) {
           if (sh.href) {
             const f = fileOf(sh.href);
             if (f) { key = 'h|' + sh.href + '|' + f.size + '|' + ruleKey(rules, n); fresh = !f.cached; }
