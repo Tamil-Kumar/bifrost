@@ -21,12 +21,14 @@ const visit = (how, id, q) => t.main(async ({ app, BrowserWindow }, [how, id, q]
   const B = global.__bifrost, wait = (ms) => new Promise((r) => setTimeout(r, ms)); const { compile } = global.__require('./youtube-edit');
   const base = JSON.parse(JSON.stringify(global.__require('../shared/youtube-rules.json'))); global.__v = (global.__v || base.version) + 1; base.version = global.__v;
   if (how === 'was') { delete base.ask; delete base.page.switches; }
+  if (how.startsWith('p:')) base.ask.params = [how.slice(2)];
   B.youtubeRules.use(compile(base), true); B.settings.set('privacy.adblock.youtubeSkip', how !== 'plain'); await wait(200); global.__told.length = 0; global.__t0 = Date.now();
   let wc = null; const errs = []; const got = new Promise((r) => { const f = (_e, c) => { if (c.getType() === 'webview') { app.off('web-contents-created', f); wc = c; c.setAudioMuted(true); c.on('console-message', (e) => { if (e.level === 'error') errs.push(e.message.slice(0, 140)); }); r(); } }; app.on('web-contents-created', f); });
   B.registry.lastFocused().send('open-url', { url: q ? 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) : 'https://www.youtube.com/watch?v=' + id, background: false }); await got;
   const out = { how, id, pings: [] };
   wc.debugger.on('message', (_e, m, p) => { if (m === 'Network.requestWillBeSent') { const x = /\/api\/stats\/(playback|delayplay|watchtime)\?/.exec(p.request.url); if (x && out.pings.length < 6) { const q = {}; for (const [a, b] of new URL(p.request.url).searchParams) q[a] = b.slice(0, 40); out.pings.push([x[1], q]); } } });
   if (how === 'plain') { try { wc.debugger.attach('1.3'); wc.debugger.sendCommand('Network.enable', {}).catch(() => {}); } catch (e) { out.dbg = e.message; } }
+  if (how.startsWith('p:')) setTimeout(() => { const A = global.__require('./youtube-ads').askingFor(wc); A.seen = true; A.at = 0; }, 400);
   if (how === 'second') setTimeout(() => { const A = global.__require('./youtube-ads').askingFor(wc); A.seen = true; A.at = 1; }, 400);
   const watch = `new Promise((done) => { const at = window.__at = {}; const t0 = window.__from || 0; const p = () => document.getElementById('movie_player'); let was = '';
     const look = () => { const now = Math.round(performance.now() - t0), m = p(); if (!at.steps) at.steps = [];
@@ -36,7 +38,7 @@ const visit = (how, id, q) => t.main(async ({ app, BrowserWindow }, [how, id, q]
         if (!at.playing && st === 1 && !ad && vid === '${id}' && v && v.currentTime > 0.05) { at.playing = now; at.muted = v.muted || m.isMuted(); at.quality = (m.getAvailableQualityLevels() || []).join(); at.levels = m.getPlaybackQuality(); }
         const e = document.querySelector('#movie_player .ytp-error, yt-playability-error-supported-renderers #container'); if (!at.said && e && e.getClientRects().length) at.said = now; }
       if (document.querySelector('.ytSnackbarContainerOpened, tp-yt-paper-toast[opened]') && !at.toast) { at.toast = now; at.toastText = document.querySelector('.ytSnackbarContainerOpened, tp-yt-paper-toast[opened]').innerText.slice(0, 60); }
-      if ((at.playing && at.title && now > at.playing + 4000) || (at.playing && now > at.playing + 6000) || now > 24000) return done(at); setTimeout(look, 25); }; look(); })`;
+      if ((at.playing && at.title && now > at.playing + 800) || (at.playing && now > at.playing + 6000) || now > 24000) return done(at); setTimeout(look, 25); }; look(); })`;
   try {
     if (q) {
       for (let i = 0; i < 60 && !(await wc.executeJavaScript(`!!document.querySelector('ytd-video-renderer a#video-title[href*="${id}"]')`).catch(() => false)); i++) await wait(200);
@@ -58,16 +60,17 @@ try {
   ok.push(['dQw4w9WgXcQ', 'rick astley never gonna give you up official', true]);
   for (const [id, q] of []) { const o = await visit('plain', id); log('is it given', id, JSON.stringify({ first: o.page && o.page.first, ads: o.page && o.page.ads, playing: o.playing || null, said: o.said || null, err: o.err, steps: (o.steps || []).slice(0, 12) })); if (o.page && o.page.first === 'OK') ok.push([id, q, !!o.page.ads]); if (ok.length >= 6) break; }
   log('GIVEN', JSON.stringify(ok));
-  for (let r = 0; r < Number(process.env.ROUNDS || 4); r++) for (const [id, q] of ok.slice(0, 5)) for (const mode of ['click']) for (const how of ['was', 'now', 'plain', 'second'].sort(() => Math.random() - 0.5)) {
+  for (let r = 0; r < Number(process.env.ROUNDS || 4); r++) for (const [id, q] of ok.slice(0, 5)) for (const mode of ['click']) for (const how of ['p:eAE', 'p:YAE', 'p:YAF4AaIGAS4', 'p:YAHIAQE', 'p:yAEB', 'p:oAEBogYBLg', 'p:eAFgAQ'].sort(() => Math.random() - 0.5)) {
     
     const o = await visit(how, id, mode === 'click' ? q : ''); (all[mode + ' ' + how] ||= []).push(o);
-    if (r < 3 || (how === 'now' && mode === 'open') || (how === 'was' && o.playing > 4000)) log(mode, how, id, JSON.stringify({ playing: o.playing || null, muted: o.muted, said: o.said, toast: o.toast, toastText: o.toastText, err: o.err, page: o.page && { first: o.page.first, noads: o.page.noads, now: o.page.now }, title: o.title, related: o.related, small: o.small, pings: r < 3 ? o.pings : undefined, level: o.levels, steps: (o.steps || []).slice(0, 16), told: o.told.map(({ ask, ...x }) => x), errs: o.errs }));
+    log('WAY', how, JSON.stringify({ playing: o.playing || null, said: o.said, told: o.told.filter((x) => 'back' in x).map((x) => [x.way, x.status, x.ads ? 'ads' : 'no ads', x.mute ? 'mute' : '']) }));
+    if (false && r < 3 || (how === 'now' && mode === 'open') || (how === 'was' && o.playing > 4000)) log(mode, how, id, JSON.stringify({ playing: o.playing || null, muted: o.muted, said: o.said, toast: o.toast, toastText: o.toastText, err: o.err, page: o.page && { first: o.page.first, noads: o.page.noads, now: o.page.now }, title: o.title, related: o.related, small: o.small, pings: r < 3 ? o.pings : undefined, level: o.levels, steps: (o.steps || []).slice(0, 16), told: o.told.map(({ ask, ...x }) => x), errs: o.errs }));
     if (r < 1 && how === 'now' && o.told[0]) log('   asked with', JSON.stringify(o.told[0].ask));
   }
 } catch (e) { log('FAILED', (e.stack || e.message).slice(0, 600)); }
 for (const [k, l] of Object.entries(all)) log('SUM', k.padEnd(12), JSON.stringify({ title: med(l.map((x) => x.title)), related: med(l.map((x) => x.related)), small: l.map((x) => x.small && [x.small.said === 'nothing' ? 'no' : 'yes', x.small.active].join()), n: l.length, played: l.filter((x) => x.playing).length, playing: med(l.map((x) => x.playing)), all: l.map((x) => x.playing || (x.said ? 'said ' + x.said : 'none')) }));
 // The same video asked for as the page does: what's in that answer and not in the other.
-try { for (let i = 0; i < 3; i++) { await t.main(() => { const { Asking } = global.__require('./youtube-ask'); if (!Asking.prototype.wayWas) { Asking.prototype.wayWas = Asking.prototype.way; } Asking.prototype.way = () => -1; }); const o = await visit('now', 'dQw4w9WgXcQ', 'rick astley never gonna give you up official'); log('PLAIN PINGS', JSON.stringify(o.pings)); log('as the page asks', JSON.stringify({ playing: o.playing || null, told: o.told.map(({ ask, ...x }) => x) })); } } catch (e) { log('FAILED plain', e.message); }
+try { for (let i = 0; i < 0; i++) { await t.main(() => { const { Asking } = global.__require('./youtube-ask'); if (!Asking.prototype.wayWas) { Asking.prototype.wayWas = Asking.prototype.way; } Asking.prototype.way = () => -1; }); const o = await visit('now', 'dQw4w9WgXcQ', 'rick astley never gonna give you up official'); log('PLAIN PINGS', JSON.stringify(o.pings)); log('as the page asks', JSON.stringify({ playing: o.playing || null, told: o.told.map(({ ask, ...x }) => x) })); } } catch (e) { log('FAILED plain', e.message); }
 const shape = await t.main(() => global.__shape);
 const ids = [...new Set(Object.keys(shape).map((k) => k.split(' ')[1]))];
 for (const id of ids) { const a = shape['plain ' + id], b = shape['way0 ' + id], b1 = shape['way1 ' + id]; if (a && b1) log('SHAPE1', id, 'missing', JSON.stringify(Object.keys(a).filter((k) => !(k in b1) && !/adSlots|playerAds|adPlacements/.test(k))), 'more', JSON.stringify(Object.keys(b1).filter((k) => !(k in a))), 'other', JSON.stringify(Object.keys(b1).filter((k) => k in a && a[k] !== b1[k] && !/^\.(trackingParams|responseContext|streamingData\.(adaptive|formats))/.test(k)).slice(0, 20).map((k) => [k, a[k], b1[k]]))); if (!a || !b) continue; const gone = Object.keys(a).filter((k) => !(k in b)), more = Object.keys(b).filter((k) => !(k in a)), other = Object.keys(b).filter((k) => k in a && a[k] !== b[k] && !/^\.(trackingParams|responseContext|streamingData\.(adaptive|formats))/.test(k)); log('SHAPE', id, 'missing', JSON.stringify(gone.slice(0, 60)), 'more', JSON.stringify(more.slice(0, 60)), 'other', JSON.stringify(other.slice(0, 40).map((k) => [k, a[k], b[k]]))); }

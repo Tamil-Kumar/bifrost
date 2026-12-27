@@ -35,7 +35,7 @@ jobs:
           PROFILES: /home/runner/bf-test/profiles
           PAGE: ${{ matrix.page }}
           VARIANTS: default,nodoc,noscript,both,nothen,nowatch,none,dark,catppuccin,every
-          ROUNDS: '6'
+          ROUNDS: '2'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           nproc; timeout 2400 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-play.mjs 2>&1 | grep '^YT\|^   \|Error\|error' | grep -v 'dbus\|NameHasOwner' | cut -c1-6000
