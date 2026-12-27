@@ -3200,6 +3200,13 @@ function makeEngine(core, win, env) {
   // Reads it if it's new or changed since (rules added at its end, as CSS-in-JS adds them: only those). true
   // when there's something new.
   function read(src) {
+    const t0 = performance.now(), r0 = S.stats.rules, c0 = S.stats.cached || 0; S.lastKey = '';
+    try { return read0(src); } finally {
+      const ms = performance.now() - t0;
+      if (ms > 0.4) { const sh = src.sheet, nd = sh.ownerNode; (S.stats.log ||= []).push(['read', Math.round(t0), +ms.toFixed(1), sh.href ? sh.href.replace(/^https:..www.youtube.com/, '').slice(0, 90) : 'style ' + (nd ? (nd.id || nd.getAttribute('nonce') ? (nd.id || '') + ' ' + (nd.textContent || '').length : (nd.textContent || '').length) : 'adopted') + ' in ' + (nd && nd.getRootNode() === document ? 'doc' : 'shadow'), 'rules ' + (S.stats.rules - r0), 'kept ' + ((S.stats.cached || 0) - c0), 'top ' + src.count, S.lastKey]); }
+    }
+  }
+  function read0(src) {
     const sh = src.sheet;
     // (another site's, read already: its rules stay closed to the page, and asking for them throws, which costs
     // something every time, on every one of a page's stylesheets each time any of them loads)
@@ -3232,6 +3239,7 @@ function makeEngine(core, win, env) {
             if (f) { key = 'h|' + sh.href + '|' + f.size + '|' + ruleKey(rules, n); fresh = !f.cached; }
           } else { const node = sh.ownerNode; const text = node && node.localName === 'style' ? node.textContent : ''; if (text.length > 20000) key = 's|' + hashOf(text) + '|' + n; }
         }
+        S.lastKey = key ? key.slice(0, 1) + (fresh ? ' fresh' : '') + (sh.href ? ' ' + JSON.stringify((() => { const l = performance.getEntriesByName(sh.href, 'resource'), e = l[l.length - 1]; return e ? [e.transferSize, e.encodedBodySize, e.decodedBodySize, Math.round(e.startTime), Math.round(e.responseEnd)] : null; })()) : '') : 'small';
         src.ir = key ? irCached(key, () => irOf(rules, src.base, 0), fresh).slice() : irOf(rules, src.base, 0);
         src.added = null;
       }
@@ -3262,6 +3270,10 @@ function makeEngine(core, win, env) {
   }
   // What a stylesheet's rules (all of them, or the ones just added) set and use.
   function analyze(src, nodes, all) {
+    const t0 = performance.now();
+    try { return analyze0(src, nodes, all); } finally { const ms = performance.now() - t0; if (ms > 0.4) (S.stats.log ||= []).push(['analyze', Math.round(t0), +ms.toFixed(1), 'nodes ' + nodes.length]); }
+  }
+  function analyze0(src, nodes, all) {
     if (all) {
       for (const name of src.defs.keys()) { const ds = S.defSources.get(name); if (ds) ds.delete(src); }
       src.defs = new Map();
@@ -3404,6 +3416,10 @@ function makeEngine(core, win, env) {
   // of the rules where it's set (Google's, a few megabytes of CSS, were written again five times and more as
   // Sheets loaded, each read again and the page's styles worked out again).
   function write(src) {
+    const t0 = performance.now(), c0 = S.stats.chars;
+    try { return write0(src); } finally { const ms = performance.now() - t0; if (ms > 0.4) (S.stats.log ||= []).push(['write', Math.round(t0), +ms.toFixed(1), 'chars ' + (S.stats.chars - c0), 'top ' + src.count, src.sheet.href ? src.sheet.href.slice(-40) : 'style']); }
+  }
+  function write0(src) {
     S.hrefs = new Set();
     let text = '';
     try { text = src.ir ? emitNodes(src.ir, src.base) : ''; } finally { src.hrefs = S.hrefs; S.hrefs = null; }
@@ -3419,6 +3435,10 @@ function makeEngine(core, win, env) {
     src.text = text;
   }
   function writeTwins(src) {
+    const t0 = performance.now(), c0 = S.stats.chars;
+    try { return writeTwins0(src); } finally { const ms = performance.now() - t0; if (ms > 0.4) (S.stats.log ||= []).push(['twins', Math.round(t0), +ms.toFixed(1), 'chars ' + (S.stats.chars - c0), 'top ' + src.count, src.sheet.href ? src.sheet.href.slice(-40) : 'style']); }
+  }
+  function writeTwins0(src) {
     const text = src.ir && src.defs.size ? emitNodes(src.ir, src.base, true) : '';
     S.stats.chars += text.length;
     if (!text) { if (src.twins) { try { src.twins.replaceSync(''); } catch { /* gone */ } } src.twinText = ''; return; }
@@ -3558,6 +3578,10 @@ function makeEngine(core, win, env) {
     eachScope(arrange);
   }
   function arrange(sc) {
+    const t0 = performance.now();
+    try { return arrange0(sc); } finally { const ms = performance.now() - t0; if (ms > 0.4) (S.stats.log ||= []).push(['arrange', Math.round(t0), +ms.toFixed(1), sc.doc ? 'doc' : 'shadow', sc.list.length]); }
+  }
+  function arrange0(sc) {
     const root = sc.root;
     let cur;
     try { cur = root.adoptedStyleSheets; } catch { return; }
@@ -3587,6 +3611,7 @@ function makeEngine(core, win, env) {
     flush();
     S.stats.ms += performance.now() - t0;
     S.stats.updates++;
+    (S.stats.log ||= []).push(['UPDATE', Math.round(t0), +(performance.now() - t0).toFixed(1), only ? 'one root' : 'all', 'roots ' + S.roots.length, document.readyState]);
     if (env.main && S.picSels.size && !S.picTimer) S.picTimer = setTimeout(pictureText, 300);
     if (S.domReady) fgSoon(800);
   }
