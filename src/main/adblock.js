@@ -102,9 +102,9 @@ class AdBlock extends EventEmitter {
       return r ? r.styles : null;
     });
     // YouTube, about the video it's on (youtube-ads.js tell).
-    ipcMain.handle('bifrost-adblock:youtube', (event, what, video) => {
+    ipcMain.handle('bifrost-adblock:youtube', (event, what, video, data) => {
       const f = event.senderFrame;
-      return !!f && !f.parent && isYouTube(hostOf(f.url)) && require('./youtube-ads').tell(event.sender, what, video);
+      return !!f && !f.parent && isYouTube(hostOf(f.url)) && require('./youtube-ads').tell(event.sender, what, video, data);
     });
     ctx.settings.on('changed', ({ path: p }) => {
       if (!p || p.startsWith('privacy.adblock')) {

@@ -153,6 +153,15 @@ check('params as bytes: their fields; not a message, cut short: none', [[...fiel
   check('…not with no way left', (() => { A.at = 2; return A.hadAds('b'); })(), false);
 }
 {
+  // YouTube doesn't say again what it said in the page (it wants this one to sign in first, say).
+  const A = asking(false), Y = youtube({ unplayable: ['a', 'b', 'c'] }), own = JSON.stringify({ playabilityStatus: { status: 'OK' }, videoDetails: { videoId: 'a' }, no_ads: [1] });
+  check('asked again and refused, however it’s asked: the player gets what the page had', [A.hadAds('a', own), get(A, Y, player('a')).text === own, Y.asked], [true, true, ['first', 'plain']]);
+  check('…once; and videos opened by their address aren’t asked for again here after that', [get(A, Y, player('a')).status, A.hadAds('b', own)], ['UNPLAYABLE', false]);
+  const B = asking(false);
+  B.hadAds('x', own);
+  check('…not for another video, one clicked in the page, or one that’s answered', [get(B, Y, player('b')).status, get(B, Y, watch('b')).status, (B.hadAds('c', own), get(B, Y, watch('c')).status), (B.hadAds('d', own), get(B, Y, player('d')).text === own), B.page], ['UNPLAYABLE', 'UNPLAYABLE', 'UNPLAYABLE', false, null]);
+}
+{
   const A = asking(), Y = youtube();
   get(A, Y, watch('a')); get(A, Y, watch('b')); Y.asked.length = 0;
   check('a video that never comes, asked for our way: asked for another way, then as the page does, then left', [A.stuck('a'), short(get(A, Y, player('a'))), A.stuck('a'), short(get(A, Y, player('a'))), A.stuck('a'), Y.asked], [true, 'OK, no ads, with sound', true, 'OK, ads, with sound', false, ['first', 'second', 'plain'].slice(1)]);

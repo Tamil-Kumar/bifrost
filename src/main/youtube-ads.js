@@ -203,12 +203,12 @@ function init() {
 // Whether a tab's answers are being held.
 const isOn = (wc) => { const t = wc && tabs.get(wc.id); return !!(t && t.on); };
 
-// What a YouTube page's own side says of a video (preload/adblock.js): it came with ads in the page itself ('ads'), or its data
-// came and then nothing of the video ('stuck'). Whether to have the player load it again: there's a way to ask left to try.
-function tell(wc, what, video) {
+// What a YouTube page's own side says of a video (preload/adblock.js): it came with ads in the page itself ('ads', and its data
+// without them), or its data came and then nothing of the video ('stuck'). Whether to have the player load it again.
+function tell(wc, what, video, data) {
   if (!isOn(wc) || !asksToo() || typeof video !== 'string' || !/^[\w-]{1,40}$/.test(video)) return false;
   const a = askingFor(wc);
-  return what === 'ads' ? a.hadAds(video) : what === 'stuck' ? a.stuck(video) : false;
+  return what === 'ads' ? a.hadAds(video, data) : what === 'stuck' ? a.stuck(video) : false;
 }
 
 module.exports = { init, patterns, isOn, tell, askingFor };

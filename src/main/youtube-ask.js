@@ -15,11 +15,15 @@
 //    asked for again just as the page made it, and one with ads all the same the next way, before the page hears
 //    of either. With no way left the ads are taken out as before, and the video starts late.
 //  · A way that has failed for two videos in a row isn't used again till Bifrost starts again (or newer rules come).
+//  · A video opened by its address has its data, ads and all, in its page: nothing could be asked. Its player is told to load it again
+//    (preload/adblock.js), and that request goes out like any other. The page's own data is kept till it's answered, in case
+//    YouTube won't say again what it said there.
 const zlib = require('node:zlib');
 
 const FAILS = 2;
 const KEEP = 80;                  // videos (and requests) remembered
 const MAX_BODY = 512 * 1024;
+const MAX_PAGE = 4 * 1024 * 1024;
 
 // The numbers of the fields a protobuf message has ("params" is one), or null when it isn't one.
 function fields(buf) {
@@ -117,6 +121,8 @@ class Asking {
     this.failed = new Map();      // video → the ways that didn't work for it
     this.came = new Map();        // video → the way its data came last (-1: as the page asked, or with ads)
     this.jobs = new Map();        // requests on their way
+    this.page = null;             // { video, text }: the data a page had of its video, while that's asked for again
+    this.twice = true;            // YouTube says again what it said in a page
   }
 
   // The rules in use. Newer ones start over.
@@ -189,15 +195,19 @@ class Asking {
     }
     this.jobs.delete(id);
     remember(this.came, job.video, ads ? -1 : job.way);
+    const page = this.page && this.page.video === job.video && job.r.one === job.r.all ? this.page.text : '';
+    if (page) this.page = null;
+    if (page && status !== 'OK') { this.twice = false; return { text: page }; }   // (it did play a moment ago)
     return { text: job.way >= 0 ? withSound(text) : text };
   }
   gone(id) { this.jobs.delete(id); }
 
-  // A page came with ads in its video's data (a watch page opened by itself has them in it, so nothing could be asked): whether there's
-  // a way to ask for the video without.
-  hadAds(video) {
+  // A page came with ads in its video's data (text: that, without them): whether it's worth asking for the video again.
+  hadAds(video, text) {
     this.seen = true;
-    return this.way(video) >= 0;
+    if (!this.twice || this.way(video) < 0) return false;
+    this.page = typeof text === 'string' && text.length <= MAX_PAGE ? { video, text } : null;
+    return true;
   }
 
   // A video whose data came, and then nothing of the video itself: whether it's worth asking for again. It is when it was asked for a way

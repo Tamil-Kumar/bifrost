@@ -258,7 +258,7 @@ try {
   const log = (match, code = 'window.__log') => t.guest(match, code);
   const plays = (match, video, ms = 9000) => until(() => log(match).then((l) => { const i = l.findIndex((e) => e.what === 'playing' && e.video === video); return i >= 0 && Object.assign({ log: l }, l[i]); }), ms, video + ' to play');
   // As when Bifrost has just started: nothing known yet of how YouTube answers.
-  const anew = (match, seen = false) => t.main(({ webContents }, [match, seen]) => { const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getURL().includes(match)); const A = global.__require('./youtube-ads').askingFor(wc); A.seen = seen; A.at = 0; A.fails = 0; A.failed.clear(); A.came.clear(); return A.jobs.size; }, [match, seen]);
+  const anew = (match, seen = false) => t.main(({ webContents }, [match, seen]) => { const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getURL().includes(match)); const A = global.__require('./youtube-ads').askingFor(wc); A.seen = seen; A.twice = true; A.at = 0; A.fails = 0; A.failed.clear(); A.came.clear(); return A.jobs.size; }, [match, seen]);
   const ways = (video) => YT.asked.filter((a) => a.video === video).map((a) => a.way).join();
 
   await R.step('a video opened by its address, with ads chosen for it in its page: the player loads it again at once, asked for without, and it plays right away from where it was to start, with its sound (YouTube’s servers would have held it back 6 seconds)', async () => {
@@ -325,6 +325,18 @@ try {
     await t.guest('v=play8', 'go("play9"), 1');
     const got = await plays('v=play9', 'play9');
     assert(ways('play9') === 'first,second' && got.log.filter((e) => e.what === 'again').length === 1, JSON.stringify({ log: got.log, asked: YT.asked }));
+  });
+
+  await R.step('YouTube not saying again what it said in a page (it wants you to sign in first, say): the video plays from what the page had, when YouTube sends it, and the next one isn’t loaded again', async () => {
+    reset({ refuses: ['first', 'second', 'plain'] });
+    await anew('v=play9');
+    await open('https://www.youtube.com/watch?v=play18');
+    let got = await plays('v=play18', 'play18', 14000);
+    assert(ways('play18') === 'first,plain' && got.log.every((e) => e.what !== 'data' || e.status === 'OK') && !got.log.some((e) => e.ads), JSON.stringify({ log: got.log, asked: YT.asked }));
+    await open('https://www.youtube.com/watch?v=play19');
+    got = await plays('v=play19', 'play19', 14000);
+    assert(!ways('play19') && !got.log.some((e) => e.what === 'again'), JSON.stringify({ log: got.log, asked: YT.asked }));
+    await t.main(({ webContents }) => { const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getURL().includes('v=play19')); global.__require('./youtube-ads').askingFor(wc).twice = true; });
   });
 
   await R.step('a video YouTube has no ads for, a Short, a preview that plays by itself: nothing about them is changed', async () => {

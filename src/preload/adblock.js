@@ -285,7 +285,7 @@ const AD_REEL = ':scope > :is(:has(> ytd-ad-slot-renderer), .ytd-shorts:has(> .y
 //  parts: what's renamed in what a script gives a name ([{ after, rename: [{ keys, to }] }], the same rules as main/youtube-edit.js follows for
 //         the answers it holds);
 //  switches: which of its switches are set another way ([{ name, to }]);
-//  ads, onAds: told the video's id when its data came with ads chosen for it (the keys they're under).
+//  ads, onAds: told when the video's data came with ads chosen for it (the keys they're under): its id, and that data without them.
 function pageData(parts, switches, ads, onAds) {
   const isObject = (v) => !!v && typeof v === 'object';
   // The property a page's own "var name = …" makes, kept from it till hear() has seen what it's given and says that's the one.
@@ -318,8 +318,9 @@ function pageData(parts, switches, ads, onAds) {
     once(part.after, (v) => {
       if (!isObject(v)) return false;       // (it's declared empty first)
       const of = v.videoDetails && v.videoDetails.videoId, fine = v.playabilityStatus && v.playabilityStatus.status === 'OK';
-      if (onAds && of && fine && (ads || []).some((k) => chosen(v[k]))) onAds(String(of));
+      const had = onAds && of && fine && (ads || []).some((k) => chosen(v[k]));
       rename(v, list, 0);
+      if (had) onAds(String(of), JSON.stringify(v));
       return true;
     });
   }
@@ -343,12 +344,12 @@ function pageData(parts, switches, ads, onAds) {
 function loadAgain(id) {
   let turns = 0;
   const later = () => {
-    if (!document.hidden) return void setTimeout(look, 50);
+    if (!document.hidden) return void setTimeout(look, 25);
     document.addEventListener('visibilitychange', () => { turns = 0; setTimeout(look, 0); }, { once: true });
   };
   const look = () => {
     try {
-      if (new URLSearchParams(location.search).get('v') !== id || ++turns > 1200) return;
+      if (new URLSearchParams(location.search).get('v') !== id || ++turns > 2400) return;
       const p = document.getElementById('movie_player');
       const data = p && typeof p.getPlayerResponse === 'function' && typeof p.loadVideoById === 'function' ? p.getPlayerResponse() : null;
       if (document.hidden || !data || !data.videoDetails || data.videoDetails.videoId !== id) return later();
@@ -366,10 +367,10 @@ function loadAgain(id) {
 
 function youtubeAds(opts) {
   // (main/youtube-ads.js says whether there's a point: a way left to ask for a video without ads)
-  const again = (what, id) => ipcRenderer.invoke('bifrost-adblock:youtube', what, id)
+  const again = (what, id, data) => ipcRenderer.invoke('bifrost-adblock:youtube', what, id, data)
     .then((yes) => { if (yes) contextBridge.executeInMainWorld({ func: loadAgain, args: [id] }); }).catch(() => {});
   if (opts && (opts.data || opts.switches) && document.readyState === 'loading') {
-    try { contextBridge.executeInMainWorld({ func: pageData, args: [opts.data, opts.switches, opts.ask, (id) => { again('ads', id); }] }); } catch { /* as it came */ }
+    try { contextBridge.executeInMainWorld({ func: pageData, args: [opts.data, opts.switches, opts.ask, (id, data) => { again('ads', id, data); }] }); } catch { /* as it came */ }
   }
   try { webFrame.insertCSS(YT_COVER + (opts && opts.hide === false ? '' : ytPageAds(opts && opts.pageAds)), { cssOrigin: 'user' }); } catch { /* frame gone */ }
   quietDetection();

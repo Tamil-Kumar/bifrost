@@ -100,7 +100,7 @@ check('…unless the rules ask for more than that: then it’s held', [
     const w = vm.createContext({});
     vm.runInContext('globalThis.window = globalThis; const later = []; globalThis.addEventListener = (n, f) => { if (n === "DOMContentLoaded") later.push(f); };', w);
     const told = [];
-    w.what = Object.assign({ parts: null, switches: null, ads: null }, what, { told: (id) => told.push(id) });
+    w.what = Object.assign({ parts: null, switches: null, ads: null }, what, { told: (id, data) => told.push([id, data]) });
     vm.runInContext(src + '; pageData(what.parts, what.switches, what.ads, what.told); delete globalThis.what;', w);
     const during = scripts.map((x) => { vm.runInContext(x, w); return vm.runInContext('Object.getOwnPropertyNames(globalThis).filter((k) => { const d = Object.getOwnPropertyDescriptor(globalThis, k); return !!d.get; }).join()', w); });
     vm.runInContext('for (const f of later) f();', w);
@@ -126,7 +126,7 @@ check('…unless the rules ask for more than that: then it’s held', [
   const video = (id, ads, status = 'OK') => `var ytInitialPlayerResponse = {"playabilityStatus":{"status":"${status}"},${ads}"videoDetails":{"videoId":"${id}","title":"x"}};`;
   const watch = (...x) => page({ switches: R.page.switches, parts: R.inPage, ads: R.ask.adKeys }, [CFG, settings(true), ...x]);
   const w = watch(video('v-1_a', '"adSlots":[{"a":1}],'));
-  check('a watch page: both, and it’s told which video had ads', [w.get(flags).web_streaming_watch, w.get('Object.keys(ytInitialPlayerResponse).sort()'), w.told], [false, ['no_ads', 'playabilityStatus', 'videoDetails'], ['v-1_a']]);
+  check('a watch page: both, and it’s told which video had ads, with its data as the page has it', [w.get(flags).web_streaming_watch, w.get('Object.keys(ytInitialPlayerResponse).sort()'), w.told], [false, ['no_ads', 'playabilityStatus', 'videoDetails'], [['v-1_a', '{"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":"v-1_a","title":"x"},"no_ads":[{"a":1}]}']]]);
   check('…not one that had none, or that can’t be played', [watch(video('none', '')).told, watch(video('empty', '"adPlacements":[],"adSlots":[ ],')).told, watch(video('cannot', '"adSlots":[{"a":1}],', 'UNPLAYABLE')).told], [[], [], []]);
 }
 
