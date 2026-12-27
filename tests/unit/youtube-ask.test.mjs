@@ -106,6 +106,16 @@ check('params as bytes: their fields; not a message, cut short: none', [[...fiel
     B.out('m1', player('s3'), '/');
     check('…what YouTube says of it itself stays', B.back('m1', 200, said).text, said);
   }
+  {
+    // Where the player tells YouTube what you watched: that you opened it, not that it played by itself.
+    const B = asking(), at = (x) => ({ playbackTracking: { videostatsPlaybackUrl: { baseUrl: 'https://s.youtube.com/api/stats/playback?' + x }, atrUrl: { baseUrl: 'https://s.youtube.com/api/stats/atr?el=profilepageX' } }, videoDetails: { videoId: 's4', shortDescription: 'see /x?el=profilepage&autoplay=1&mos=1' } });
+    const said = (x, how) => { const id = 't' + (++n); B.out(id, player('s4'), '/'); return JSON.parse(B.back(id, 200, how(JSON.stringify(Object.assign({ playabilityStatus: { status: 'OK' } }, at(x))))).text); };
+    const plain = 'cl=1&docid=s4&el=detailpage&feature=search&ns=yt', ways = ['cl=1&docid=s4&el=profilepage&autoplay=1&feature=search&mos=1&ns=yt', 'autoplay=1&mos=1&cl=1&docid=s4&el=profilepage&feature=search&ns=yt', 'cl=1&docid=s4&el=profilepage&feature=search&ns=yt&autoplay=1&mos=1', 'cl=1&docid=s4&el=profilepage&feature=search&ns=yt&mos=1'];
+    const urls = ways.flatMap((x) => [(t) => t, (t) => t.replaceAll('&', '\\u0026')].map((how) => said(x, how).playbackTracking.videostatsPlaybackUrl.baseUrl));
+    check('…and told to YouTube as a video you opened, not one that played by itself (your history)', [...new Set(urls)], ['https://s.youtube.com/api/stats/playback?' + plain]);
+    const o = said('a=1&autoplay=10&mos=12&el=detailpage', (t) => t);
+    check('…nothing else in it', [o.playbackTracking.videostatsPlaybackUrl.baseUrl.split('?')[1], o.playbackTracking.atrUrl.baseUrl.split('?')[1], o.videoDetails.shortDescription], ['a=1&autoplay=10&mos=12&el=detailpage', 'el=profilepageX', 'see /x?el=profilepage&autoplay=1&mos=1']);
+  }
   check('…the rest of the answer as YouTube sent it', JSON.parse(get(A, Y, watch('d')).text)[1], { watchNextResponse: { adSlots: [{ not: 'the video’s' }] } });
 }
 {

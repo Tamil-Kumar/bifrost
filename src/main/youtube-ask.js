@@ -104,16 +104,28 @@ function videoPart(text) {
 }
 const STATUS = /"playabilityStatus"\s*:\s*\{\s*"status"\s*:\s*"(\w+)"/;
 
-// Data asked for this way is what YouTube uses where a video plays by itself (a channel's own page), and it's the same as you'd have had but
-// for two things. It says to start without sound: you opened this one, so it starts as you last had the player. And it doesn't say that the
-// video may go on in the small player as you leave its page, which the page takes for a no.
+// Data asked for this way is what YouTube uses where a video plays by itself (the one on a channel's page), and it's the same as you'd have
+// had but for three things (compared field by field on YouTube), which are put right:
+//  · it says to start without sound. You opened this one: it starts as you last had the player;
+//  · it doesn't say the video may go on in the small player as you leave its page, which the page takes for a no;
+//  · the addresses the player tells YouTube what you've watched at (your history, where you stopped) say that it played by itself, silent, on a
+//    channel's page. It's on its own.
 const SMALL = ',"miniplayer":{"miniplayerRenderer":{"playbackMode":"PLAYBACK_MODE_ALLOW"}}';
+// The object of that name in an answer, given to fn and what it makes of it put in its place.
+function within(text, name, fn) {
+  const m = new RegExp('"' + name + '"\\s*:\\s*\\{').exec(text);
+  if (!m) return text;
+  const from = m.index + m[0].length - 1, end = objectEnd(text, from);
+  return end < 0 ? text : text.slice(0, from) + fn(text.slice(from, end + 1)) + text.slice(end + 1);
+}
+const AND = '(?:&|\\\\u0026)';     // (as JSON may write it)
+const HERE = new RegExp('((?:\\?|' + AND + ')el=)profilepage(?=["&\\\\])', 'g');
+const SELF = new RegExp('(\\?|' + AND + ')(?:autoplay|mos)=1(?:' + AND + '|(?="))', 'g');
+const LAST = new RegExp('(?:\\?|' + AND + ')(?=")', 'g');
 function asOpened(text) {
-  const out = text.replace(/("muteOnStart"\s*:\s*)true/g, '$1false');
-  const m = STATUS.exec(out);
-  if (!m || m[1] !== 'OK') return out;
-  const from = out.indexOf('{', m.index), end = objectEnd(out, from), at = m.index + m[0].length;
-  return end < 0 || out.slice(from, end).includes('"miniplayer"') ? out : out.slice(0, at) + SMALL + out.slice(at);
+  let out = text.replace(/("muteOnStart"\s*:\s*)true/g, '$1false');
+  out = within(out, 'playabilityStatus', (o) => (o.includes('"miniplayer"') ? o : o.replace(/("status"\s*:\s*"OK")/, '$1' + SMALL)));
+  return within(out, 'playbackTracking', (o) => o.replace(HERE, '$1detailpage').replace(SELF, '$1').replace(SELF, '$1').replace(LAST, ''));
 }
 
 // A map that forgets its oldest.
