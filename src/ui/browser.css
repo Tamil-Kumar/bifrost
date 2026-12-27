@@ -56,7 +56,7 @@ body {
   display: flex; flex-direction: column;
   min-width: 0;
   background: var(--mantle);
-  transition: width var(--t-med) var(--ease-out), transform var(--t-med) var(--ease-out), box-shadow var(--t-med);
+  transition: width var(--t-med) var(--ease-out), transform var(--t-med) var(--ease-out), box-shadow var(--t-med), opacity 140ms ease;
   z-index: 3;
 }
 :root[data-layout="horizontal"] #sidebar { display: none; }
@@ -74,6 +74,7 @@ body {
 }
 :root[data-layout="vertical"][data-side="right"].sidebar-autohide #sidebar { left: auto; right: 0; transform: translateX(calc(100% + 12px)); border-right: 0; border-left: 1px solid var(--s0); }
 :root[data-layout="vertical"].sidebar-autohide.sidebar-peek #sidebar { transform: none; }
+:root[data-layout="vertical"].sidebar-autohide:not(.sidebar-peek) #sidebar { box-shadow: none; }   /* (it reached the page) */
 #edge-hot { position: fixed; top: var(--caption-h); bottom: 0; left: 0; width: var(--flyout-edge, 6px); z-index: 29; display: none; }
 :root[data-layout="vertical"].sidebar-autohide #sidebar { transition: transform var(--flyout-dur, 220ms) var(--ease-out), box-shadow var(--flyout-dur, 220ms); }
 :root.topbar-autohide #edge-hot { top: 0; }
@@ -120,7 +121,11 @@ body {
 }
 .wsb:hover { background: var(--hover); }
 .wsb-ico { display: grid; place-items: center; color: var(--wc, var(--accent)); }
-.wsb-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The space's name, cut off where there's no room for all of it; where there isn't even for a few letters (the sidebar on
+   the right, with the window's buttons over it), it goes on a second line, which doesn't show. */
+.wsb-name { display: flex; flex-wrap: wrap; min-width: 0; height: 1.5em; line-height: 1.5em; overflow: hidden; }
+.wsb-name::before { content: ""; width: 0; height: 100%; }
+.wsb-name > span { flex: 1 1 2.6em; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wsb-chev { color: var(--overlay); }
 .wsb-chev svg.i { width: 14px; height: 14px; }
 .ws-ico { display: grid; place-items: center; width: 1.3rem; height: 1.3rem; color: var(--wc, currentColor); }
@@ -198,8 +203,7 @@ body {
   content: ""; position: absolute; left: 3px; top: 25%; bottom: 25%;
   width: 3px; border-radius: 3px; background: var(--accent);
 }
-:root:not(.no-tabSwitch) #tablist .tab.active::before { animation: rail var(--t-med) var(--ease-out); }
-@keyframes rail { from { transform: scaleY(.2); opacity: .2; } }
+/* (it goes there from the tab you were on: tabstrip.js lightTo) */
 
 .tab-icon { position: relative; flex: none; width: 1.25rem; height: 1.25rem; display: grid; place-items: center; }
 .tab-spinner {
@@ -333,6 +337,10 @@ body {
 #sidebar-bottom { flex: none; display: flex; align-items: center; gap: var(--btn-gap); padding: 6px var(--sb-pad) 8px; border-top: 1px solid color-mix(in srgb, var(--s0) 60%, transparent); }
 #sidebar-panels:not(.empty) + #sidebar-bottom { border-top: 0; padding-top: var(--btn-gap); }
 .ws-strip { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--btn-gap); overflow-x: auto; scrollbar-width: none; }
+/* (it scrolls, so it cuts off what's outside it: it reaches 8px further on every side, for the glow of the space you're
+   in, and lets clicks there through to what's under it) */
+:root:not(.sidebar-collapsed) .ws-strip { padding: 8px; margin: -8px; pointer-events: none; }
+.ws-strip > * { pointer-events: auto; }
 .ws-strip::-webkit-scrollbar { display: none; }
 :root.no-ws-strip .ws-strip { visibility: hidden; }
 :root.sidebar-collapsed.no-ws-strip .ws-strip { display: none; }   /* (in a column it would leave a gap) */
@@ -440,6 +448,7 @@ img.panel-ico { object-fit: contain; border-radius: 3px; }
 .ps-btn:active { background: var(--active); transform: scale(.94); }
 .ps-btn.on { background: var(--accent-soft); color: var(--accent); }
 .ps-btn.on::before { content: ""; position: absolute; left: -6px; top: 25%; bottom: 25%; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+:root.glow .ps-btn.on::before { box-shadow: 0 0 10px 1px color-mix(in srgb, var(--accent) 60%, transparent); }
 #sidebar-panels .ps-btn.on::before { display: none; }
 .ps-btn svg.i { width: var(--icon-size); height: var(--icon-size); }
 .ps-ico { width: 18px; height: 18px; flex: none; display: grid; place-items: center; }
@@ -536,8 +545,6 @@ img.pa-fav { object-fit: contain; border-radius: 3px; }
 #htabs .tab.active::after {
   content: ""; position: absolute; left: 30%; right: 30%; bottom: 1px; height: 2px; border-radius: 2px; background: var(--accent);
 }
-:root:not(.no-tabSwitch) #htabs .tab.active::after { animation: hrail var(--t-med) var(--ease-out); }
-@keyframes hrail { from { transform: scaleX(.2); opacity: 0; } }
 /* A group's line, as in Chrome: one line in the group's color under its label and every tab in it, just
    below the tabs (each piece reaches back over the gap to the one before; it ends on the last one, g-last). */
 #htabs .tab.grouped::before, #htabs .tab-placeholder.grouped::before, .hgroup::after {
@@ -793,9 +800,9 @@ webview.view.hidden { visibility: hidden; pointer-events: none; z-index: -1; }
 }
 /* (only while a page loads: an animation running under a bar no one sees still has every frame drawn, all the
    time the window is open) */
-.pane.loading .pane-progress::before { animation: progress 1.1s var(--ease) infinite; }
+.pane.loading .pane-progress::before { animation: progress 1.5s cubic-bezier(.4, .1, .6, .9) infinite; }
 :root.no-loadingIndicator .pane-progress::before { animation: none; width: 100%; opacity: .5; }
-@keyframes progress { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+@keyframes progress { from { transform: translateX(-90%); } to { transform: translateX(240%); } }
 .pane-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: var(--base); overflow: auto; }
 .err-card { max-width: 480px; padding: 40px 28px; text-align: left; }
 .err-card h2 { margin: 18px 0 8px; font-size: 1.7rem; font-weight: 700; letter-spacing: -.01em; }
@@ -1041,8 +1048,6 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .rrow.sel { background: var(--s0); }
 :root[data-scheme="light"] .rrow.sel { background: var(--crust); }
 .rrow.sel::before { content: ""; position: absolute; left: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--rowc); }
-:root:not(.no-launcher) .rrow.sel::before { animation: rail var(--t-fast) var(--ease-out); }
-.launcher-layer.no-motion .rrow.sel::before { animation: none; }
 /* (after the light theme's own: the launcher's theme decides) */
 .launcher-layer.themed .rrow.sel { background: var(--float-sel); }
 .r-ico { flex: none; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 7px; background: color-mix(in srgb, var(--rowc) 13%, var(--mantle)); color: var(--rowc); overflow: hidden; }
@@ -1423,8 +1428,8 @@ body { background: var(--chrome-bg); }
   box-shadow: 0 28px 70px -18px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .25);
 }
 .ts-list { flex: 1; min-height: 0; overflow-y: auto; padding: 6px; scrollbar-width: thin; }
-.ts-row { display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--r-sm, 8px); cursor: default; }
-.ts-row.sel { background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.ts-row { position: relative; z-index: 0; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px; border-radius: var(--r-sm, 8px); cursor: default; }
+.ts-row.sel::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; transform-origin: 0 0; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: inset 0 0 0 1.5px var(--accent); }
 .ts-fav { width: 16px; height: 16px; flex: none; }
 .ts-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ts-row.current .ts-title { color: var(--subtext, var(--text)); }
@@ -1434,22 +1439,13 @@ body { background: var(--chrome-bg); }
 .ts-pin svg { width: 13px; height: 13px; }
 .ts-group { flex: none; width: 4px; height: 18px; border-radius: 2px; margin-left: -4px; }
 .ts-foot { flex: none; padding: 8px 14px; border-top: 1px solid var(--s0); color: var(--overlay); font-size: .8rem; }
-.ts-foot kbd { font: inherit; font-size: .76rem; padding: 1px 5px; border-radius: 4px; background: var(--s0); color: var(--subtext, var(--text)); }
 
-/* ================================================================== glow
-   Look & feel → Glow (theme.js data-glow: moving | still | off; none at all with the performance profile that
-   uses the least memory). Light in the theme's colors marks the places you type: the launcher, whose edge is
-   three lights in the theme's colors circling it while it's open; the address bar and its suggestions; the find
-   bar; and, in the results, the letters you typed. The loading bar glows too. Nothing else in the window does,
-   and nothing moves while the window waits: the launcher's lights turn only while it's open (it leaves the
-   window when it closes) and in use, turned by the compositor (a layer turning under a ring-shaped mask, so
-   nothing is painted again), and they stand still with Glow → Still, with animations off (or the system asking
-   for less motion) and with the launcher's own animations off. */
-:root { --orbit: calc(7s * var(--anim-mult, 1)); }   /* one lap of the launcher's light */
+/* ================================================================== light
+   Look & feel → Glow, in the window (what it means, and what floats over the window, is in base.css, "light"). */
 
 /* The launcher: the light is its outer edge (its 1px border goes), with the theme's two accents glowing round it. */
-.l-ring, .l-lens > .l-orbit { display: none; }
-:root:not([data-glow="off"]):not(.low-visuals) .launcher {
+.l-lens > .l-orbit { display: none; }
+:root.glow .launcher {
   border-width: 0;
   box-shadow:
     var(--float-edge),
@@ -1458,104 +1454,135 @@ body { background: var(--chrome-bg); }
     0 28px 70px -18px rgba(0, 0, 0, .6), 0 2px 8px rgba(0, 0, 0, .25);
 }
 /* (on a light theme, a glow as strong as on a dark one is a colored smudge round it) */
-:root:not([data-glow="off"]):not(.low-visuals) .launcher-layer[data-scheme="light"] .launcher {
+:root.glow .launcher-layer[data-scheme="light"] .launcher {
   box-shadow:
     var(--float-edge),
     0 0 34px -12px color-mix(in srgb, var(--accent) 45%, transparent),
     0 0 80px -28px color-mix(in srgb, var(--accent2) 40%, transparent),
     0 28px 70px -18px rgba(30, 30, 60, .35), 0 2px 8px rgba(30, 30, 60, .12);
 }
-:root:not([data-glow="off"]):not(.low-visuals) .l-ring {
-  /* (its colors are set here, not on the root: a launcher with a theme of its own has its own accents) */
-  --ring-a: var(--accent); --ring-b: var(--accent2); --ring-c: var(--g3);
-  display: block; position: absolute; inset: 0; z-index: 4; pointer-events: none;
-  border-radius: inherit;
-  container-type: size;
-}
-/* (lit a moment after the launcher arrives) */
-.l-ring { animation: ring-in calc(420ms * var(--anim-mult, 1)) calc(80ms * var(--anim-mult, 1)) var(--ease-out) backwards; }
-:root.no-launcher .l-ring, .launcher-layer.no-motion .l-ring { animation: none; }
-/* The edge: everything but the middle, for the lights to show through. Under it the same lights on a wider
-   edge, blurred: their glow, into the launcher. */
-.l-band {
-  position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-}
-.l-glow { position: absolute; inset: 0; border-radius: inherit; filter: blur(6px); opacity: .9; }
-.l-glow > .l-band { padding: 4px; }
-.launcher-layer[data-scheme="light"] .l-glow { opacity: .5; }   /* (saturated lights on white: a stain at full strength) */
-/* The lights: a square of them round the middle, as wide as the launcher's diagonal, so it covers the edge at
-   every angle. Each light fades into a dimmer line of its color, so the edge reads all the way round. */
-.l-band > i {
-  position: absolute; left: 50%; top: 50%;
-  width: calc(hypot(100cqw, 100cqh) + 4px); aspect-ratio: 1;
-  translate: -50% -50%;
-  rotate: -28deg;
-  background: conic-gradient(
-    var(--ring-a),
-    color-mix(in srgb, var(--ring-a) 30%, transparent) 15%,
-    color-mix(in srgb, var(--ring-b) 30%, transparent) 21%,
-    var(--ring-b) 34%,
-    color-mix(in srgb, var(--ring-b) 30%, transparent) 48%,
-    color-mix(in srgb, var(--ring-c) 30%, transparent) 54%,
-    var(--ring-c) 67%,
-    color-mix(in srgb, var(--ring-c) 30%, transparent) 81%,
-    color-mix(in srgb, var(--ring-a) 30%, transparent) 87%,
-    var(--ring-a));
-}
-.l-glow .l-band > i { background: conic-gradient(var(--ring-a), transparent 16%, transparent 20%, var(--ring-b) 34%, transparent 48%, transparent 53%, var(--ring-c) 67%, transparent 81%, transparent 86%, var(--ring-a)); }
-:root[data-glow="moving"]:not(.anim-off):not(.no-launcher) .launcher-layer:not(.no-motion) .l-band > i { animation: orbit var(--orbit) linear infinite; }
-/* (left open without being used, or in a window in the background, they rest: launcher.js) */
-:root.blurred .l-band > i, :root.blurred .l-orbit, .launcher-layer.resting .l-band > i, .launcher-layer.resting .l-orbit { animation-play-state: paused !important; }
-@keyframes orbit { to { rotate: 332deg; } }
-@keyframes ring-in { from { opacity: 0; } }
+/* (Animations → The launcher, or the launcher's own: off, its lights are there at once and stand still) */
+:root.no-launcher .launcher-layer .ring, .launcher-layer.no-motion .ring { animation: none; }
+:root.no-launcher .launcher-layer .ring-band > i, .launcher-layer.no-motion .ring-band > i { animation: none !important; }
+.launcher-layer[data-scheme="light"] .ring-glow { opacity: .5; }   /* (saturated lights on white: a stain at full strength) */
+.launcher-layer[data-scheme="dark"] .ring-glow { opacity: .9; }
 
 /* Its mark in the box: two rings of light round a point, in place of the magnifier, turning slowly while it's open. */
-:root:not([data-glow="off"]):not(.low-visuals) .l-lens > svg.i:not(.l-orbit) { display: none; }
-:root:not([data-glow="off"]):not(.low-visuals) .l-orbit {
+:root.glow .l-lens > svg.i:not(.l-orbit) { display: none; }
+:root.glow .l-orbit {
   display: block; width: 22px; height: 22px; overflow: visible;
   filter: drop-shadow(0 0 5px color-mix(in srgb, var(--accent) 55%, transparent));
 }
 .l-orbit .o-out { stroke: var(--accent); stroke-width: 2.1; }
 .l-orbit .o-in { stroke: var(--accent2); stroke-width: 1.7; }
 .l-orbit .o-dot { fill: var(--accent); stroke: none; }
-:root[data-glow="moving"]:not(.anim-off):not(.no-launcher) .launcher-layer:not(.no-motion) .l-orbit { animation: spin calc(16s * var(--anim-mult, 1)) linear infinite; }
+:root.glow-moves:not(.no-launcher) .launcher-layer:not(.no-motion) .l-orbit { animation: spin calc(16s * var(--anim-mult, 1)) linear infinite; }
+
+:root.blurred .l-orbit, .launcher-layer.resting .l-orbit { animation-play-state: paused !important; }
 
 /* The result you're on (the launcher's and the address bar's): lit from its rail, in its kind's color. */
-:root:not([data-glow="off"]):not(.low-visuals) .rrow.sel { background: linear-gradient(90deg, color-mix(in srgb, var(--rowc) 15%, var(--float-sel)), var(--float-sel) 62%); }
-:root:not([data-glow="off"]):not(.low-visuals) .rrow.sel::before { box-shadow: 0 0 10px color-mix(in srgb, var(--rowc) 80%, transparent); }
+:root.glow .rrow.sel { background: linear-gradient(90deg, color-mix(in srgb, var(--rowc) 15%, var(--float-sel)), var(--float-sel) 62%); }
+:root.glow .rrow.sel::before { box-shadow: 0 0 10px color-mix(in srgb, var(--rowc) 80%, transparent); }
 /* The letters you typed, glowing: in the accent itself (a glow round letters filled with a gradient shows its
    box), less on a light theme, where a glow reads as a smudge. */
-:root:not([data-glow="off"]):not(.low-visuals) .rrow mark {
+:root.glow .rrow mark {
   background: none; -webkit-background-clip: border-box; background-clip: border-box; color: var(--accent);
   text-shadow: 0 0 7px color-mix(in srgb, var(--accent) 38%, transparent);
 }
-:root[data-scheme="light"]:not([data-glow="off"]):not(.low-visuals) .omni-drop .rrow mark,
-:root:not([data-glow="off"]):not(.low-visuals) .launcher-layer[data-scheme="light"] .rrow mark { text-shadow: 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent); }
+:root.glow[data-scheme="light"] .omni-drop .rrow mark,
+:root.glow .launcher-layer[data-scheme="light"] .rrow mark { text-shadow: 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent); }
 .launcher-layer:not([data-highlight="accent"]) .rrow mark { text-shadow: none !important; }
-:root:not([data-glow="off"]):not(.low-visuals) .launcher-layer[data-highlight="bold"] .rrow mark, :root:not([data-glow="off"]):not(.low-visuals) .launcher-layer[data-highlight="none"] .rrow mark { color: inherit; }
+:root.glow .launcher-layer[data-highlight="bold"] .rrow mark, :root.glow .launcher-layer[data-highlight="none"] .rrow mark { color: inherit; }
 
-/* The address bar while you type in it: an edge from the accent into the second accent, glowing; its
-   suggestions and the find bar glow with it. */
-:root:not([data-glow="off"]):not(.low-visuals) .address::after {
+/* The tab in front: lit from its bar (a tab in the sidebar) or from the top (tabs on top), its light falling off
+   across it and a little past its edge. A tab you point at gets a faint edge. (Only while the tab in front is a card,
+   Look & feel → The current tab; its other looks are their own.) */
+:root.glow[data-active-tab="card"] .tab.active {
+  box-shadow: var(--shadow-1),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 26px 0 22px -24px color-mix(in srgb, var(--accent) 70%, transparent),
+    0 0 20px -9px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+:root.glow[data-active-tab="card"] #htabs .tab.active {
+  box-shadow: var(--shadow-1),
+    inset 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--accent) 60%, transparent),
+    0 0 18px -9px color-mix(in srgb, var(--accent) 75%, transparent);
+}
+:root.glow[data-scheme="light"][data-active-tab="card"] .tab.active { box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent), inset 26px 0 22px -24px color-mix(in srgb, var(--accent) 40%, transparent), 0 2px 14px -8px color-mix(in srgb, var(--accent) 55%, transparent); }
+:root.glow[data-active-tab="card"] #pinned .tab.active { box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent), 0 0 18px -7px color-mix(in srgb, var(--accent) 80%, transparent); }
+:root.glow .tab:hover:not(.active):not(.selected):not(.drop-target) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent); }
+
+/* Pages side by side: the one you work in has a lit edge, from the accent into the second accent, that comes across
+   it from the side of the one you came from (views.js); the others have none. */
+:root.glow .pane.in-split::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  border-radius: calc(var(--r-page) * .7); padding: 1.5px;
+  background: linear-gradient(115deg, var(--accent), color-mix(in srgb, var(--accent2) 80%, transparent) 55%, var(--accent));
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0; transition: opacity var(--t-med) var(--ease-out);
+}
+:root.glow .pane.in-split.focused::after { opacity: 1; }
+:root.glow .pane.in-split.focused .pane-body { box-shadow: none; }
+:root.glow .pane.in-split.focused { border-radius: calc(var(--r-page) * .7); box-shadow: 0 0 22px -4px color-mix(in srgb, var(--accent) 48%, transparent); }
+
+/* The side panel, while you're in it. */
+#panel { transition: border-color var(--t-med), box-shadow var(--t-med); }
+:root.glow #panel:focus-within { border-color: color-mix(in srgb, var(--accent) 50%, var(--border-tint)); box-shadow: 0 0 22px -8px color-mix(in srgb, var(--accent) 55%, transparent); }
+
+/* The address bar while you type in it: an edge from the accent into the second accent, glowing, that runs along it as
+   you start; its suggestions and the find bar have a lit edge with it. */
+:root.glow .address::after {
   content: ""; position: absolute; inset: -1.5px; z-index: 1; pointer-events: none;
   border-radius: calc(var(--r-addr) + 1.5px); padding: 1.5px;
   background: linear-gradient(100deg, var(--accent), var(--accent2));
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  opacity: 0; transition: opacity var(--t-med) var(--ease-out);
+  opacity: 0; clip-path: inset(-2px 100% -2px -2px round calc(var(--r-addr) + 2px));
+  transition: opacity var(--t-med) var(--ease-out), clip-path 0s var(--t-med);
 }
-:root:not([data-glow="off"]):not(.low-visuals) .address.focused::after { opacity: 1; }
-:root:not([data-glow="off"]):not(.low-visuals) .address.focused {
+:root.glow .address.focused::after { opacity: 1; clip-path: inset(-2px -2px -2px -2px round calc(var(--r-addr) + 2px)); transition: opacity var(--t-fast) var(--ease-out), clip-path var(--t-slow) var(--ease-out); }
+:root.glow .address.focused {
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 24px -6px color-mix(in srgb, var(--accent) 55%, transparent), 0 8px 24px -10px var(--accent-glow);
 }
-:root:not([data-glow="off"]):not(.low-visuals) :is(.omni-drop, .findbar) {
-  box-shadow: var(--float-edge), 0 0 0 1px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 34px -12px color-mix(in srgb, var(--accent) 62%, transparent), var(--shadow-2);
-}
+:root.glow :is(.omni-drop, .findbar) { border-color: var(--lit) !important; box-shadow: var(--float-edge), var(--lit-halo), var(--shadow-2); }
 
-/* The loading bar: a comet with a soft glow under it, over the top of the page (only where it moves). */
-:root:not([data-glow="off"]):not(.low-visuals):not(.anim-off):not(.no-loadingIndicator) .pane-progress { height: 10px; }
-:root:not([data-glow="off"]):not(.low-visuals):not(.anim-off):not(.no-loadingIndicator) .pane-progress::before {
+/* Ctrl+Tab's list waits for you to let go: lights circle it, as they do the launcher. */
+:root.glow .ts-card { position: relative; border-color: transparent; box-shadow: var(--float-edge), 0 0 38px -12px color-mix(in srgb, var(--accent) 70%, transparent), 0 0 90px -28px color-mix(in srgb, var(--accent2) 60%, transparent), 0 28px 70px -18px rgba(0, 0, 0, .6); }
+
+/* A page that's loading (Look & feel → While a page loads): two lights run round the address bar's edge (loading.js),
+   a bright line and a softer, wider one under it. A mask leaves only the edge of each. */
+.load-light { position: absolute; inset: 0; z-index: 1; border-radius: inherit; pointer-events: none; animation: ring-in 220ms ease backwards; transition: opacity 260ms ease; }
+.load-light.done { opacity: 0; }
+.ll-band { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+.ll-band.line { padding: 1.5px; }
+.ll-band.soft { padding: 3.5px; opacity: .26; }
+.ll-half { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; }
+.ll-half.top { top: 0; }
+.ll-half.low { bottom: 0; }
+.ll-half > .run { position: absolute; left: calc(-1 * var(--r)); top: calc(-1 * var(--r)); width: calc(2 * var(--r)); height: calc(2 * var(--r)); will-change: transform; background: radial-gradient(closest-side, var(--accent) 24%, transparent); }
+.ll-half > .run.b { background: radial-gradient(closest-side, var(--accent2) 24%, transparent); }
+.ll-half.low > .run { top: auto; bottom: calc(-1 * var(--r)); }
+.pane.lit .pane-progress { display: none; }
+/* …or a bar with a soft glow under it, over the top of the page (only where it moves): without an address bar on
+   screen, for a page beside the one in front, or if you'd rather. */
+:root.glow:not(.anim-off):not(.no-loadingIndicator) .pane-progress { height: 10px; }
+:root.glow:not(.anim-off):not(.no-loadingIndicator) .pane-progress::before {
   background:
     linear-gradient(90deg, transparent, var(--accent), var(--accent2), transparent) top / 100% 2px no-repeat,
     radial-gradient(50% 100% at 50% 0, color-mix(in srgb, var(--accent) 42%, transparent), transparent) top / 100% 10px no-repeat;
 }
+
+/* Fade while you type (Look & feel; typing.js): the bars fade back while you type in a page, slowly, and are back at
+   once; the page has the light meanwhile, on its edge (its frame's: pages side by side have their own). */
+:is(#toolbar, #hbar, #bookmarks-bar, #panel-strip) { transition: opacity 140ms ease; }
+:root.typing :is(#sidebar, #toolbar, #hbar, #bookmarks-bar, #panel-strip) { opacity: .28; transition: opacity calc(700ms * var(--anim-mult, 1)) ease; }
+#stage { anchor-name: --page; }
+#content::after {
+  content: ""; position: absolute; position-anchor: --page; z-index: 1; pointer-events: none;
+  top: anchor(top); left: anchor(left); right: anchor(right); bottom: anchor(bottom);
+  border-radius: var(--r-page);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent), 0 0 24px -5px color-mix(in srgb, var(--accent) 58%, transparent);
+  opacity: 0; transition: opacity 200ms ease;
+}
+:root.typing.glow:not(.split-active, .no-page-frame, .html-fs) #content::after { opacity: 1; transition: opacity calc(900ms * var(--anim-mult, 1)) ease; }
+:root.blend:not(.blend-apart) #content::after { display: none; }

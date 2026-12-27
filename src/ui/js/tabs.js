@@ -485,7 +485,9 @@ export function init() {
   on('guest-close', (tab) => closeTab(tab));
   on('tab', (tab, patch) => { if (tab === activeTab() && ('title' in patch || 'url' in patch)) updateTitle(); });
   on('pane-click', (tab) => { if (tab !== activeTab()) selectTab(tab); });
-  on('view-focus', (tab) => { if (tab !== activeTab() && visibleTabs().includes(tab)) selectTab(tab, { focus: false }); });
+  // Clicking (or tabbing) into the page beside it in split view makes it the one you work in. (Chromium moves the
+  // keyboard there without a focus event on its webview, so the page's own word for a click counts too.)
+  for (const ev of ['view-focus', 'page-pointer']) on(ev, (tab) => { if (tab !== activeTab() && visibleTabs().includes(tab)) selectTab(tab, { focus: false }); });
   on('pane-command', (tab, cmd) => {
     if (cmd === 'close') closeTab(tab);
     else if (cmd === 'maximize') unsplit(tab);

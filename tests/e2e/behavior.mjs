@@ -1089,7 +1089,7 @@ try {
         await L('hoverSelects', on);
         await openL('Page'); await sleep(500);
         const r = await t.ui(() => { const el = document.querySelectorAll('.launcher .rrow')[1]; const b = el.getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; });
-        await x.move(r.x, r.y); await sleep(60); await x.move(r.x + 6, r.y + 1); await sleep(250);
+        await x.move(r.x, r.y); await sleep(60); await x.move(r.x + 16, r.y + 1); await sleep(250);
         const i = await selIdx();
         assert(on ? i === 1 : i === 0, `pointing ${on ? 'on' : 'off'}: ${i}`);
         await x.move(900, 860); await sleep(100);
@@ -1209,6 +1209,85 @@ try {
       await L('open', DEF_L.open);
       await L('keys', DEF_L.keys);
       await closeSettingsTabs();
+    }
+  });
+
+  await R.step('launcher, autofill: a web search you go to, by the keys or by pointing at it, is in the box to add to; anything else brings back what you typed; a pointer left over the list changes nothing; the address bar does the same', async () => {
+    const type = async (s) => { for (const k of s) await x.key(k === ' ' ? 'space' : k); };
+    const now = (rows = '.launcher .rrow', box = '.launcher .l-q') => t.ui(([rows, box]) => {
+      const q = document.querySelector(box), list = [...document.querySelectorAll(rows)];
+      return { box: q ? q.value : null, end: !!q && q.selectionStart === q.value.length && q.selectionEnd === q.value.length, sel: list.findIndex((r) => r.classList.contains('sel')), rows: list.map((r) => r.querySelector('.r-title').textContent) };
+    }, [rows, box]);
+    const want = (s, box, what) => assert(s.box === box && s.end, `${what}: ${JSON.stringify(s)}`);
+    const rowAt = (text) => t.ui((text) => { const el = [...document.querySelectorAll('.launcher .rrow')].find((r) => r.querySelector('.r-title').textContent === text); const b = el.getBoundingClientRect(); return { x: b.x + 220, y: b.y + b.height / 2 }; }, text);
+    // (the search engine's suggestions, without the network)
+    await t.main(() => {
+      const S = global.__bifrost.search, all = ['zebra crossing', 'zebra fish', 'zebra print', 'zebra crossing sign', 'zebra crossing sign meaning', 'cats playing piano', 'cats sleeping'];
+      S.realSuggest = S.suggest;
+      S.suggest = async (text) => { await new Promise((r) => setTimeout(r, 80)); return all.filter((s) => s.startsWith(text.toLowerCase())); };
+    });
+    await x.move(700, 1040);
+    try {
+      await L('sources.history.enabled', false);
+      await openL(''); await type('zeb'); await sleep(600);
+      let s = await now();
+      assert(s.sel === 0 && s.rows.length === 6 && s.rows[1] === 'zebra crossing', 'the suggestions: ' + JSON.stringify(s));
+      want(s, 'zeb', 'typed, nothing gone to');
+      await x.key('Down'); await sleep(120); want(await now(), 'zebra crossing', 'Down');
+      await x.key('Down'); await sleep(120); want(await now(), 'zebra fish', 'Down again');
+      await x.key('Up'); await x.key('Up'); await sleep(120); want(await now(), 'zeb', 'up on what was typed');
+      // Adding to it searches for the whole of it, and the suggestions that still fit are there at once.
+      await x.key('Down'); await sleep(120); await type(' s'); await sleep(40);
+      s = await now();
+      want(s, 'zebra crossing s', 'added to');
+      assert(s.sel === 0 && s.rows.includes('zebra crossing sign') && !s.rows.includes('zebra fish'), 'the suggestions for it, at once: ' + JSON.stringify(s));
+      await sleep(500);
+      // Enter opens what's in the box: the search gone to.
+      await x.key('Down'); await sleep(120); want(await now(), 'zebra crossing sign', 'gone to');
+      const n = await tabCount();
+      await x.key('Return'); await sleep(900);
+      const opened = (await tabs()).map((tb) => tb.pendingUrl || tb.url).find((u) => /[?&]q=zebra(\+|%20)crossing(\+|%20)sign(&|$)/.test(u));
+      assert(await tabCount() === n + 1 && opened, 'Enter opened: ' + JSON.stringify((await tabs()).map((tb) => tb.pendingUrl || tb.url)));
+      await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
+      // Pointing at one: the same, a moment later (passing over the rest doesn't run them through the box).
+      await openL(''); await type('zeb'); await sleep(600);
+      let p = await rowAt('zebra print');
+      // (as a hand goes there, from outside the window: slower and slower)
+      for (let k = 1; k <= 14; k++) { const left = (1 - k / 14) ** 3; await x.move(p.x + (700 - p.x) * left, p.y + (1040 - p.y) * left); await sleep(9); }
+      await sleep(250);
+      want(await now(), 'zebra print', 'pointing at it');
+      // Typing with the pointer still there: it's yours again, whatever comes up under the pointer; nor does a nudge change it.
+      await type(' x'); await sleep(500); want(await now(), 'zebra print x', 'typed on, the pointer still there');
+      for (let i = 0; i < 7; i++) await x.key('BackSpace');
+      await sleep(500);
+      s = await now(); want(s, 'zebra ', 'deleted some, the pointer still there'); assert(s.sel === 0 && s.rows.length > 4, 'the pointer took the selection: ' + JSON.stringify(s));
+      await x.move(p.x + 3, p.y); await sleep(200); want(await now(), 'zebra ', 'nudged');
+      await x.move(p.x + 30, p.y); await sleep(250); s = await now(); assert(s.sel > 0 && s.box === s.rows[s.sel], 'moved: ' + JSON.stringify(s));
+      await x.move(700, 1040); await sleep(100); await shutL();
+      // After an engine's keyword, it stays that engine's search.
+      await openL(''); await type('yt cats'); await sleep(600);
+      await x.key('Down'); await sleep(120); want(await now(), 'yt cats playing piano', 'with an engine’s keyword');
+      await shutL();
+      // A page's result (an open tab) isn't a search: what you typed.
+      await openL(''); await type('page a'); await sleep(600);
+      s = await now(); await x.key('Down'); await sleep(120); want(await now(), 'page a', 'on ' + JSON.stringify(s.rows));
+      await shutL();
+      // The address bar
+      await t.ui(() => window.__wbTest.command('focusAddress')); await sleep(300);
+      await type('zeb'); await sleep(600);
+      const A = ['.omni-drop .rrow', '#address-input'];
+      await x.key('Down'); await sleep(120); want(await now(...A), 'zebra crossing', 'the address bar');
+      await type(' s'); await sleep(500); s = await now(...A); want(s, 'zebra crossing s', 'the address bar, added to'); assert(s.rows.includes('zebra crossing sign'), 'its suggestions: ' + JSON.stringify(s));
+      await x.key('Escape'); await sleep(100); await x.key('Escape'); await sleep(300);
+      // Settings → Launcher → "Put the web search you're on in the box", off
+      await L('fillSearches', false);
+      await openL(''); await type('zeb'); await sleep(600);
+      await x.key('Down'); await sleep(150); s = await now(); assert(s.sel === 1 && s.box === 'zeb', 'turned off: ' + JSON.stringify(s));
+    } finally {
+      await shutL();
+      await t.main(() => { const S = global.__bifrost.search; S.suggest = S.realSuggest; });
+      await L('sources.history.enabled', true);
+      await resetL('fillSearches');
     }
   });
 

@@ -87,10 +87,12 @@ for (let i = 0; i < runs; i++) {
   if (fresh) { fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir); fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify({ onboarding: { done: true } })); }
   all.push(await once(fresh || !tabs ? (fresh ? [url] : []) : []));
 }
+// (BENCH_JSON=1: every start as it was, to pool the starts of several runs)
+if (process.env.BENCH_JSON === '1') console.log('[json] ' + JSON.stringify(all));
 const names = all[0].marks.map((m) => m[0]);
 console.log((label ? label + ': ' : '') + runs + ' starts' + (fresh ? ' (a new profile each)' : '') + (tabs ? ', ' + tabs + ' tabs' : '') + (history ? ', ' + history + ' pages in history' : ''));
 const seen = (k) => String(median(all.map((r) => r.seen[k]))).padStart(5);
-console.log('  window shown ' + seen('shown') + ' ms   UI loaded ' + seen('ui') + ' ms   first page in ' + seen('page') + ' ms' + (all.some((r) => r.seen.uiScripts) ? '   (its scripts ran at ' + seen('uiScripts').trim() + ' ms)' : ''));
+console.log('  window shown ' + seen('shown') + ' ms   UI loaded ' + seen('ui') + ' ms' + (all.some((r) => r.seen.painted) ? '   painted ' + seen('painted') + ' ms' : '') + '   first page in ' + seen('page') + ' ms' + (all.some((r) => r.seen.uiScripts) ? '   (its scripts ran at ' + seen('uiScripts').trim() + ' ms)' : ''));
 // (--each: every start's, to see how far apart they are)
 if (args.includes('--each')) for (const r of all) console.log('    ' + String(r.seen.shown).padStart(5) + '  ' + String(r.seen.ui).padStart(5) + '  ' + String(r.seen.page).padStart(5));
 let prev = 0;

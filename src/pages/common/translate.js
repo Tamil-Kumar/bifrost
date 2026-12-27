@@ -31,8 +31,9 @@ export function sameLanguage(pageLang, target) {
 }
 
 // The language's name, in English ('ta' → 'Tamil').
+let names = null;   // (made once, when first wanted: each new one reads the languages' names again)
 export function languageName(code) {
-  try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(code) || code; } catch { return code; }
+  try { names = names || new Intl.DisplayNames(['en'], { type: 'language' }); return names.of(code) || code; } catch { return code; }
 }
 
 const TRANSLATED_HOST = /\.translate\.goog$/i;

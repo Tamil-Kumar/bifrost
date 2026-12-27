@@ -4,7 +4,8 @@
 import { S, on, emit, activeTab, setting, curWs, tabById } from './state.js';
 import { h, animate, anim, isNewTab, copyText, keycaps } from './util.js';
 import { icon } from './icons.js';
-import { ResultList, makeSearcher, openResult } from './results.js';
+import { ring, rests } from '/_/common/light.js';
+import { ResultList, SearchBox, makeSearcher, openResult } from './results.js';
 import { closeMenus, closePopovers } from './menus.js';
 import { toast } from './prompts.js';
 import * as T from './tabs.js';
@@ -19,7 +20,6 @@ const ENTER_DOES = { answer: 'Copy', command: 'Run', space: 'Switch to it', down
 const ACTION_LABEL = { current: 'This tab', newtab: 'New tab', background: 'Background tab', window: 'New window', private: 'Private window', split: 'Split view', copy: 'Copy address', web: 'Search the web' };
 
 let L = null; // the open launcher
-const REST_MS = 15000;   // how long the lights round its edge keep circling after you last did something in it
 
 // Its mark at the start of the box while it glows (Look & feel → Glow, browser.css): two rings of light round a
 // point, the outer in the accent and the inner in the second accent, turning slowly while it's open.
@@ -138,19 +138,20 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   const engines = setting('search.engines') || [];
   const engine = engines.find((x) => x.id === setting('search.defaultEngine')) || engines[0];
   const input = h('input#q.l-q.q', { type: 'text', spellcheck: 'false', autocomplete: 'off', placeholder: `Search bookmarks, tabs, history and ${engine ? engine.name : 'the web'}`, 'aria-label': 'Search' });
+  const box = new SearchBox(input);   // (what you typed, whatever's in it: a web search you're on has its text there)
   const clear = h('button.l-clear', { type: 'button', title: 'Clear', 'aria-label': 'Clear', hidden: true }, icon('close'));
   const chip = h('span.l-mode', { hidden: true });
   // (picking a tab for split view, a tab result doesn't switch to that tab: it goes beside this one)
-  const results = new ResultList({ onPick: (it, how, e) => pick(it, e), onSelect: (it) => renderHints(it), className: 'l-results', look: () => (curMode === 'split' ? Object.assign({}, setting('launcher'), { tabBadge: 'Split view' }) : setting('launcher')) });
+  const results = new ResultList({ onPick: (it, how, e) => pick(it, e), onSelect: (it, by) => { renderHints(it); box.follow(results, by); }, className: 'l-results', look: () => (curMode === 'split' ? Object.assign({}, setting('launcher'), { tabBadge: 'Split view' }) : setting('launcher')) });
   const empty = h('p.l-empty.empty', { hidden: true });
   const hints = h('div.l-hints.hints');
   const gear = h('button.l-gear', { type: 'button', title: 'Launcher settings', onclick: () => openSettings() }, icon('sliders'));
-  // (.l-ring: the light round its border, Look & feel → Glow)
+  // (ring: the lights round its edge, Look & feel → Glow)
   const panel = h('div.launcher.wp', { role: 'dialog', 'aria-label': 'Launcher' },
     h('header.l-bar.bar', null, h('span.l-lens', null, icon('search'), orbitMark()), input, clear, chip),
     results.el, empty,
     cfg.showHints ? h('footer.l-foot.foot', null, hints, gear) : null,
-    h('div.l-ring', { 'aria-hidden': 'true' }, h('div.l-glow', null, h('div.l-band', null, h('i'))), h('div.l-band', null, h('i'))));
+    ring('l-ring'));
   const back = h('div.launcher-back');
   const layer = h('div.launcher-layer', null, back, panel);
   layer.style.setProperty('--l-dim', String(Math.max(0, Math.min(0.9, cfg.dim ?? 0.35))));
@@ -164,12 +165,8 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   document.getElementById('overlay-root').append(layer);
   let where = place(layer, panel, cfg, anchor);
   document.documentElement.classList.add('launcher-open');
-  // (Glow → Moving: the lights round its edge circle while you use it; left open and not used for a while, they
-  // rest, browser.css, so it doesn't keep the graphics card drawing; anything you do in it sets them going again)
-  let restT = 0;
-  const wake = () => { layer.classList.remove('resting'); clearTimeout(restT); restT = setTimeout(() => layer.classList.add('resting'), REST_MS); };
-  for (const type of ['keydown', 'pointermove', 'wheel']) layer.addEventListener(type, wake, { capture: true, passive: true });
-  wake();
+  // (Glow → Moving: they circle while you use it, and rest when it's left open)
+  const stopResting = rests(layer);
 
   const keyFor = LS.keyMatcher(cfg);
   let curMode = mode;
@@ -177,7 +174,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   let shownFor = null;     // the text the results on screen are for
   let picking = false;
   const searcher = makeSearcher((r, final, raw) => {
-    if (me.closed || raw !== input.value) return;
+    if (me.closed || raw !== box.typed) return;
     show(r, raw);
     empty.hidden = !!results.items.length || !raw.trim() && !final;
     if (!results.items.length) {
@@ -197,7 +194,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   function show(r, raw) {
     lastQuery = r.query;
     shownFor = raw;
-    results.set(forMode(r.items || []), r.query);
+    results.set(forMode(r.items || []), r.query, raw);
     updateChip(r.query);
   }
 
@@ -281,25 +278,25 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
       return;
     }
     if (a === 'web') { searchWeb(); return; }
-    if (it.type === 'command' && REOPENS.has(it.command)) { if (!S.isPrivate) wb.send('search:picked', { raw: input.value, command: it.command }); emit('command', it.command, { source: 'launcher' }); return; }
+    if (it.type === 'command' && REOPENS.has(it.command)) { if (!S.isPrivate) wb.send('search:picked', { raw: box.typed, command: it.command }); emit('command', it.command, { source: 'launcher' }); return; }
     // Settings → Launcher → "Stay open after opening a result in the background": to open several.
     if (a === 'background' && cfg.backgroundStaysOpen && !NOT_PAGES.has(it.type) && !(it.type === 'tab' && it.tab && it.tab.windowId === S.windowId)) {
-      openResult(it, a, input.value);
+      openResult(it, a, box.typed);
       toast({ text: 'Opened in the background', iconName: 'check', timeout: 1200 });
       input.focus();
       return;
     }
     // (a command, an answer copied, a file opened elsewhere, a background tab: the keyboard goes back where it
     // was; the rest put it somewhere new)
-    const typed = input.value;
+    const typed = box.typed;
     close({ restoreFocus: it.type === 'command' || it.type === 'answer' || it.type === 'download' || a === 'background' });
     openResult(it, a, typed);
   }
 
-  // The web search for what was typed (a keyword engine's, if one was typed), where Enter opens things.
+  // The web search for what's in the box (a keyword engine's, if one was typed), where Enter opens things.
   function searchWeb() {
-    const q = lastQuery || {};
-    const text = (q.text || input.value).trim();
+    const q = lastQuery || {}, it = results.current();
+    const text = ((box.filled && it && it.query) || q.text || box.typed).trim();
     if (!text) return;
     const E = window.WBEngine;
     const eng = (q.engine && engines.find((x) => x.keyword === q.engine.keyword)) || engine;
@@ -315,7 +312,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   function remove() {
     const it = results.current();
     if (!it) return;
-    const again = () => setTimeout(() => { if (!me.closed) searcher.run(input.value); }, 200);
+    const again = () => setTimeout(() => { if (!me.closed) searcher.run(box.typed); }, 200);
     if (it.type === 'history') wb.invoke('history:delete-url', it.url).then(again).catch(() => {});
     else if (it.type === 'closed') wb.invoke('closed:take', it.closedId).then(again).catch(() => {});
     else if (it.type === 'download') wb.invoke('search:download', it.downloadId, 'remove').then(again).catch(() => {});
@@ -328,10 +325,10 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   // Enter pressed before the results for what's in the box arrived (fast typing, or a typing delay): wait
   // for them, so it's never the result for what was typed a moment ago that opens.
   async function fresh() {
-    const raw = input.value;
+    const raw = box.typed;
     if (raw === shownFor) return true;
     const r = await searcher.now(raw);
-    if (me.closed || raw !== input.value) return false;
+    if (me.closed || raw !== box.typed) return false;
     if (r) show(r, raw);
     return true;
   }
@@ -395,6 +392,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
 
   function setValue(v) {
     input.value = v;
+    box.type();
     clear.hidden = !v || cfg.clearButton === false;
     results.reset();
     searcher.run(v);
@@ -407,7 +405,8 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     if (me.closed) return;
     me.closed = true;
     if (L === me) L = null;
-    clearTimeout(restT);
+    stopResting();
+    box.still();
     if (curMode === 'current') lastText = input.value;
     searcher.cancel();
     input.removeEventListener('keydown', onKey);
@@ -432,7 +431,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   input.addEventListener('keydown', onKey);
   input.addEventListener('keydown', onMods);
   input.addEventListener('keyup', onMods);
-  input.addEventListener('input', () => { clear.hidden = !input.value || cfg.clearButton === false; results.reset(); searcher.run(input.value); });
+  input.addEventListener('input', () => { clear.hidden = !input.value || cfg.clearButton === false; results.reset(); searcher.run(box.type()); });
   input.addEventListener('blur', () => {
     layer.classList.remove('show-nums');
     // Something else in the window taking the keyboard closes it. Switching to another app leaves it as it is
@@ -457,12 +456,13 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     setMode(m) { curMode = m; hintsFor = null; renderHints(); updateChip(lastQuery); },
     setText(t, sel) {
       input.value = t || '';
+      box.type();
       clear.hidden = !input.value || cfg.clearButton === false;
       input.focus();
       if (sel) input.select(); else input.setSelectionRange(input.value.length, input.value.length);
       results.reset();
       shownFor = null;
-      searcher.run(input.value);
+      searcher.run(box.typed);
     },
   };
   L = me;

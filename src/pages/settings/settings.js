@@ -3,7 +3,8 @@
 import {
   boot, wb, h, icon, page, get, set, segmented, switchEl, confirmDialog, promptDialog, dialog, toast, command, debounce, showMenu, openUrl,
 } from '/_/common/page.js';
-import { animate, anim, timeAgo, faviconEl, hostOf, fmtBytes } from '/_/common/util.js';
+import { animate, anim, dur, timeAgo, faviconEl, hostOf, fmtBytes } from '/_/common/util.js';
+import { navigation } from './nav.js';
 import { layoutEditor } from './layout-editor.js';
 import { importExtensionsDialog, importExtensionsMenu } from '/_/common/import-extensions.js';
 import { LANGUAGES, languageName, translateCode } from '/_/common/translate.js';
@@ -52,6 +53,35 @@ const save = (path, value, restart) => {
   if (restart) markRestart(path);
 };
 
+// A setting that isn't at its default has a lit bar beside it, and a button next to its name that takes it back
+// there (and says so, with a way to undo it). Not a button on what you wrote yourself (text, lists): only the bar.
+const same = (a, b) => a === b || (!!a && !!b && typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
+function withDefault(el, path, label, { restart = false, back = true } = {}) {
+  const def = D.getPath(D.DEFAULTS, path);
+  if (def === undefined) return el;
+  let changed = false, btn = null;
+  const mark = (first) => {
+    const now = !same(get(path), def);
+    if (now === changed) return;
+    changed = now;
+    el.classList.toggle('changed', now);
+    if (back && now && !btn) {
+      btn = h('button.icon-btn.srow-back', { type: 'button', title: 'Back to the default', 'aria-label': `${label}: back to the default`, onclick: () => {
+        const was = get(path);
+        save(path, D.clone(def), restart);
+        toast({ text: `“${label}” is back to its default.`, iconName: 'rotate', actions: [{ label: 'Undo', action: () => save(path, was, restart) }] });
+      } }, icon('rotate'));
+      el.querySelector('.srow-label > b').append(btn);
+    }
+    if (btn) btn.hidden = !now;
+    // (the bar grows beside it as you change it; it's just there when the page opens)
+    if (now && !first && anim('internalPages')) { try { el.animate([{ transform: 'scaleY(0)' }, { transform: 'none' }], { duration: dur(240), easing: 'cubic-bezier(.16, 1, .3, 1)', pseudoElement: '::before' }); } catch { /* it's there */ } }
+  };
+  mark(true);
+  items[items.length - 1].mark = () => mark(false);   // (it was registered just now)
+  return el;
+}
+
 // What each setting row edits (path, kind, the values it offers), for Bifrost's own automated checks
 // that every setting does something.
 const META = [];
@@ -72,21 +102,19 @@ const I = {
     let input;
     const sw = switchEl(get(path), (v) => save(path, v, o.restart), { label });
     input = sw.querySelector('input');
-    return register(row(label, desc, sw, { path }), () => { input.checked = !!get(path); }, label + ' ' + (desc || '') + ' ' + (o.keywords || ''), o.when);
+    return withDefault(register(row(label, desc, sw, { path }), () => { input.checked = !!get(path); }, label + ' ' + (desc || '') + ' ' + (o.keywords || ''), o.when), path, label, o);
   },
   select(path, label, desc, options, o = {}) {
     META.push({ path, kind: 'select', label, options: options.map((x) => x[0]) });
     const sel = h('select.field', null, options.map(([v, l]) => h('option', { value: String(v) }, l)));
     sel.value = String(get(path));
     sel.addEventListener('change', () => save(path, o.number ? Number(sel.value) : sel.value, o.restart));
-    return register(row(label, desc, sel, { path }), () => { sel.value = String(get(path)); }, label + ' ' + (desc || '') + ' ' + (o.keywords || ''), o.when);
+    return withDefault(register(row(label, desc, sel, { path }), () => { sel.value = String(get(path)); }, label + ' ' + (desc || '') + ' ' + (o.keywords || ''), o.when), path, label, o);
   },
   seg(path, label, desc, options, o = {}) {
     META.push({ path, kind: 'seg', label, options: options.map((x) => x[0]) });
-    const box = h('div');
-    const draw = () => box.replaceChildren(segmented(options, get(path), (v) => save(path, v, o.restart)));
-    draw();
-    return register(row(label, desc, box, { path }), draw, label + ' ' + (desc || '') + ' ' + options.map((x) => x[1]).join(' ') + ' ' + (o.keywords || ''), o.when);
+    const seg = segmented(options, get(path), (v) => save(path, v, o.restart));
+    return withDefault(register(row(label, desc, h('div', null, seg), { path }), () => seg.choose(get(path)), label + ' ' + (desc || '') + ' ' + options.map((x) => x[1]).join(' ') + ' ' + (o.keywords || ''), o.when), path, label, o);
   },
   range(path, label, desc, { min, max, step, fmt = (v) => String(v), live = true, when, keywords = '' } = {}) {
     META.push({ path, kind: 'range', label, min, max, step });
@@ -98,7 +126,7 @@ const I = {
     const send = debounce(() => save(path, Number(input.value)), 120);
     input.addEventListener('input', () => { show(); if (live) send(); });
     input.addEventListener('change', () => { send.flush(); });
-    return register(row(label, desc, h('div.range', null, input, out), { path }), () => { if (document.activeElement !== input) { input.value = String(get(path)); show(); } }, label + ' ' + (desc || '') + ' ' + keywords, when);
+    return withDefault(register(row(label, desc, h('div.range', null, input, out), { path }), () => { if (document.activeElement !== input) { input.value = String(get(path)); show(); } }, label + ' ' + (desc || '') + ' ' + keywords, when), path, label);
   },
   // A slider whose leftmost notch means "automatic" (stored as -1).
   autoRange(path, label, desc, { min, max, step = 1, unit = 'px', when, keywords = '', autoLabel = 'Auto' } = {}) {
@@ -114,7 +142,7 @@ const I = {
     input.addEventListener('change', () => send.flush());
     input.addEventListener('dblclick', () => { input.value = String(min - step); show(); save(path, -1); });
     const el = row(label, desc, h('div.range', { title: 'Double-click to go back to automatic' }, input, out), { path });
-    return register(el, () => { if (document.activeElement !== input) { input.value = String(read()); show(); } }, label + ' ' + (desc || '') + ' size spacing padding ' + keywords, when);
+    return withDefault(register(el, () => { if (document.activeElement !== input) { input.value = String(read()); show(); } }, label + ' ' + (desc || '') + ' size spacing padding ' + keywords, when), path, label);
   },
   number(path, label, desc, { min, max, step = 1, when, keywords = '' } = {}) {
     META.push({ path, kind: 'number', label, min, max, step });
@@ -128,7 +156,7 @@ const I = {
       input.value = String(v);
       save(path, v);
     });
-    return register(row(label, desc, input, { path }), () => { if (document.activeElement !== input) input.value = String(get(path)); }, label + ' ' + (desc || '') + ' ' + keywords, when);
+    return withDefault(register(row(label, desc, input, { path }), () => { if (document.activeElement !== input) input.value = String(get(path)); }, label + ' ' + (desc || '') + ' ' + keywords, when), path, label);
   },
   text(path, label, desc, { placeholder = '', wide = false, when, restart, keywords = '', mono = false } = {}) {
     const input = h('input.field' + (wide ? '' : '.short') + (mono ? '.mono' : ''), { type: 'text', placeholder, spellcheck: 'false' });
@@ -136,7 +164,7 @@ const I = {
     const commit = () => { if (input.value !== (get(path) || '')) save(path, input.value, restart); };
     input.addEventListener('change', commit);
     input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
-    return register(row(label, desc, input, { path, stack: wide }), () => { if (document.activeElement !== input) input.value = get(path) || ''; }, label + ' ' + (desc || '') + ' ' + keywords, when);
+    return withDefault(register(row(label, desc, input, { path, stack: wide }), () => { if (document.activeElement !== input) input.value = get(path) || ''; }, label + ' ' + (desc || '') + ' ' + keywords, when), path, label, { back: false });
   },
   // A box of text. One with more in it than TEXT_BIG says how much there is instead of showing it (a box with
   // megabytes in it takes seconds to show, and selecting it all stops the page for minutes), with a way to show
@@ -184,13 +212,13 @@ const I = {
       buttons(!!v);
     };
     draw();
-    return register(row(label, desc, h('div.ta-box', null, ta, big, bar), { path, stack: true }), draw, label + ' ' + (desc || '') + ' ' + keywords + (clear ? ' clear' : ''), when);
+    return withDefault(register(row(label, desc, h('div.ta-box', null, ta, big, bar), { path, stack: true }), draw, label + ' ' + (desc || '') + ' ' + keywords + (clear ? ' clear' : ''), when), path, label, { back: false });
   },
   color(path, label, desc, { when } = {}) {
     const input = h('input.color', { type: 'color' });
     input.value = get(path) || '#cba6f7';
     input.addEventListener('input', debounce(() => save(path, input.value), 80));
-    return register(row(label, desc, input, { path }), () => { input.value = get(path) || '#cba6f7'; }, label + ' ' + (desc || ''), when);
+    return withDefault(register(row(label, desc, input, { path }), () => { input.value = get(path) || '#cba6f7'; }, label + ' ' + (desc || ''), when), path, label);
   },
   // A list of strings, one per line in a small editor.
   list(path, label, desc, { placeholder = '', when, keywords = '' } = {}) {
@@ -207,7 +235,7 @@ const I = {
         h('div', null, h('button.btn.small', { type: 'button', onclick: () => { const next = (get(path) || []).slice(); next.push(''); save(path, next.concat()); setTimeout(() => { const ins = box.querySelectorAll('input'); if (ins.length) ins[ins.length - 1].focus(); }, 80); } }, icon('plus'), 'Add')));
     };
     draw();
-    return register(row(label, desc, box, { path, stack: true }), () => { if (!typingIn(box)) draw(); }, label + ' ' + (desc || '') + ' ' + keywords, when);
+    return withDefault(register(row(label, desc, box, { path, stack: true }), () => { if (!typingIn(box)) draw(); }, label + ' ' + (desc || '') + ' ' + keywords, when), path, label, { back: false });
   },
   custom(label, desc, build, { stack = true, keywords = '', when } = {}) {
     const { el: ctl, update } = build();
@@ -1003,7 +1031,7 @@ function shortcutsEditor() {
       });
       if (!rows.length) return null;
       return h('div.kb-group', null, h('div.card-title', null, cat), h('div.card', null, rows));
-    }), h('div.btn-row', null, h('button.btn.small', { type: 'button', onclick: async () => { if (await confirmDialog('Reset every keyboard shortcut to its default?', { ok: 'Reset all' })) save('keyboard.shortcuts', {}); } }, icon('rotate'), 'Reset all shortcuts')));
+    }).filter(Boolean), h('div.btn-row', null, h('button.btn.small', { type: 'button', onclick: async () => { if (await confirmDialog('Reset every keyboard shortcut to its default?', { ok: 'Reset all' })) save('keyboard.shortcuts', {}); } }, icon('rotate'), 'Reset all shortcuts')));
   };
   // Recording: the next key combination becomes a shortcut. Browser shortcuts are paused meanwhile.
   function record(id, btn) {
@@ -1873,9 +1901,10 @@ function sections() {
         I.toggle('appearance.texture', 'Fine texture', 'A faint grain on the window around the page.', { keywords: 'grain noise texture film' }),
         I.seg('appearance.shadows', 'Shadows', 'Under the page, tabs, menus and dialogs.', [['none', 'None'], ['subtle', 'Subtle'], ['normal', 'Normal'], ['strong', 'Strong']], { keywords: 'shadow depth elevation flat' }),
         I.seg('appearance.menuStyle', 'Menus and dialogs', 'Glass is see-through and blurred.', [['solid', 'Solid'], ['glass', 'Glass']], { keywords: 'glass blur transparent acrylic frosted menus popups' }),
-        I.seg('appearance.glow', 'Glow', 'Light in your theme’s colors where you type (round the launcher, the address bar and the find bar, and on the letters you typed in results) and under the loading bar. Moving: three lights circle the launcher’s edge while it’s open.', [['moving', 'Moving'], ['still', 'Still'], ['off', 'Off']], { keywords: 'glow neon light border ring orbit animated moving circling halo shine effects launcher address bar vs code' }),
+        I.seg('appearance.glow', 'Glow', 'Light in your theme’s colors on what you’re on and what you’ve opened: the current tab, the page you work in in split view, the box you type in, the launcher, menus and dialogs. Moving: it circles the launcher, dialogs and, while a page loads, the address bar.', [['moving', 'Moving'], ['still', 'Still'], ['off', 'Off']], { keywords: 'glow neon light border borders ring orbit animated moving circling halo shine effects launcher address bar tab menu dialog vs code' }),
+        I.toggle('appearance.typingFade', 'Fade while you type', 'While you write in a page (a document, an email, a chat), the sidebar and toolbar fade back. They’re back when you move the mouse, stop for a few seconds or go somewhere else.', { when: (st) => st.animations.enabled, keywords: 'focus fade dim typing writing distraction zen vs code sidebar toolbar' }),
         I.select('appearance.activeTab', 'The current tab', 'How it stands out from the others.', [['card', 'Raised card with an accent rail'], ['rail', 'Accent rail only'], ['fill', 'Filled with the accent color'], ['outline', 'Outlined in the accent color']], { keywords: 'active selected tab highlight indicator' }),
-        I.select('appearance.loadingStyle', 'While a page loads', '', [['both', 'Spinner on the tab and a bar over the page'], ['spinner', 'Spinner on the tab'], ['bar', 'Bar over the page'], ['none', 'Nothing']], { keywords: 'loading spinner progress bar indicator' }),
+        I.select('appearance.loadingStyle', 'While a page loads', '', [['light', 'Spinner on the tab and lights round the address bar'], ['both', 'Spinner on the tab and a bar over the page'], ['spinner', 'Spinner on the tab'], ['bar', 'Bar over the page'], ['none', 'Nothing']], { keywords: 'loading spinner progress bar indicator light border' }),
         I.seg('appearance.toastPosition', 'Notifications', 'Where the little messages appear.', [['bottom', 'Bottom'], ['bottom-right', 'Bottom right'], ['top', 'Top']], { keywords: 'toast notification popup position' }),
         I.seg('appearance.scrollbars', 'Scrollbars', 'In Bifrost’s own pages and panels.', [['thin', 'Thin'], ['normal', 'Wide'], ['hidden', 'Hidden']], { keywords: 'scrollbar scroll bar' }),
         I.range('appearance.tabPreviewDelay', 'Tab previews appear after', 'How long you point at a tab first.', { min: 0, max: 2000, step: 20, fmt: (v) => v ? v + ' ms' : 'Right away', when: (st) => st.appearance.showTabPreviews, keywords: 'hover preview delay tooltip thumbnail' }),
@@ -1937,6 +1966,7 @@ function sections() {
         I.toggle('appearance.newTab.moduleMenuButton', 'Module ⋮ buttons', 'The three dots a module shows when you point at it. Without them, right-click a module for its menu.', { keywords: 'dots menu more options hide remove three widget' }),
       ] },
       { title: 'Clock', id: 'clock', items: [
+        I.seg('appearance.newTab.clock.face', 'Look', 'Dial: the time in a ring of 60 ticks that light up with the seconds, over an arc for the minutes and one for the hours.', [['digits', 'Digits'], ['dial', 'Dial']], { when: clockOn, keywords: 'dial ring ticks analog seconds arc face' }),
         I.seg('appearance.newTab.clock.hours', 'Hours', '', [['auto', 'Like the system'], ['12', '12-hour'], ['24', '24-hour']], { when: clockOn, keywords: 'time format' }),
         I.toggle('appearance.newTab.clock.seconds', 'Seconds', '', { when: clockOn }),
         I.toggle('appearance.newTab.clock.ampm', 'AM/PM', 'On a 12-hour clock.', { when: clockOn }),
@@ -2117,6 +2147,7 @@ function sections() {
         I.toggle('launcher.escClears', 'Esc clears the box first', 'Off: Esc always closes the launcher.', { keywords: 'escape' }),
         I.toggle('launcher.closeOnBlur', 'Close it when you switch to another app', 'Off: it’s still there, with what you typed, when you come back.', { keywords: 'blur focus alt tab away' }),
         I.toggle('launcher.hoverSelects', 'Pointing at a result selects it', 'Off: only the keys move the selection (a click still opens what you click).', { keywords: 'mouse hover pointer' }),
+        I.toggle('launcher.fillSearches', 'Put the web search you’re on in the box', 'Move to a suggested search, with the keys or the pointer, and its text is in the box to add to or change, as in other browsers. Move on to anything else and what you typed is back. In the address bar too.', { keywords: 'autofill fill complete google suggestion text edit hover arrow' }),
         I.toggle('launcher.wrap', 'Wrap around', 'Down on the last result goes to the first, Up on the first to the last.', { keywords: 'cycle loop' }),
         I.range('launcher.typingDelayMs', 'Typing delay', 'How long to wait after a key before searching. None searches as you type.', { min: 0, max: 400, step: 10, fmt: (v) => (v ? v + ' ms' : 'None'), keywords: 'debounce delay' }),
         I.range('launcher.suggestDelayMs', 'Suggestion delay', 'Bookmarks, tabs and recent history update on every key. Web suggestions and older history wait this long after you stop typing, so they don’t fire on every letter.', { min: 0, max: 400, step: 10, fmt: (v) => v + ' ms', keywords: 'debounce' }),
@@ -2304,7 +2335,7 @@ function sections() {
 
 // ----------------------------------------------------------------- page
 let SECTIONS = [];
-let navItems = [];
+let nav = null;            // the side navigation (nav.js)
 let pending = [];          // sections not built yet, in order: { sec, el }
 let cardsBuilt = null;     // (reveal) told of each section's cards as it's built
 
@@ -2319,15 +2350,17 @@ function build() {
     h('h2.sec-title', null, sec.title),
     sec.desc ? h('p.sec-desc', null, sec.desc) : null) }));
   $('sections').replaceChildren(...pending.map((x) => x.el), h('div.no-results', { id: 'no-results', hidden: true }, 'No settings match your search.'));
-  navItems = SECTIONS.map((sec) => h('a.nav-item', { href: '#' + sec.id, dataset: { sec: sec.id } }, icon(sec.icon), sec.title));
-  $('nav').replaceChildren(...navItems);
+  nav = navigation($('nav'), SECTIONS);
 }
+
+// (every group can be gone to, from the navigation: one without a name of its own goes by its section's and title)
+const groupId = (sec, g) => g.id || `${sec.id}--${g.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
 
 function buildNext() {
   const next = pending.shift();
   if (!next) return false;
   const from = items.length;
-  next.el.append(...next.sec.groups().map((g) => h('div.group', { id: g.id || null }, h('div.card-title', null, g.title), h('div.card', null, g.items))));
+  next.el.append(...next.sec.groups().map((g) => h('div.group', { id: groupId(next.sec, g) }, h('div.card-title', null, g.title), h('div.card', null, g.items))));
   // (every row and widget is drawn from the settings as it's made: only which ones are greyed out is left)
   for (let i = from; i < items.length; i++) if (items[i].apply) items[i].apply(page.settings);
   if (cardsBuilt) cardsBuilt(next.el);
@@ -2342,9 +2375,13 @@ function buildTo(id) {
 }
 function buildRest() { if (buildNext() && pending.length) setTimeout(buildRest, 0); }
 
+let searchedFrom = -1;     // how far down the page you were when you started searching
+
 function filter(q) {
   q = q.trim().toLowerCase();
   buildAll();
+  // What's found is read from its top, and clearing the search takes you back to where you were.
+  if (q && searchedFrom < 0) searchedFrom = window.scrollY;
   let any = false;
   for (const sec of document.querySelectorAll('.section')) {
     let secAny = false;
@@ -2364,6 +2401,29 @@ function filter(q) {
     if (secAny) any = true;
   }
   $('no-results').hidden = any;
+  markFound(q);
+  if (q) window.scrollTo({ top: 0, behavior: 'instant' });
+  else if (searchedFrom >= 0) { window.scrollTo({ top: searchedFrom, behavior: 'instant' }); searchedFrom = -1; }
+  nav.refresh();
+}
+
+// What you searched for, lit where it is in the settings that are left (drawn over the text: nothing on the page
+// changes for it).
+const found = window.Highlight && CSS.highlights ? new Highlight() : null;
+if (found) CSS.highlights.set('found', found);
+function markFound(q) {
+  if (!found) return;
+  found.clear();
+  const words = q.split(/\s+/).filter((w) => w.length > 1);
+  if (!words.length) return;
+  for (const el of document.querySelectorAll('.section:not([hidden]) .group:not([hidden]) .srow:not([hidden]) .srow-label, .section:not([hidden]) .group:not([hidden]) > .card-title')) {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const text = n.data.toLowerCase();
+      if (text.length !== n.data.length) continue;
+      for (const w of words) for (let i = text.indexOf(w); i >= 0; i = text.indexOf(w, i + w.length)) found.add(new StaticRange({ startContainer: n, startOffset: i, endContainer: n, endOffset: i + w.length }));
+    }
+  }
 }
 
 function showRestart() {
@@ -2386,6 +2446,7 @@ function goToHash(ev) {
   const target = document.getElementById(id === 'clear' ? 'clear' : id) || document.getElementById(id);
   if (!target) return;
   target.scrollIntoView({ block: 'start', behavior: ev && ev.type === 'hashchange' ? 'smooth' : 'instant' });
+  if (target.closest('.section')) nav.hold(target, { quiet: !ev });   // (as the page opens, it's just there)
   // Lists above it (shortcuts, extensions, sites, sync's computers) fill in a moment later and push it down;
   // follow it for a few seconds, until you scroll or click yourself.
   if (stopFollowing) stopFollowing();
@@ -2400,8 +2461,9 @@ function goToHash(ev) {
   if (id === 'sites' && arg) {
     setTimeout(() => { const s = document.getElementById('site-' + arg); if (s) { s.scrollIntoView({ block: 'center' }); s.classList.add('srow', 'hit'); } }, 300);
   }
+  // (a light runs round its card once: this is it)
   const card = target.matches('.group') ? target.querySelector('.card') : null;
-  if (card) { card.classList.add('hit'); setTimeout(() => card.classList.remove('hit'), 1500); }
+  if (card) { card.classList.remove('hit'); void card.offsetWidth; card.classList.add('hit'); clearTimeout(card.unlit); card.unlit = setTimeout(() => card.classList.remove('hit'), 1700); }
 }
 
 // Cards rise into view as you scroll to them (Animations → Bifrost pages).
@@ -2424,40 +2486,10 @@ function reveal() {
   for (const c of document.querySelectorAll('.group .card')) io.observe(c);
 }
 
-// Highlights the section you're looking at in the side navigation, and keeps it in sight there (taller than
-// the window, the navigation scrolls on its own).
-function spy() {
-  let lit = '';
-  const inSight = (item) => {
-    const nav = $('nav');
-    if (!item || nav.scrollHeight <= nav.clientHeight + 1) return;
-    const r = item.getBoundingClientRect(), box = nav.getBoundingClientRect(), room = 10;
-    const by = r.top < box.top + room ? r.top - box.top - room : r.bottom > box.bottom - room ? r.bottom - box.bottom + room : 0;
-    if (by) nav.scrollBy({ top: by, behavior: anim('internalPages') ? 'smooth' : 'instant' });
-  };
-  const update = () => {
-    const secs = [...document.querySelectorAll('.section:not([hidden])')];
-    let cur = secs[0];
-    for (const sec of secs) if (sec.getBoundingClientRect().top < 140) cur = sec;
-    // Scrolled to the very bottom: the last sections may be too short to reach the top, so the last one
-    // that's on screen is the one you're looking at.
-    const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4;
-    if (atEnd && secs.length) {
-      const visible = secs.filter((sec) => sec.getBoundingClientRect().top < window.innerHeight - 80);
-      if (visible.length) cur = visible[visible.length - 1];
-    }
-    if (!cur) return;
-    for (const n of navItems) n.classList.toggle('on', n.dataset.sec === cur.dataset.sec);
-    if (cur.dataset.sec !== lit) { lit = cur.dataset.sec; inSight(navItems.find((n) => n.dataset.sec === lit)); }
-  };
-  window.addEventListener('scroll', update, { passive: true });
-  update();
-}
-
 // ---------------------------------------------------------------- start
 await boot({
   title: 'Settings',
-  onSettings: () => { for (const it of items) { try { it.update(page.settings); } catch (e) { console.error(e); } } },
+  onSettings: () => { for (const it of items) { try { it.update(page.settings); if (it.mark) it.mark(); } catch (e) { console.error(e); } } },
 });
 $('title-ico').append(icon('sliders'));
 $('search-ico').append(icon('search'));
@@ -2467,7 +2499,7 @@ build();
   if (id) buildTo(id);
   if (!document.querySelector('.section .group')) buildNext();
 }
-spy();
+nav.start();
 reveal();
 // The rest, once the page shows.
 requestAnimationFrame(() => setTimeout(buildRest, 0));

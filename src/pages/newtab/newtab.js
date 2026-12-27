@@ -21,14 +21,51 @@ const CLOCK_FONTS = {
   mono: 'var(--mono)',
 };
 let tickTimer = null, blinkTimer = null;
+
+// The clock's look "Dial" (appearance.newTab.clock.face): the time in a ring of 60 ticks, lit one by one with the
+// seconds and all put out as the minute's up, over an arc for the minute of the hour and one for the hour of the
+// twelve. One tick changes a second; nothing runs in between.
+const NS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs, ...kids) => { const el = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); el.append(...kids); return el; };
+let face = null;   // { el, ticks, minutes, hours, at }
+function buildFace() {
+  const ticks = Array.from({ length: 60 }, (_, i) => svg('line', { x1: 0, x2: 0, y1: -96, y2: i % 5 ? -90 : -86, transform: `rotate(${i * 6})`, class: i % 5 ? 'tick' : 'tick five', style: `--at: ${(Math.abs(30 - i) / 30 * 100).toFixed(1)}%; --i: ${i}` }));
+  const arc = (r, cls) => svg('circle', { r, class: 'arc ' + cls, pathLength: 100, transform: 'rotate(-90)' });
+  const minutes = arc(79, 'minutes'), hours = arc(74.5, 'hours');
+  const el = h('div#face', null, svg('svg', { viewBox: '-100 -100 200 200', 'aria-hidden': 'true' }, svg('circle', { r: 79, class: 'arc-track' }), svg('circle', { r: 74.5, class: 'arc-track' }), minutes, hours, ...ticks), h('div.face-in'));
+  return { el, ticks, minutes, hours, at: -1 };
+}
+function turnFace(now) {
+  const s = now.getSeconds();
+  if (face.at === s) return;
+  // (from full to none: they go out round the ring, not all at once)
+  face.el.classList.toggle('emptying', face.at > s && s < 3);
+  face.at = s;
+  face.ticks.forEach((t, i) => { t.classList.toggle('on', i <= s); t.classList.toggle('now', i === s); });
+  face.minutes.style.strokeDashoffset = String(100 - (now.getMinutes() / 60) * 100);
+  face.hours.style.strokeDashoffset = String(100 - (((now.getHours() % 12) + now.getMinutes() / 60) / 12) * 100);
+}
+function placeFace(on) {
+  const el = $('clock');
+  el.classList.toggle('dial', on);
+  if (on) {
+    if (!face) face = buildFace();
+    if (!face.el.isConnected) { el.prepend(face.el); face.el.lastChild.append($('time'), $('clock-date')); }
+  } else if (face && face.el.isConnected) { el.prepend($('time'), $('clock-date')); face.el.remove(); }
+}
+
 function clockCfg() { return Object.assign({}, window.WBDefaults.DEFAULTS.appearance.newTab.clock, get('appearance.newTab.clock') || {}); }
 
 function tick() {
   clearTimeout(tickTimer);
+  clearTimeout(blinkTimer);
+  if (document.hidden && $('time').firstChild) return;   // (it's set again when the page shows)
   const c = clockCfg();
+  const dial = c.face === 'dial' && !$('time').hidden;
   const now = new Date();
   const opts = { hour: 'numeric', minute: '2-digit' };
-  if (c.seconds) opts.second = '2-digit';
+  if (c.seconds && !dial) opts.second = '2-digit';   // (a dial's ticks are the seconds)
+  if (dial) turnFace(now);
   if (c.hours === '12') opts.hour12 = true;
   else if (c.hours === '24') { opts.hour12 = false; opts.hourCycle = 'h23'; }
   const parts = new Intl.DateTimeFormat(undefined, opts).formatToParts(now);
@@ -59,8 +96,9 @@ function tick() {
   clearTimeout(blinkTimer);
   time.classList.remove('dim');
   if (c.blink) blinkTimer = setTimeout(() => time.classList.add('dim'), Math.max(0, 500 - ms));
-  tickTimer = setTimeout(tick, c.seconds || c.blink ? 1000 - ms + 10 : 60000 - (now.getSeconds() * 1000 + ms) + 20);
+  tickTimer = setTimeout(tick, c.seconds || c.blink || dial ? 1000 - ms + 10 : 60000 - (now.getSeconds() * 1000 + ms) + 20);
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 
 // Page areas, by the names used in settings (modules' "place" and the clock's "position").
 const ZONES = () => ({
@@ -114,6 +152,7 @@ function applyClock() {
   el.classList.toggle('blink', !!c.blink);
   el.dataset.ampm = ['small', 'medium', 'large'].includes(c.ampmSize) ? c.ampmSize : 'small';
   el.classList.toggle('tinted', c.color !== 'text');
+  placeFace(c.face === 'dial' && !$('time').hidden);
   tick();
 }
 
@@ -320,6 +359,7 @@ function customize(at) {
   const body = h('div', { style: { width: '320px' } },
     h('div.card-title', null, 'Start page'),
     row('Clock', switchEl(n().showClock, (v) => set('appearance.newTab.showClock', v))),
+    row('Clock look', segmented([['digits', 'Digits'], ['dial', 'Dial']], clockCfg().face, (v) => set('appearance.newTab.clock.face', v))),
     row('Seconds', switchEl(clockCfg().seconds, (v) => set('appearance.newTab.clock.seconds', v))),
     row('Hours', segmented([['auto', 'Auto'], ['12', '12'], ['24', '24']], clockCfg().hours, (v) => set('appearance.newTab.clock.hours', v))),
     row('AM/PM', segmented([['off', 'Off'], ['small', 'S'], ['medium', 'M'], ['large', 'L']], clockCfg().ampm === false ? 'off' : clockCfg().ampmSize || 'small',

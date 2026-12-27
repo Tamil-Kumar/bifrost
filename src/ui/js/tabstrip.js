@@ -6,9 +6,10 @@ import {
 } from './state.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
-import { h, faviconEl, displayUrl, hostOf, syncChildren, animate, anim, flip, copyText, isNewTab } from './util.js';
+import { h, faviconEl, displayUrl, hostOf, syncChildren, animate, anim, dur, flip, copyText, isNewTab } from './util.js';
 import { icon } from './icons.js';
 import { showMenu, popover, place } from './menus.js';
+import { glide } from '/_/common/light.js';
 import { confirmDialog, toast } from './prompts.js';
 
 const wb = window.wb;
@@ -254,6 +255,22 @@ function newTabRow() {
     newRow.addEventListener('click', () => emit('command', 'newTab', { source: 'button' }));
   }
   return newRow;
+}
+
+// The accent bar on the tab in front goes there from the tab you were on (or the one that just closed), along the
+// strip; from nowhere (another space, the first tab), it grows in its place.
+let lit = null;
+function lightTo(t, from) {
+  const el = t && tabEls.get(t.id), was = lit;
+  lit = el || null;
+  if (!el || !el.isConnected || el === was || !S.ready || !anim('tabSwitch') || el.parentElement === pinnedEl) return;
+  const v = mode() === 'v', pseudo = v ? '::before' : '::after';
+  // (from as far as the strip shows: a tab scrolled out of sight sends it from the strip's end)
+  const box = (v ? tablistWrap : hscrollEl).getBoundingClientRect();
+  if (from && v) from = new DOMRect(from.left, Math.max(box.top - from.height, Math.min(box.bottom, from.top)), from.width, from.height);
+  else if (from) from = new DOMRect(Math.max(box.left - from.width, Math.min(box.right, from.left)), from.top, from.width, from.height);
+  if (glide(el, from, { pseudo, area: 'tabSwitch', duration: 230, streak: v ? 'y' : 'x' })) return;
+  try { el.animate([{ transform: v ? 'scaleY(.2)' : 'scaleX(.2)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: dur(170), easing: 'cubic-bezier(.16, 1, .3, 1)', pseudoElement: pseudo }); } catch { /* it's just there */ }
 }
 
 function scrollToActive() {
@@ -908,12 +925,14 @@ export function init() {
     }
   });
   on('active', (t, prev) => {
+    const from = lit && lit.isConnected && lit.offsetParent ? lit.getBoundingClientRect() : null;
     if (prev && S.tabs.includes(prev)) updateTab(prev);
     for (const x of visibleTabs()) updateTab(x);
     if (t) updateTab(t);
     if (prev && prev.groupId && groupById(prev.groupId)) groupEl(groupById(prev.groupId));
     if (t && t.groupId && groupById(t.groupId)) groupEl(groupById(t.groupId));
     markSplits(wsTabs());
+    lightTo(t, from);
     requestAnimationFrame(scrollToActive);
     captureSoon(1200);
   });

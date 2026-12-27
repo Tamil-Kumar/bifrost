@@ -57,12 +57,12 @@
       pageFrame: true,           // the rounded frame (padding, corners, outline) around web pages; off = edge to edge
       shadows: 'normal',         // none | subtle | normal | strong
       menuStyle: 'solid',        // solid | glass (see-through, blurred menus, popovers and dialogs)
-      // Light in the theme's colors where you type: round the launcher (lights circle its edge while it's open),
-      // the address bar and its suggestions and the find bar, and on the letters you typed in results; and under
-      // the loading bar.
-      glow: 'moving',            // moving | still (the launcher's light stays put) | off
+      // Light in the theme's colors on what you're on and what you opened: the tab in front, the page you work in in
+      // split view, the field you type in, the launcher, menus and dialogs, and round the address bar as a page loads.
+      glow: 'moving',            // moving (lights circle the launcher, dialogs and, as a page loads, the address bar) | still | off
+      typingFade: true,          // the sidebar and toolbar fade back while you write in a page (ui/js/typing.js)
       activeTab: 'card',         // card | rail | fill | outline: how the current tab stands out
-      loadingStyle: 'both',      // both | spinner (on the tab) | bar (over the page) | none
+      loadingStyle: 'light',     // light (a spinner on the tab and lights running round the address bar) | both (a spinner and a bar over the page) | spinner | bar | none
       toastPosition: 'bottom',   // bottom | top | bottom-right
       scrollbars: 'thin',        // thin | normal | hidden (in Bifrost's own pages and panels)
       chrome: 'aurora',          // the window around the page: aurora (lit with the theme's colors) | gradient | flat
@@ -102,6 +102,7 @@
         customizeButton: true,   // the customize button in the bottom corner (right-clicking the page does the same)
         moduleMenuButton: true,  // the ⋮ button a module shows when you point at it (right-clicking a module does the same)
         clock: {
+          face: 'digits',        // digits | dial (the time in a ring of ticks that light up with the seconds)
           hours: 'auto',         // auto (the system's choice) | 12 | 24
           seconds: false,
           ampm: true,            // show AM/PM on a 12-hour clock
@@ -259,6 +260,7 @@
       rememberQuery: false,          // it opens with what you last typed in it (all selected)
       backgroundStaysOpen: false,    // opening a result in a background tab leaves it open (to open several)
       hoverSelects: true,            // pointing at a result selects it
+      fillSearches: true,            // on a web search in the results, its text goes in the box, to add to (the address bar's too)
       wrap: true,                    // moving past the last result goes to the first, and back
       closeOnBlur: false,            // switching to another app closes it (clicking outside it always does)
       // Appearance

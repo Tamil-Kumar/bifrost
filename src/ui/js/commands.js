@@ -194,6 +194,7 @@ function duplicateNav(id, args) {
 export function run(id, args = {}) {
   const t = activeTab();
   if (duplicateNav(id, args)) return;
+  emit('ran', id);   // (typing.js: you're doing something else than writing)
   if (/^tab[1-8]$/.test(id)) { T.selectIndex(Number(id.slice(3)) - 1); return; }
   if (/^workspace[1-9]$/.test(id)) { const w = S.workspaces[Number(id.slice(9)) - 1]; if (w) T.switchWorkspace(w.id); return; }
   if (id.startsWith('vim:')) { runVim(id.slice(4)); return; }

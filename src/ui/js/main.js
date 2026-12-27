@@ -12,6 +12,8 @@ import * as Prompts from './prompts.js';
 import * as Cmd from './commands.js';
 import * as TabSwitch from './tabswitch.js';
 import * as Flyouts from './flyouts.js';
+import * as Typing from './typing.js';
+import * as Loading from './loading.js';
 import * as Ambient from './ambient.js';
 import * as Swipe from './swipe.js';
 import * as BM from './bookmarks.js';
@@ -49,6 +51,7 @@ function listen() {
     emit('settings', path || '');
   });
   wb.on('bookmarks-changed', (e) => emit('bookmarks-changed', e));
+  wb.on('graphics-card', (on) => { S.card = !!on; Theme.applyGlow(); });
   wb.on('system-theme', ({ dark }) => { S.systemDark = !!dark; Theme.applyTheme(); });
   // A page or a download on the dangerous-sites lists was stopped (main/safety.js): the tab shows why.
   wb.on('dangerous-site', function onDanger({ wcId, url, kind, list }, tries = 0) {
@@ -325,6 +328,7 @@ async function start() {
   S.maximized = !!init.maximized;
   S.fullscreen = !!init.fullscreen;
   S.ownCaption = !!init.ownCaption;
+  S.card = init.card !== false;
   S.edges = init.edges || 'poll';
   compileKeys();
   Theme.init();
@@ -347,7 +351,7 @@ async function start() {
   });
   window.addEventListener('keydown', onKey);
   TabSwitch.init();
-  Flyouts.init();
+  Flyouts.init(); Typing.init(); Loading.init();
   Ambient.init();
   Swipe.init();
   window.addEventListener('beforeunload', () => flushSave());

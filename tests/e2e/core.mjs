@@ -185,7 +185,7 @@ try {
 
   // The loading bar under the toolbar was animated all the time, hidden: the window drew every frame, using the
   // processor and the graphics card the whole time Bifrost was open, doing nothing.
-  await R.step('the window draws nothing while it waits; the loading bar moves only while a page loads', async () => {
+  await R.step('the window draws nothing while it waits; the lights round the address bar (or the bar over the page) move only while a page loads', async () => {
     const running = () => t.ui(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => (a.animationName || a.constructor.name) + ' on ' + ((a.effect && a.effect.target && a.effect.target.className) || '?') + ((a.effect && a.effect.pseudoElement) || '')));
     await sleep(800);
     const idle = await running();
@@ -193,7 +193,15 @@ try {
     await t.ui((u) => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); S.tabs.find((y) => y.id === ws.activeTabId).wv.loadURL(u); }, site.url + '/slow.html');
     await sleep(1200);
     const loading = await running();
-    assert(loading.some((a) => /progress/.test(a)), 'no loading bar while the page loads: ' + loading.join(', '));
+    assert(loading.filter((a) => /on run\b/.test(a)).length === 8 && !loading.some((a) => /progress/.test(a)), 'no lights round the address bar while the page loads: ' + loading.join(', '));
+    // (Look & feel → While a page loads, changed meanwhile: the bar, then the light again)
+    await set('appearance.loadingStyle', 'both');
+    await sleep(700);
+    const bar = await running();
+    assert(bar.some((a) => /progress/.test(a)) && !bar.some((a) => /on run\b/.test(a)), 'the bar: ' + bar.join(', '));
+    await set('appearance.loadingStyle', 'light');
+    await sleep(500);
+    assert((await running()).some((a) => /on run\b/.test(a)), 'the light didn’t come back');
     await t.until(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const tb = S.tabs.find((y) => y.id === ws.activeTabId); return tb && !tb.loading; }, null, 9000, 'the slow page to finish');
     await sleep(800);
     const after = await running();
@@ -213,7 +221,7 @@ try {
       const ring = layer && layer.querySelector('.l-ring');
       const addr = document.querySelector('#toolbar .address');
       return {
-        ring: shown(ring), mask: ring ? getComputedStyle(ring.querySelector('.l-band')).maskImage : '',
+        ring: shown(ring), mask: ring ? getComputedStyle(ring.querySelector(':scope > .ring-band')).maskImage : '',
         mark: shown(layer && layer.querySelector('.l-orbit')), lens: shown(layer && layer.querySelector('.l-lens > svg.i:not(.l-orbit)')),
         border: layer ? getComputedStyle(layer.querySelector('.launcher')).borderTopWidth : '',
         addr: addr ? getComputedStyle(addr, '::after').content : '',

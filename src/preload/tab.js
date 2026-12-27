@@ -474,6 +474,14 @@ if (isTop && /^https?:$/.test(location.protocol)) {
 }
 
 if (isTop) setupKeys();
+
+// You clicking into the page, in any of its frames: the window makes it the tab in front if it was the one beside it
+// in split view, and the address bar knows the page didn't just grab the keyboard by itself. And whether Shift was
+// held (a link opened in a new tab by it goes in front or behind: openFromMain).
+window.addEventListener('pointerdown', (e) => {
+  if (!e.isTrusted) return;
+  try { ipcRenderer.sendToHost('wb-pointer', { shift: e.shiftKey, button: e.button }); } catch { /* host gone */ }
+}, { capture: true, passive: true });
 if (isTop) setupPointerEdges();
 
 // The pointer leaving the page, where (as parts of the page's width and height, and which way it was going), and
@@ -502,16 +510,70 @@ function setupPointerEdges() {
 }
 if (isTop && /(^|\.)youtube\.com$/i.test(location.hostname)) setupShortsSpace();
 
+// Fade while you type (Look & feel; ui/js/typing.js fades the sidebar and toolbar): says when you're writing here, in
+// a document, an email, a chat or a box of text (not a search or a sign-in: a line you fill in), from the third key
+// on, and when that's over: the mouse moved, nothing typed for a while, or the keyboard went elsewhere. Only that is
+// said, not what was typed. In frames too; a blank one the page writes itself has no page script of its own, so the
+// page round it listens there (Google Docs takes its keys in one). The mouse can be over the page round a frame, so
+// the window asks the page itself to listen for it meanwhile ('tab-typing').
+function setupTyping() {
+  const STILL_MS = 4000;
+  const quiet = { capture: true, passive: true };
+  let keys = 0, last = -1e9, said = 0, timer = 0, sx = null, sy = 0, watching = false;
+  const say = (on) => { try { ipcRenderer.sendToHost('wb-typing', on); } catch { /* host gone */ } };
+  const moved = (e) => {
+    if (!e.isTrusted) return;
+    if (sx === null) { sx = e.screenX; sy = e.screenY; return; }
+    if (Math.abs(e.screenX - sx) + Math.abs(e.screenY - sy) > 3) stop();
+  };
+  const watch = () => { if (watching) return; watching = true; sx = null; addEventListener('mousemove', moved, quiet); };
+  const unwatch = () => { watching = false; removeEventListener('mousemove', moved, quiet); };
+  const stop = () => {
+    clearTimeout(timer); timer = 0; keys = 0; said = 0;
+    unwatch();
+    say(false);
+  };
+  const gone = () => { if (said) stop(); };
+  const check = () => { const idle = performance.now() - last; if (idle >= STILL_MS) stop(); else timer = setTimeout(check, STILL_MS - idle + 20); };
+  const writing = (doc) => {
+    let a = doc.activeElement;
+    while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement;
+    return !!a && (a.isContentEditable || a.localName === 'textarea' || !!a.editContext || doc.designMode === 'on');
+  };
+  const onKey = (e) => {
+    if (!e.isTrusted || ((e.ctrlKey || e.altKey || e.metaKey) && !e.getModifierState('AltGraph'))) return;
+    if (e.key.length !== 1 && e.key !== 'Backspace' && e.key !== 'Enter' && e.key !== 'Process' && !e.isComposing) return;
+    const now = performance.now();
+    if (!said && now - last > 1500) keys = 0;
+    last = now;
+    if (++keys < 3) return;
+    if (!said) {
+      if (!writing((e.target && e.target.ownerDocument) || document)) { keys = 0; return; }
+      timer = setTimeout(check, STILL_MS);
+      watch();
+    } else if (now - said < 3000) return;
+    said = now;
+    say(true);
+  };
+  const hear = (w) => { w.addEventListener('keydown', onKey, quiet); w.addEventListener('blur', gone); };   // (again changes nothing)
+  hear(window);
+  const blank = () => {
+    const f = document.activeElement;
+    if (!f || f.localName !== 'iframe' || f.hasAttribute('srcdoc') || !/^(about:blank|javascript:.*)?$/is.test(f.getAttribute('src') || '')) return;
+    try { if (f.contentWindow.document) hear(f.contentWindow); } catch { /* not this page's own */ }
+  };
+  addEventListener('blur', () => setTimeout(blank, 0));
+  addEventListener('pointerup', () => setTimeout(blank, 0), quiet);
+  if (isTop) ipcRenderer.on('tab-typing', (_e, on) => { if (on) watch(); else if (!said) unwatch(); });
+}
+if (isWeb || location.protocol === 'about:') setupTyping();
+
 function setupKeys() {
   let cfg = null;           // { shortcuts: [{id, chord}], vim: {...}, keys: {action: seq}, pass: null|true|[keys] }
   const toHost = (ch, ...a) => { try { ipcRenderer.sendToHost(ch, ...a); } catch { /* host gone */ } };
 
   ipcRenderer.invoke('tab:config', location.href).then((c) => { cfg = c; buildKeymap(); }).catch(() => {});
   ipcRenderer.on('tab-config', (_e, c) => { cfg = c; buildKeymap(); if (vimOff()) exitHints(); });
-  // You clicking into the page (so the address bar knows the page didn't just grab focus by itself), and
-  // whether Shift was held (a link opened in a new tab by it goes in front or behind: openFromMain).
-  window.addEventListener('pointerdown', (e) => { if (e.isTrusted) toHost('wb-pointer', { shift: e.shiftKey, button: e.button }); }, { capture: true, passive: true });
-
   // ------------------------------------------------------------ shortcuts
   function chordOf(e) { return { ctrl: e.ctrlKey, alt: e.altKey, shift: e.shiftKey, meta: e.metaKey, code: e.code }; }
   function sameChord(a, b) { return a.code === b.code && a.ctrl === b.ctrl && a.alt === b.alt && a.shift === b.shift && a.meta === b.meta; }

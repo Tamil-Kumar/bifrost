@@ -7,6 +7,7 @@ import { promptDialog, confirmDialog, dialog, toast } from './prompts.js';
 import * as T from './tabs.js';
 import * as TB from './toolbar.js';
 import { howFromEvent } from './results.js';
+import { spark } from '/_/common/light.js';
 
 const wb = window.wb;
 const barEl = document.getElementById('bookmarks-bar');
@@ -256,11 +257,16 @@ async function bookmarkTabs(tabs) {
 }
 
 // ------------------------------------------------------------------ star state
+let starFor = '', starOn = false;   // the address it's for, and whether that's bookmarked
 const refreshStar = debounce(async () => {
   const t = activeTab();
-  if (!t || isNewTab(t.url) || !/^(https?|file|ftp|bifrost):/i.test(t.url)) { TB.setStarred(false); return; }
-  const list = await wb.invoke('bookmarks:by-url', t.url).catch(() => []);
-  TB.setStarred(list.length > 0);
+  if (!t || isNewTab(t.url) || !/^(https?|file|ftp|bifrost):/i.test(t.url)) { TB.setStarred(false); starFor = ''; return; }
+  const url = t.url;
+  const list = await wb.invoke('bookmarks:by-url', url).catch(() => []);
+  const now = list.length > 0;
+  TB.setStarred(now);
+  if (now && !starOn && starFor === url) spark(TB.button('star'), { color: 'var(--yellow)' });   // (you've just bookmarked it)
+  starFor = url; starOn = now;
 }, 60);
 
 export function init() {

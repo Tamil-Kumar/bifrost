@@ -10,6 +10,7 @@ import * as T from './tabs.js';
 import * as V from './views.js';
 import { howFromEvent } from './results.js';
 import { fileIcon, statusText } from './downloads.js';
+import { glide } from '/_/common/light.js';
 
 const wb = window.wb;
 const D = window.WBDefaults;
@@ -142,7 +143,10 @@ function stripButton(e) {
 
 // The current one lit up, on the side bar and on toolbar buttons that open built-in panels.
 function markActive() {
+  // (its light goes there from the last one's, down the side bar)
+  const was = stripEl.querySelector('.ps-btn.on'), from = was && was.dataset.key !== view ? was.getBoundingClientRect() : null;
   for (const b of document.querySelectorAll('.ps-btn[data-key]')) { b.classList.toggle('on', b.dataset.key === view); b.setAttribute('aria-pressed', String(b.dataset.key === view)); }
+  if (from) glide(stripEl.querySelector('.ps-btn.on'), from, { pseudo: '::before', area: 'menus', duration: 190, streak: 'y' });
   for (const b of document.querySelectorAll('button[data-panel]')) b.classList.toggle('on', !!(view && BUILTIN[view] && b.dataset.panel === BUILTIN[view][2]));
 }
 

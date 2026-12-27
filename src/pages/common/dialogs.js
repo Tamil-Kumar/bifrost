@@ -2,6 +2,7 @@
 // Both need an #overlay-root element (pages get one from page.js).
 import { h, animate, anim } from './util.js';
 import { icon } from './icons.js';
+import { ring, rests, unroll, settled } from './light.js';
 
 const root = () => document.getElementById('overlay-root');
 
@@ -18,6 +19,8 @@ export function dialog({ title, body, buttons = [{ label: 'OK', value: true, pri
       done = true;
       layer.classList.add('closing');   // (on its way out: what's still in the page isn't this dialog any more)
       window.removeEventListener('keydown', onKey, true);
+      stopResting();
+      settled(card);
       const out = anim('menus') ? animate(card, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.97)' }], { duration: 110, easing: 'ease-in' }, 'menus') : Promise.resolve();
       animate(back, [{ opacity: 1 }, { opacity: 0 }], { duration: 120 }, 'menus');
       out.then(() => layer.remove());
@@ -35,12 +38,12 @@ export function dialog({ title, body, buttons = [{ label: 'OK', value: true, pri
       btns.length ? h('div.dialog-actions', null, btns) : null);
     const back = h('div.dialog-back');
     back.addEventListener('mousedown', (e) => { if (e.target === back) finish(dismissValue); });
-    const layer = h('div.dialog-layer', null, back, card);
+    // (it waits for you: three lights circle its edge, Look & feel → Glow, and it opens like a shutter)
+    const layer = h('div.dialog-layer', null, back, card, ring('dialog-ring'));
+    const stopResting = rests(layer, window);
     root().append(layer);
-    if (anim('menus')) {
-      animate(back, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }, 'menus');
-      animate(card, [{ opacity: 0, transform: 'translateY(8px) scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.16,1,.3,1)' }, 'menus');
-    }
+    animate(back, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }, 'menus');
+    unroll(card, 'middle', { duration: 230 });
     closeIt = (v) => finish(v === undefined ? dismissValue : v);
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(dismissValue); }
@@ -93,13 +96,22 @@ export function toast({ text, iconName, actions = [], timeout = 4200 } = {}) {
     iconName ? h('span.toast-icon', null, icon(iconName)) : null,
     h('span.toast-text', null, text),
     actions.map((a) => h('button.toast-btn', { onclick: () => { dismiss(); a.action(); } }, a.label)),
-    h('button.toast-x', { title: 'Dismiss', onclick: () => dismiss() }, icon('close')));
+    h('button.toast-x', { title: 'Dismiss', onclick: () => dismiss() }, icon('close')),
+    timeout ? h('span.toast-time', { 'aria-hidden': 'true' }) : null);
   toastBox.append(el);
   if (toastBox.children.length > 4) toastBox.firstChild.remove();
   animate(el, [{ opacity: 0, transform: 'translateY(10px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' }, 'toasts');
-  let t = timeout ? setTimeout(() => dismiss(), timeout) : null;
-  el.addEventListener('mouseenter', () => clearTimeout(t));
-  el.addEventListener('mouseleave', () => { if (timeout) t = setTimeout(() => dismiss(), 2000); });
+  // How long it has left: the line of light along its foot runs out with it (and waits with it, while you point at it).
+  const line = el.querySelector('.toast-time');
+  let t = null, left = 1, run = null;
+  const leave = (ms) => {
+    clearTimeout(t);
+    t = setTimeout(() => dismiss(), ms);
+    if (line && anim('toasts')) run = line.animate([{ transform: `scaleX(${left})` }, { transform: 'scaleX(0)' }], { duration: ms, easing: 'linear', fill: 'forwards' });
+  };
+  if (timeout) leave(timeout);
+  el.addEventListener('mouseenter', () => { clearTimeout(t); if (run) { const p = run.effect.getComputedTiming().progress || 0; left *= 1 - p; run.pause(); } });
+  el.addEventListener('mouseleave', () => { if (timeout) leave(2000); });
   let gone = false;
   function dismiss() {
     if (gone) return;

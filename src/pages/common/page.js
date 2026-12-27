@@ -1,6 +1,7 @@
 // Bifrost — shared runtime for the internal pages (bifrost://settings, history, bookmarks…):
 // theme and animation settings, settings access, and the components shared with the window UI.
 import { h, setAnimConfig, setupRipples } from './util.js';
+import { glowClasses, glide } from './light.js';
 
 export * from './util.js';
 export { icon, iconHTML, ICONS } from './icons.js';
@@ -43,8 +44,9 @@ export function applyTheme() {
   root.style.setProperty('--anim-amp', String(st.amp));
   root.style.setProperty('--ease-enter', st.spring ? 'cubic-bezier(.34, 1.45, .64, 1)' : 'cubic-bezier(.16, 1, .3, 1)');
   root.dataset.animStyle = an.style || 'smooth';
-  for (const k of ['buttons', 'internalPages', 'ripple']) root.classList.toggle('no-' + k, enabled && an[k] === false);
+  for (const k of ['buttons', 'internalPages', 'ripple', 'menus']) root.classList.toggle('no-' + k, enabled && an[k] === false);
   setAnimConfig(an, reduced, { off: !p.animations });
+  glowClasses(root, a.glow, { moves: enabled, plain: !!p.lowVisuals });
 }
 
 // Loads settings, applies the theme and keeps it in step. Returns the settings.
@@ -62,6 +64,8 @@ export async function boot({ title, onSettings } = {}) {
   darkMQ.addEventListener('change', () => { page.systemDark = darkMQ.matches; applyTheme(); });
   reducedMQ.addEventListener('change', applyTheme);
   if (title) document.title = title;
+  // (in a window, or a page, that isn't the one in use, lights that circle rest: base.css)
+  for (const ev of ['focus', 'blur']) window.addEventListener(ev, () => root.classList.toggle('blurred', !document.hasFocus()));
   setupRipples();
   requestAnimationFrame(() => root.classList.add('ready'));
   return page.settings;
@@ -78,20 +82,33 @@ export async function defaults() {
 export function openUrl(url, opts = {}) { wb.send('app:open-url', String(url), opts); }
 export function command(id, args) { wb.send('app:command', id, args || {}); }
 
-// A row of tabs inside a page.
+// A row of tabs inside a page. choose(v): shows that one as chosen (a setting changed elsewhere).
 export function segmented(options, value, onChange) {
-  const el = h('div.seg');
-  const draw = (v) => el.replaceChildren(...options.map(([val, label, ic]) => {
-    const b = h('button.seg-btn' + (val === v ? '.on' : ''), { type: 'button', onclick: () => { draw(val); onChange(val); } }, label);
+  let shown;
+  const btns = options.map(([val, label, ic]) => {
+    const b = h('button.seg-btn', { type: 'button', onclick: () => { show(val); onChange(val); } }, label);
     if (ic) b.prepend(ic);
     return b;
-  }));
-  draw(value);
+  });
+  const show = (v) => {
+    if (v === shown) return;
+    shown = v;
+    // (the chosen one's plate goes there from the last one's place)
+    const was = btns.find((b) => b.classList.contains('on')), from = was && was.isConnected ? was.getBoundingClientRect() : null;
+    btns.forEach((b, i) => { const on = options[i][0] === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+    if (from) glide(btns.find((b) => b.classList.contains('on')), from, { pseudo: '::before', area: 'buttons', duration: 170 });
+  };
+  show(value);
+  const el = h('div.seg', { role: 'group' }, btns);
+  el.choose = show;
   return el;
 }
 
 export function switchEl(checked, onChange, { disabled = false, label = '' } = {}) {
   const input = h('input', { type: 'checkbox', checked: !!checked, disabled, role: 'switch', 'aria-label': label || null });
-  input.addEventListener('change', () => onChange(input.checked));
-  return h('label.switch' + (disabled ? '.disabled' : ''), null, input, h('span.switch-track', null, h('span.switch-thumb')));
+  const track = h('span.switch-track', null, h('span.switch-thumb'));
+  const el = h('label.switch' + (disabled ? '.disabled' : ''), null, input, track);
+  input.addEventListener('change', () => { el.classList.toggle('turned', input.checked); onChange(input.checked); });
+  track.addEventListener('animationend', () => el.classList.remove('turned'));
+  return el;
 }

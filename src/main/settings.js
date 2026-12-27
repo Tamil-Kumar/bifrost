@@ -6,7 +6,7 @@ const { EventEmitter } = require('node:events');
 const { DEFAULTS, deepMerge, setPath, getPath, clone } = require('../shared/defaults');
 
 // One-time changes to settings saved by older versions. settingsVersion records which have run.
-const SETTINGS_VERSION = 8;
+const SETTINGS_VERSION = 9;
 function migrate(raw) {
   const v = Number(raw.settingsVersion) || 1;
   if (v < 2) {
@@ -56,6 +56,11 @@ function migrate(raw) {
     if (ap) for (const k of ['toolbar', 'sidebarTop', 'sidebarBottom']) if (Array.isArray(ap[k])) ap[k] = ap[k].filter((id) => id !== 'vpn');
     delete raw.vpn;
     if (raw.keyboard && raw.keyboard.shortcuts && typeof raw.keyboard.shortcuts === 'object') delete raw.keyboard.shortcuts.toggleVpn;
+  }
+  if (v < 9 && raw.appearance && raw.appearance.loadingStyle === 'both') {
+    // Up to 0.53 a loading page had a spinner on its tab and a bar over it by default; instead of the bar, lights now
+    // run round the address bar (0.54). Any other choice stays yours, and the bar is still there to choose.
+    raw.appearance.loadingStyle = 'light';
   }
   raw.settingsVersion = SETTINGS_VERSION;
   return raw;

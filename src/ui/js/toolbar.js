@@ -176,8 +176,8 @@ export function build() {
   };
   placeCaption();
   update();
-  fit();
-  centerAddress();
+  // (as the window opens, at its first frame: everything's there by then, and it's laid out once, not for this as well)
+  if (S.ready) { fit(); centerAddress(); } else scheduleCenter();
   emit('toolbar-built');
 }
 
@@ -371,7 +371,7 @@ export function update() {
     const translated = !!t && Tr.isTranslated(url);
     btn.translateB.hidden = !translated && !offerTranslation(t);
     btn.translateB.classList.toggle('on', translated);
-    btn.translateB.title = translated ? 'Show the original page' : tip(`Translate this page into ${Tr.languageName(targetLanguage())}`, 'translatePage');
+    if (!btn.translateB.hidden) btn.translateB.title = translated ? 'Show the original page' : tip(`Translate this page into ${Tr.languageName(targetLanguage())}`, 'translatePage');
   }
   if (titlePill) {
     if (document.documentElement.classList.contains('compact')) scheduleCenter();

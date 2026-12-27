@@ -3,10 +3,11 @@
 import { S, on, emit, activeTab, setting } from './state.js';
 import { h, displayUrl, isInternal, isNewTab, pageName, hostOf, animate, anim } from './util.js';
 import { icon } from './icons.js';
-import { ResultList, makeSearcher, openResult, howFromEvent } from './results.js';
+import { ResultList, SearchBox, makeSearcher, openResult, howFromEvent } from './results.js';
 import { place } from './menus.js';
 
 let root, input, display, siteBtn, dropEl = null, results, searcher;
+let box = null;   // (what you typed, whatever's in it: a web search you're on has its text there, results.js)
 let editing = false;   // the user has typed since focusing
 let lastKeyAt = -1e9, lastUiPointer = -1e9, lastFocusAt = -1e9;   // (see the blur handler)
 let selfBlur = false, reclaims = 0, lastPagePointer = -1e9;
@@ -19,10 +20,11 @@ export function build() {
   input = h('input#address-input.addr-input', { type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Address and search bar', placeholder: 'Search or enter an address' });
   const actions = h('div.addr-actions');
   root = h('div#address.address.no-drag', null, siteBtn, h('div.addr-field', null, display, input), actions);
-  results = new ResultList({ onPick: (it, how) => pick(it, how), className: 'o-results' });
+  box = new SearchBox(input);
+  results = new ResultList({ onPick: (it, how) => pick(it, how), onSelect: (it, by) => { if (editing) box.follow(results, by); }, className: 'o-results' });
   searcher = makeSearcher((r, final, raw) => {
-    if (!editing || raw !== input.value) return;
-    results.set(r.items, r.query);
+    if (!editing || raw !== box.typed) return;
+    results.set(r.items, r.query, raw);
     if (r.items.length) showDrop(); else hideDrop();
   }, { answers: false });
 
@@ -74,10 +76,11 @@ export function build() {
   input.addEventListener('mouseup', () => { if (!downFocused && input.selectionStart === input.selectionEnd) input.select(); });
   input.addEventListener('input', () => {
     editing = true;
+    box.type();
     results.reset();
     // Settings → Launcher → "Results under the address bar" off: a plain address field.
     if (!input.value.trim() || !dropping()) { hideDrop(); searcher.cancel(); return; }
-    searcher.run(input.value);
+    searcher.run(box.typed);
   });
   input.addEventListener('keydown', (e) => { lastKeyAt = performance.now(); onKey(e); });
   document.addEventListener('pointerdown', () => { lastUiPointer = performance.now(); }, true);
@@ -92,17 +95,17 @@ function onKey(e) {
   switch (e.key) {
     case 'Escape':
       e.preventDefault();
-      if (open) { hideDrop(); editing = false; const t = activeTab(); input.value = t && !isNewTab(t.url) ? t.url : ''; input.select(); }
+      if (open) { hideDrop(); editing = false; const t = activeTab(); input.value = t && !isNewTab(t.url) ? t.url : ''; box.type(); input.select(); }
       else { editing = false; selfBlur = true; input.blur(); emit('focus-tab', activeTab()); }
       return;
-    case 'ArrowDown': if (open) { e.preventDefault(); results.move(1); } else if (input.value.trim() && dropping()) { editing = true; searcher.run(input.value); } return;
+    case 'ArrowDown': if (open) { e.preventDefault(); results.move(1); } else if (input.value.trim() && dropping()) { editing = true; searcher.run(box.type()); } return;
     case 'ArrowUp': if (open) { e.preventDefault(); results.move(-1); } return;
     case 'PageDown': if (open) { e.preventDefault(); results.page(1); } return;
     case 'PageUp': if (open) { e.preventDefault(); results.page(-1); } return;
     case 'Tab': if (open) { e.preventDefault(); results.move(e.shiftKey ? -1 : 1); } return;
     case 'Delete': {
       const it = open && results.current();
-      if (e.shiftKey && it && it.type === 'history') { e.preventDefault(); window.wb.invoke('history:delete-url', it.url).then(() => searcher.run(input.value)); }
+      if (e.shiftKey && it && it.type === 'history') { e.preventDefault(); window.wb.invoke('history:delete-url', it.url).then(() => searcher.run(box.typed)); }
       return;
     }
     case 'Enter': {
@@ -130,7 +133,7 @@ function onKey(e) {
 const dropping = () => setting('launcher.omnibox') !== false;
 
 function pick(it, how) {
-  const typed = input.value;
+  const typed = dropEl ? box.typed : input.value;
   editing = false;
   hideDrop();
   searcher.cancel();
@@ -152,6 +155,7 @@ function showDrop() {
 
 function hideDrop() {
   if (!dropEl) return;
+  box.still();
   const el = dropEl;
   dropEl = null;
   root.classList.remove('dropped');

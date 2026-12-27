@@ -321,7 +321,7 @@ class AdBlock extends EventEmitter {
   // --------------------------------------------------------------- sessions
   attach(ses, hub) {
     this.sessions.add(ses);
-    try { if (!ses.protocol.isProtocolHandled(RES_SCHEME)) ses.protocol.handle(RES_SCHEME, (req) => this.serveResource(req)); } catch (e) { console.warn('[adblock] resources', e.message); }
+    try { if (!ses.protocol.isProtocolHandled(RES_SCHEME)) require('./protocol').serve(ses, RES_SCHEME, (req) => this.serveResource(req)); } catch (e) { console.warn('[adblock] resources', e.message); }
     ses.registerPreloadScript({ type: 'frame', id: 'bifrost-adblock-cosmetics', filePath: PRELOAD });
     hub.before.push((d) => this.onBeforeRequest(d));
     hub.headersReceived.push((d, headers) => this.onHeadersReceived(d, headers));
@@ -436,15 +436,15 @@ class AdBlock extends EventEmitter {
     } catch { /* bad address */ }
     let res = null;
     try { res = name && this.engine ? this.engine.resources.getResource(name) : null; } catch { res = null; }
-    if (!res) return new Response('', { status: 404 });
+    if (!res) return { statusCode: 404, headers: { 'content-type': 'text/plain' }, data: Buffer.alloc(0) };
     // Binary ones are stored as base64 ("image/gif;base64"), the rest as text.
     const binary = /;base64/i.test(res.contentType);
     const type = binary ? res.contentType.split(';')[0] : res.contentType;
     const body = binary ? Buffer.from(res.body, 'base64') : Buffer.from(res.body, 'utf8');
-    const origin = req.headers.get('origin');
+    const origin = Object.entries(req.headers || {}).reduce((v, [k, x]) => (/^origin$/i.test(k) ? x : v), '');
     const headers = { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': origin && origin !== 'null' ? origin : '*' };
     if (origin && origin !== 'null') { headers['access-control-allow-credentials'] = 'true'; headers.vary = 'Origin'; }
-    return new Response(body, { status: 200, headers });
+    return { statusCode: 200, headers, data: body };
   }
 
   onHeadersReceived(d, headers) {

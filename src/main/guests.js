@@ -447,6 +447,62 @@ if (process.env.BIFROST_TEST === '1') {
   global.__swipeState = (id) => { const s = swipes.get(id); return s ? { lifted: s.lifted, tracked: s.tracked, ended: !!s.ended } : null; };
 }
 
+// What happens in a tab's page, Electron tells its window event by event, each a message to the window's process: four
+// or more for every frame on the page, and one for every line it logs. The window uses about half of them
+// (ui/js/views.js wire, panels.js), and only those are sent: the rest kept this process, which every request goes
+// through, busy while pages loaded. (Electron's own forwarding is known by its source; were that to change, everything
+// is sent, as before.)
+const UNHEARD = ['did-frame-finish-load', 'did-frame-navigate', 'did-redirect-navigation', 'did-finish-load', 'will-navigate', 'will-frame-navigate', 'console-message', 'context-menu', 'devtools-focused', 'devtools-open-url'];
+const PAGE_ONLY = { 'load-commit': 1, 'did-start-navigation': 2 };   // (frames' aren't used: where "is it the page itself" is, after the event)
+function tellLess(guest) {
+  const forwards = (name) => guest.listeners(name).filter((fn) => /GUEST_VIEW_INTERNAL_DISPATCH_EVENT/.test(Function.prototype.toString.call(fn)));
+  try {
+    for (const name of UNHEARD) for (const fn of forwards(name)) guest.removeListener(name, fn);
+    for (const [name, at] of Object.entries(PAGE_ONLY)) {
+      for (const fn of forwards(name)) {
+        guest.removeListener(name, fn);
+        guest.on(name, (e, ...a) => { if ((e && typeof e.isMainFrame === 'boolean' ? e.isMainFrame : a[at]) !== false) fn(e, ...a); });
+      }
+    }
+  } catch (e) { console.warn('[tabs] events', e.message); }
+}
+
+// A tab's back and forward list, which the window asks for at every page it goes to (for the session, and to bring a
+// sleeping tab back). Electron reads out all of it each time, every page with its saved state (its forms, how far it
+// was scrolled), only for the addresses and titles: here, only what one step can have changed is read.
+const KEPT = 50;   // (pages Chromium keeps in the list: past that, each new one pushes out the first)
+const lists = new WeakMap();   // webContents -> { entries, index, steps } (steps: pages gone to since it was read)
+const counted = new WeakSet();
+function navigationEntries(guest) {
+  const h = guest.navigationHistory, index = h.getActiveIndex(), n = h.length();
+  const read = (i) => { const e = h.getEntryAtIndex(i); return { url: e.url, title: e.title }; };
+  const last = lists.get(guest);
+  let entries = null;
+  if (last && last.steps <= 1 && index >= 0 && last.index >= 0) {
+    const was = last.entries;
+    if (n >= KEPT && index === n - 1 && last.index === n - 1 && was.length === n) {
+      // (at the end of a full list: the same page, or one more and the first gone?)
+      const before = h.getEntryAtIndex(index - 1).url;
+      if (before === was[index - 1].url && before !== was[index].url) entries = was.slice();
+      else if (before === was[index].url && before !== was[index - 1].url) { entries = was.slice(1); entries.push(null); entries[index - 1] = read(index - 1); }
+    } else if (n < KEPT || n === was.length) {
+      if (index === last.index + 1 && n === index + 1) entries = was.slice(0, index);     // on to another page
+      else if (n === was.length) entries = was.slice();                                 // back, forward, or still there
+      if (entries && last.index < n) entries[last.index] = read(last.index);            // (the title it ended up with)
+    }
+    if (entries) entries[index] = read(index);
+  }
+  if (!entries) entries = h.getAllEntries().map((e) => ({ url: e.url, title: e.title }));
+  if (!counted.has(guest)) {
+    counted.add(guest);
+    const step = () => { const l = lists.get(guest); if (l) l.steps++; };
+    guest.on('did-navigate', step);
+    guest.on('did-navigate-in-page', (_e, _url, isMainFrame) => { if (isMainFrame !== false) step(); });
+  }
+  lists.set(guest, { entries, index, steps: 0 });
+  return { index, entries };
+}
+
 function setup(guest, ctl, src) {
   const isPrivate = ctl.isPrivate;
   // (how long the first page took, from Bifrost starting: timing.js)
@@ -782,10 +838,7 @@ function guestAction(wcId, action, args = {}) {
     case 'download': guest.downloadURL(String(args.url)); return true;
     case 'copyText': clipboard.writeText(String(args.text || '')); return true;
     case 'pip': return guest.executeJavaScript(PIP_JS, true);
-    case 'navigationEntries': {
-      const h = guest.navigationHistory;
-      return { index: h.getActiveIndex(), entries: h.getAllEntries().map((e) => ({ url: e.url, title: e.title })), zoom: guest.getZoomLevel() };
-    }
+    case 'navigationEntries': return Object.assign(navigationEntries(guest), { zoom: guest.getZoomLevel() });
     case 'goToIndex': if (ctx.googleAccounts) ctx.googleAccounts.noteHistory(guest); guest.navigationHistory.goToIndex(Number(args.index)); return true;
     case 'restoreHistory': {
       if (ctx.googleAccounts) ctx.googleAccounts.noteHistory(guest);
@@ -793,6 +846,7 @@ function guestAction(wcId, action, args = {}) {
       if (!entries.length) return false;
       const want = Number(args.index);
       const index = Math.max(0, Math.min(entries.length - 1, Number.isFinite(want) ? want : entries.length - 1));
+      lists.delete(guest);
       return guest.navigationHistory.restore({ entries: entries.map((e) => ({ url: e.url, title: e.title || '' })), index }).then(() => true, () => false);
     }
     case 'captureThumb': return capture(guest).then((img) => (img.isEmpty() ? null : img.resize({ width: Math.min(360, img.getSize().width) }).toDataURL()));
@@ -998,4 +1052,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, setup, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };

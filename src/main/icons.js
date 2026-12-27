@@ -300,28 +300,30 @@ async function fromPage(guest) {
   schedule(host, url, Array.isArray(links) ? links : []);
 }
 
-// For bifrost://*/_/favicon?url=…   (&cached=1: answer from what's stored, never look anything up)
+// For bifrost://*/_/favicon?url=…   (&cached=1: answer from what's stored, never look anything up): an answer as
+// protocol.js has them.
 function serve(requestUrl) {
   let pageUrl = '';
   let cachedOnly = false;
   try { const q = new URL(requestUrl).searchParams; pageUrl = q.get('url') || ''; cachedOnly = q.get('cached') === '1'; } catch { /* bad request */ }
   const host = hostKey(pageUrl);
   // "No icon" is an empty image rather than a 404, so pages fall back quietly (no console errors).
-  const none = () => new Response('', { status: 200, headers: { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-bifrost-icon': 'none' } });
+  const none = () => ({ statusCode: 200, headers: { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-bifrost-icon': 'none' }, data: Buffer.alloc(0) });
   if (!host || !ctx.db) return none();
   const row = ctx.db.siteIcon(host);
   const now = Date.now();
   const stale = !row || (row.data ? now - row.updated > REFRESH_MS : now - row.updated > RETRY_MS);
   if (stale && !cachedOnly) schedule(host, /^https?:/i.test(pageUrl) ? pageUrl : 'https://' + host + '/', null);
   if (!row || !row.data) return none();
-  return new Response(Buffer.from(row.data), {
-    status: 200,
+  return {
+    statusCode: 200,
+    data: Buffer.from(row.data),
     headers: {
       'content-type': row.mime || 'application/octet-stream', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff',
       // SVG icons are drawn as images (no scripts run), but keep them from doing anything if opened directly.
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'",
     },
-  });
+  };
 }
 
 function onChange(fn) { events.on('changed', fn); }

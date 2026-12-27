@@ -21,8 +21,8 @@ app.on('web-contents-created', (_e, wc) => {
     // process for what to show then, and wait while it's busy starting the rest — which the main process's own
     // events, held up the same way, can't say)
     const ui = require('electron').BrowserWindow.getAllWindows()[0];
-    const seenByUi = ui ? ui.webContents.executeJavaScript('(() => { const n = performance.getEntriesByType("navigation")[0]; return n ? { origin: performance.timeOrigin, dcl: n.domContentLoadedEventStart } : null; })()').catch(() => null) : Promise.resolve(null);
-    seenByUi.then((n) => { if (n) out.uiScripts = Math.round(n.origin + n.dcl - began); });
+    const seenByUi = ui ? ui.webContents.executeJavaScript('(() => { const n = performance.getEntriesByType("navigation")[0]; const p = performance.getEntriesByName("first-contentful-paint")[0]; return n ? { origin: performance.timeOrigin, dcl: n.domContentLoadedEventStart, painted: p ? p.startTime : 0 } : null; })()').catch(() => null) : Promise.resolve(null);
+    seenByUi.then((n) => { if (n) { out.uiScripts = Math.round(n.origin + n.dcl - began); if (n.painted) out.painted = Math.round(n.origin + n.painted - began); } });
     // (after main/timing.js has printed its own; BENCH_STAY_MS: longer, for the start that makes the profile)
     setTimeout(() => { console.log('[startup] ' + JSON.stringify(out)); app.quit(); }, Number(process.env.BENCH_STAY_MS) || 400);
   });

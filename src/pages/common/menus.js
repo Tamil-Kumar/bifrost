@@ -2,6 +2,7 @@
 // Menus draw over pages too (a transparent scrim catches the click that closes them).
 import { h, animate, anim } from './util.js';
 import { icon } from './icons.js';
+import { glide, unroll, cascade, settled, moved } from './light.js';
 
 const root = () => document.getElementById('overlay-root');
 let current = null; // { close }
@@ -69,8 +70,7 @@ export function showMenu(items, pos, opts = {}) {
     window.removeEventListener('blur', close);
     window.removeEventListener('resize', close);
     current = null;
-    const els = stack.slice();
-    const fade = anim('menus') ? animate(els[0], [{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-in' }, 'menus') : Promise.resolve();
+    const fade = anim('menus') ? Promise.all(stack.map((m) => { settled(m); return animate(m, [{ opacity: 1 }, { opacity: 0 }], { duration: 90, easing: 'ease-in' }, 'menus'); })) : Promise.resolve();
     fade.then(() => layer.remove());
     if (opts.onClose) opts.onClose();
     if (opts.restoreFocus !== false && prevFocus && document.contains(prevFocus)) { try { prevFocus.focus({ preventScroll: true }); } catch { /* gone */ } }
@@ -111,12 +111,18 @@ export function showMenu(items, pos, opts = {}) {
 
   function rows(menu) { return [...menu.querySelectorAll(':scope > .menu-item:not(.disabled)')]; }
   function focusRow(menu, row) {
+    const was = menu.querySelector(':scope > .menu-item.hot');
+    if (was === row && row) return;
     for (const r of menu.querySelectorAll(':scope > .menu-item.hot')) r.classList.remove('hot');
-    if (row) { row.classList.add('hot'); row.focus({ preventScroll: true }); row.scrollIntoView({ block: 'nearest' }); }
+    if (!row) return;
+    row.classList.add('hot');
+    row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: 'nearest' });
+    glide(row, was, { pseudo: '::before', area: 'menus', duration: 100 });
   }
   let subTimer = null;
   function openSubSoon(row, depth) { clearTimeout(subTimer); subTimer = setTimeout(() => openSub(row, depth), 140); }
-  function closeSubs(depth) { clearTimeout(subTimer); while (stack.length > depth + 1) stack.pop().remove(); }
+  function closeSubs(depth) { clearTimeout(subTimer); while (stack.length > depth + 1) { const m = stack.pop(); settled(m); m.remove(); } }
   async function openSub(row, depth, focusFirst = false) {
     if (closed) return;
     closeSubs(depth);
@@ -126,9 +132,11 @@ export function showMenu(items, pos, opts = {}) {
     const sub = build(list && list.length ? list : [{ label: 'Empty', disabled: true }], depth + 1);
     layer.append(sub);
     stack.push(sub);
-    const r = row.getBoundingClientRect();
-    place(sub, { x: r.right - 4, y: r.top - 5, flipX: r.left + 4 });
-    if (anim('menus')) animate(sub, [{ opacity: 0, transform: 'translateX(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 120 }, 'menus');
+    // Beside the menu it's from, with a gap between their edges, level with its item; it comes out of that side.
+    const r = row.getBoundingClientRect(), m = stack[depth].getBoundingClientRect();
+    const at = place(sub, { x: m.right + 4, y: r.top - 6, flipX: m.left - 4 });
+    unroll(sub, at.x < m.left ? 'right' : 'left', { duration: 170, shift: 8, content: false });
+    cascade(sub.children, { delay: 34 });
     if (focusFirst) focusRow(sub, rows(sub)[0]);
   }
   function activate(row, depth, e) {
@@ -178,14 +186,13 @@ export function showMenu(items, pos, opts = {}) {
   layer.append(menu);
   stack.push(menu);
   const at = place(menu, pos);
-  if (anim('menus')) {
-    // It grows from where it opens: a corner at the pointer (whichever way it fits), or the anchor's side.
-    const origin = pos.anchor ? (pos.side === 'top' ? 'bottom' : 'top') + ' ' + (pos.align === 'end' ? 'right' : 'left')
-      : (at.y < pos.y - 1 ? 'bottom' : 'top') + ' ' + (at.x < pos.x - 1 ? 'right' : 'left');
-    menu.style.transformOrigin = origin;
-    animate(menu, [{ opacity: 0, transform: 'scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 130, easing: 'cubic-bezier(.16,1,.3,1)' }, 'menus');
-  }
+  // It unrolls from where it was opened: down from the pointer or its button, or up, where it had to open upward;
+  // what's in it follows, one after another (light.js: all there within a moment, and it can be used from the first).
+  const up = pos.anchor ? at.y < pos.anchor.getBoundingClientRect().top : at.y < pos.y - 1;
+  // (the focus first: it has the page laid out, and done last it did that again for all of what's about to start)
   menu.focus({ preventScroll: true });
+  unroll(menu, up ? 'bottom' : 'top', { content: false });
+  cascade(up ? [...menu.children].reverse() : menu.children);
   if (opts.focusFirst) focusRow(menu, rows(menu)[0]);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', close);
@@ -215,6 +222,7 @@ export function popover(content, pos, opts = {}) {
       window.removeEventListener('keydown', onKey, true);
       if (opts.modal !== false) window.removeEventListener('blur', onBlur);
       window.removeEventListener('resize', reposition);
+      settled(el);
       const fade = anim('menus') ? animate(el, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(-3px)' }], { duration: 110, easing: 'ease-in' }, 'menus') : Promise.resolve();
       fade.then(() => layer.remove());
       if (opts.onClose) opts.onClose(reason);
@@ -222,7 +230,7 @@ export function popover(content, pos, opts = {}) {
     },
     reposition() { reposition(); },
   };
-  const reposition = () => { if (!closed) place(el, pos, { gap: opts.gap != null ? opts.gap : 8 }); };
+  const reposition = () => { if (!closed) { place(el, pos, { gap: opts.gap != null ? opts.gap : 8 }); moved(el); } };
   const onKey = (e) => {
     if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); handle.close('escape'); }
   };
@@ -230,8 +238,9 @@ export function popover(content, pos, opts = {}) {
   if (opts.modal !== false) layer.append(scrim(() => handle.close('outside')));
   layer.append(el);
   root().append(layer);
-  reposition();
-  if (anim('menus')) animate(el, [{ opacity: 0, transform: 'translateY(-4px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'cubic-bezier(.16,1,.3,1)' }, 'menus');
+  const at = place(el, pos, { gap: opts.gap != null ? opts.gap : 8 });
+  const a = pos.anchor && pos.anchor.getBoundingClientRect();
+  unroll(el, a ? (at.x >= a.right ? 'left' : at.x + el.offsetWidth <= a.left ? 'right' : at.y < a.top ? 'bottom' : 'top') : at.y < pos.y - 1 ? 'bottom' : 'top');
   window.addEventListener('keydown', onKey, true);
   if (opts.modal !== false) window.addEventListener('blur', onBlur);
   window.addEventListener('resize', reposition);

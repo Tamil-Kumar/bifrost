@@ -71,8 +71,11 @@ function register() {
       maximized: ctl.win.isMaximized(), fullscreen: ctl.win.isFullScreen(),
       // (a window opened once Bifrost has started: its web pages don't wait)
       started: !!ctx.isStarted || !ctx.started,
+      // (a graphics card draws the window: lights can keep moving)
+      card: require('./perf').cardDraws(),
     };
   });
+  require('./perf').watchCard((on) => { for (const ctl of ctx.registry.list()) ctl.send('graphics-card', on); });
   // Bifrost has started (the ad blocker's lists read back, Widevine there or waited for): web pages can.
   ipc.handle('ui:started', 'ui', async () => { if (ctx.started) await ctx.started; return true; });
   ipc.on('ui:ready', 'ui', (event) => { const ctl = ctlOf(event); if (ctl) ctl.uiReady = true; require('./timing').once('ui-ready'); });

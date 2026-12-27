@@ -122,5 +122,26 @@ check('Bifrost had a VPN up to 0.49: its button comes off your toolbar and sideb
   }
   assert(!DEFAULTS.appearance.toolbar.includes('vpn') && !('vpn' in DEFAULTS), 'the defaults');
 });
+check('0.53’s default way of showing that a page loads (the spinner and a bar) becomes the lights; any other choice stays', () => {
+  const was = (style) => { const o = clone(DEFAULTS); o.settingsVersion = 8; o.appearance.loadingStyle = style; return load(o).appearance.loadingStyle; };
+  assert(DEFAULTS.appearance.loadingStyle === 'light', 'the default: ' + DEFAULTS.appearance.loadingStyle);
+  assert(was('both') === 'light', 'both → ' + was('both'));
+  for (const own of ['spinner', 'bar', 'none']) assert(was(own) === own, own + ' → ' + was(own));
+  // chosen again in 0.54, the bar stays
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-settings-'));
+  const now = new Settings(dir);
+  now.set('appearance.loadingStyle', 'both');
+  now.saveNow();
+  const next = new Settings(dir).get('appearance.loadingStyle');
+  assert(next === 'both', 'chosen in 0.54 → ' + next);
+});
+check('settings saved before 0.54 get its new ones, at their defaults', () => {
+  const o = clone(DEFAULTS); o.settingsVersion = 8;
+  delete o.appearance.typingFade; delete o.launcher.fillSearches; delete o.appearance.newTab.clock.face;
+  const s = load(o);
+  assert(s.appearance.typingFade === true, 'fade while you type: ' + s.appearance.typingFade);
+  assert(s.launcher.fillSearches === true, 'searches in the box: ' + s.launcher.fillSearches);
+  assert(s.appearance.newTab.clock.face === 'digits', 'the clock: ' + s.appearance.newTab.clock.face);
+});
 console.log(`\nsettings: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

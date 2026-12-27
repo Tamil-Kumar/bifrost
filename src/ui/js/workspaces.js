@@ -22,8 +22,8 @@ let wsBtn = null, wsName = null, wsIco = null, hWsBtn = null, strip = null;
 function sidebarItem(id, where) {
   if (id === 'workspace') {
     wsIco = h('span.wsb-ico');
-    wsName = h('span.wsb-name');
-    wsBtn = h('button#ws-button.wsb.no-drag', { type: 'button', title: 'Spaces' }, wsIco, wsName, h('span.wsb-chev', null, icon('chevronDown')));
+    wsName = h('span');
+    wsBtn = h('button#ws-button.wsb.no-drag', { type: 'button', title: 'Spaces' }, wsIco, h('span.wsb-name', null, wsName), h('span.wsb-chev', null, icon('chevronDown')));
     wsBtn.addEventListener('mousedown', (e) => e.preventDefault());
     wsBtn.addEventListener('click', () => wsMenu({ anchor: wsBtn, side: where === 'top' ? 'bottom' : 'top', align: 'start' }));
     wsBtn.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); wsMenu({ x: e.clientX, y: e.clientY }, TB.placementItems(wsBtn, false)); });

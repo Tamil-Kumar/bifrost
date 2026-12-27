@@ -46,4 +46,20 @@ function usage() {
   return { total: round(total), processes: procs, browser: round(kinds.browser), tabs: round(kinds.tabs), gpu: round(kinds.gpu), other: round(kinds.other), profile: ctx.settings.get('performance.profile') };
 }
 
-module.exports = { current, applyStartupSwitches, applyToTabs, usage };
+// Whether a graphics card draws Bifrost's windows. In a virtual machine without one, with a driver Chromium won't use
+// or with "Use hardware acceleration" off, the processor draws them, and lights that keep moving would take it from
+// the pages: they hold still there (ui/js/theme.js applyGlow). Chromium has looked a moment after Bifrost starts; till
+// then there's one. (Automated tests run without one, as if there were: unless they ask, BIFROST_NO_CARD=1.)
+let looked = false;
+function cardDraws() {
+  if (process.env.BIFROST_TEST === '1') return process.env.BIFROST_NO_CARD !== '1';
+  if (!looked) return true;
+  try { return /^enabled/.test(String(app.getGPUFeatureStatus().gpu_compositing || 'enabled')); } catch { return true; }
+}
+// (tell(on): it has looked, or it's changed: a driver that crashed too often, say)
+function watchCard(tell) {
+  let said = true;
+  app.on('gpu-info-update', () => { looked = true; const now = cardDraws(); if (now !== said) { said = now; tell(now); } });
+}
+
+module.exports = { cardDraws, watchCard, current, applyStartupSwitches, applyToTabs, usage };

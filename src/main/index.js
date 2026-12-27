@@ -91,20 +91,42 @@ function start() {
     try { app.configureHostResolver({ enableBuiltInResolver: true, secureDnsMode: 'automatic' }); } catch (e) { console.warn('[dns]', e.message); }
 
     // What a window needs to open: where it was and its tabs (the database, the saved session), Bifrost's own
-    // pages (bifrost://), and the answers its UI asks for (api.js; its parts are made here and started below).
+    // pages (bifrost://), and the session its pages will be in.
     const db = require('./db').open(profile.dir);
     ctx.db = db;
     timing.mark('db');
     ctx.registry = require('./registry');
     const { SessionStore } = require('./session-store');
     ctx.sessionStore = new SessionStore(profile.dir);
+    ctx.windows = require('./windows');
+    const guests = require('./guests');
+    // The browser UI runs in the default session; pages run in persist:main (or private sessions).
+    protocol.attach(session.defaultSession);
+    protocol.setWallpaperGetter(() => settings.get('appearance.newTab.image'));
+    session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
+    ctx.mainSession = session.fromPartition('persist:main');
+    // Automated tests reach the main process's state through this (never set in normal use).
+    if (process.env.BIFROST_TEST === '1') { global.__bifrost = ctx; global.__require = require; }
+
+    // The window opens now, before the rest of Bifrost is even read: it's on screen that much sooner, and its
+    // process starts meanwhile. Its UI loads while the rest starts (a step at a time, so the window's own files are
+    // served in between). The UI waits for the parts it asks about to be started (ctx.ready: api.js 'ui:init'), and
+    // can be used from then; its web pages wait for the rest (ctx.started: 'ui:started', ui/js/views.js): a page's
+    // requests go through the ad blocker from the very first one, and protected video needs Widevine there before
+    // its page starts.
+    let ready, started;
+    ctx.ready = new Promise((resolve) => { ready = resolve; });
+    ctx.started = new Promise((resolve) => { started = resolve; });
+    restoreOrOpen(launchUrls);
+    timing.mark('window');
+
+    // The rest, made here and started below; the answers the window's UI asks for among it (api.js). All of it before
+    // this process turns to anything else: the UI finds everything there when it first asks.
     const { Sync } = require('./sync');
     ctx.sync = new Sync();
     const { SearchService } = require('./search');
     ctx.search = new SearchService();
     ctx.downloads = require('./downloads');
-    ctx.windows = require('./windows');
-    const guests = require('./guests');
     const { WebStyles } = require('./web-styles');
     ctx.webStyles = new WebStyles();
     const { AdBlock } = require('./adblock');
@@ -128,26 +150,8 @@ function start() {
         ...['bifrost-vpn-x64.exe', 'bifrost-vpn-arm64.exe', 'bifrost-vpn-linux-x64', 'bifrost-vpn-linux-arm64'].map((f) => path.join(app.getAppPath(), 'assets', 'bin', f))];
       for (const f of gone) { try { if (fs.existsSync(f)) fs.rmSync(f, { force: true }); } catch (e) { console.warn('[vpn] what it left', e.message); } }
     }
-    // The browser UI runs in the default session; pages run in persist:main (or private sessions).
-    protocol.attach(session.defaultSession);
-    protocol.setWallpaperGetter(() => settings.get('appearance.newTab.image'));
-    session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
-    ctx.mainSession = session.fromPartition('persist:main');
     require('./api').register();
-    // Automated tests reach the main process's state through this (never set in normal use).
-    if (process.env.BIFROST_TEST === '1') { global.__bifrost = ctx; global.__require = require; }
     timing.mark('made');
-
-    // The window opens now, and its UI loads while the rest of Bifrost starts (a step at a time, so the
-    // window's own files are served in between). The UI waits for the parts it asks about to be started
-    // (ctx.ready: api.js 'ui:init'), and can be used from then; its web pages wait for the rest
-    // (ctx.started: 'ui:started', ui/js/views.js): a page's requests go through the ad blocker from the very
-    // first one, and protected video needs Widevine there before its page starts.
-    let ready, started;
-    ctx.ready = new Promise((resolve) => { ready = resolve; });
-    ctx.started = new Promise((resolve) => { started = resolve; });
-    restoreOrOpen(launchUrls);
-    timing.mark('window');
     const breathe = () => new Promise((resolve) => setImmediate(resolve));
     await breathe();
 

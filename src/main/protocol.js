@@ -10,7 +10,6 @@
 const { protocol, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
-const { pathToFileURL } = require('node:url');
 
 const SCHEME = 'bifrost';
 const ROOT = path.join(__dirname, '..');           // src/
@@ -90,33 +89,54 @@ function fileBody(file) {
   return body;
 }
 
-async function handle(request) {
+// An answer: { data: a Buffer, statusCode, headers }.
+const says = (statusCode, text = '') => ({ statusCode, headers: { 'content-type': 'text/plain' }, data: Buffer.from(text) });
+const typeOf = (file) => MIME[path.extname(file).toLowerCase()] || 'application/octet-stream';
+
+async function wallpaper() {
+  const p = getWallpaper();
+  if (!p) return says(404);
+  if (!/^https?:/i.test(p)) return { statusCode: 200, headers: { 'content-type': typeOf(p), 'cache-control': 'no-cache' }, data: await fs.promises.readFile(p) };
+  const r = await net.fetch(p);
+  return { statusCode: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream' }, data: Buffer.from(await r.arrayBuffer()) };
+}
+
+function answer(request) {
   let url;
-  try { url = new URL(request.url); } catch { return new Response('Bad request', { status: 400 }); }
+  try { url = new URL(request.url); } catch { return says(400, 'Bad request'); }
   const host = url.hostname;
-
-  if (host === 'wallpaper') {
-    const p = getWallpaper();
-    if (!p) return new Response('', { status: 404 });
-    if (/^https?:/i.test(p)) return net.fetch(p);
-    if (!fs.existsSync(p)) return new Response('', { status: 404 });
-    return net.fetch(pathToFileURL(p).toString());
-  }
-
+  if (host === 'wallpaper') return wallpaper().catch(() => says(404));
   if (url.pathname === '/_/favicon') return require('./icons').serve(request.url);
 
   const file = resolveFile(host, url.pathname);
-  if (!file) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+  if (!file) return says(404, 'Not found');
   const body = fileBody(file);
-  if (!body) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain' } });
+  if (!body) return says(404, 'Not found');
   const ext = path.extname(file).toLowerCase();
   const headers = {
-    'content-type': MIME[ext] || 'application/octet-stream',
+    'content-type': typeOf(file),
     'x-content-type-options': 'nosniff',
     'cache-control': 'no-cache',
   };
   if (ext === '.html') headers['content-security-policy'] = host === 'ui' ? CSP_UI : CSP_PAGE;
-  return new Response(body, { status: 200, headers });
+  return { statusCode: 200, headers, data: body };
+}
+
+// Has `fn` answer a scheme's requests in a session: fn({ url, method, headers }) gives (or promises) an answer as above,
+// which Chromium gets as it is. The newer way, protocol.handle, takes a Response: the first one loads the whole of
+// Node's fetch, right as the window's own first file is asked for, and each goes through a stream. A window's sixty
+// files took this process twice as long, and the window that much longer to show what's in it.
+function serve(ses, scheme, fn) {
+  if (typeof ses.protocol.registerBufferProtocol !== 'function') {
+    ses.protocol.handle(scheme, async (r) => { const a = await fn({ url: r.url, method: r.method, headers: Object.fromEntries(r.headers) }); return new Response(a.data, { status: a.statusCode, headers: a.headers }); });
+    return;
+  }
+  ses.protocol.registerBufferProtocol(scheme, (request, done) => {
+    const failed = (e) => { console.warn('[' + scheme + ']', request.url.slice(0, 200), e && e.message); done(says(500)); };
+    let a;
+    try { a = fn(request); } catch (e) { failed(e); return; }
+    if (a && typeof a.then === 'function') a.then(done).catch(failed); else done(a);
+  });
 }
 
 // Registers the handler on a session (the UI's session and every browsing session).
@@ -124,7 +144,7 @@ const handled = new WeakSet();
 function attach(ses) {
   if (handled.has(ses)) return;
   handled.add(ses);
-  ses.protocol.handle(SCHEME, handle);
+  serve(ses, SCHEME, answer);
 }
 
 function setWallpaperGetter(fn) { getWallpaper = fn; }
@@ -132,4 +152,4 @@ function setWallpaperGetter(fn) { getWallpaper = fn; }
 function isInternal(url) { return typeof url === 'string' && /^\s*bifrost:/i.test(url); }
 function hostOf(url) { try { return new URL(url).hostname; } catch { return ''; } }
 
-module.exports = { SCHEME, registerSchemes, attach, isInternal, hostOf, setWallpaperGetter, PAGES };
+module.exports = { SCHEME, registerSchemes, attach, serve, isInternal, hostOf, setWallpaperGetter, PAGES };

@@ -79,7 +79,10 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 .seg-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 0; border-radius: max(0px, calc(var(--r-btn) - 1px)); background: none; color: var(--subtext); font-size: .9rem; font-weight: 600; }
 .seg-btn svg.i { width: 15px; height: 15px; }
 .seg-btn:hover { color: var(--text); }
-.seg-btn.on { background: var(--base); color: var(--text); box-shadow: var(--shadow-1); }
+/* (the chosen one's plate goes from option to option, light.js glide) */
+.seg-btn { position: relative; z-index: 0; }
+.seg-btn.on { color: var(--text); }
+.seg-btn.on::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--base); box-shadow: var(--shadow-1); transform-origin: 0 0; }
 
 .swatches { display: flex; flex-wrap: wrap; gap: 6px; }
 .swatch { width: 22px; height: 22px; border: 0; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .15); transition: transform var(--t-fast); }
@@ -118,7 +121,9 @@ mark { background: none; color: var(--accent); font-weight: 700; }
   color: var(--text);
   outline: none;
 }
-.menu-item.hot { background: var(--hover); }
+/* (the row you're on: a highlight that goes from row to row, light.js glide) */
+.menu-item { position: relative; z-index: 0; }
+.menu-item.hot::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--hover); transform-origin: 0 0; }
 .menu-item.disabled { color: var(--overlay); opacity: .65; }
 .menu-item.danger { color: var(--red); }
 .menu-item.accent { color: var(--accent); font-weight: 650; }
@@ -229,6 +234,12 @@ select.field:disabled, select.select-sm:disabled { opacity: .55; }
 .switch input:checked + .switch-track { background: var(--accent); }
 .switch input:checked + .switch-track .switch-thumb { transform: translateX(14px); background: var(--accent-text); }
 .switch.disabled { opacity: .45; }
+/* (the knob gives as you press it; turned on, it lights up for a moment: page.js switchEl) */
+.switch-thumb { transition: transform var(--t-med) var(--spring), width var(--t-fast) var(--ease), background var(--t-fast); }
+.switch:not(.disabled):active .switch-thumb { width: 17px; }
+.switch:not(.disabled):active input:checked + .switch-track .switch-thumb { transform: translateX(11px); }
+.switch.turned .switch-track { animation: switch-on calc(420ms * var(--anim-mult, 1)) var(--ease-out); }
+@keyframes switch-on { 30% { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 18px -2px var(--accent-glow); } }
 /* With a light theme, a switch that's off has a white knob on a gray track (a dark knob there read as on). */
 :root[data-scheme="light"] .switch-track, :root[data-scheme="light"] .mi-switch { background: var(--s2); }
 :root[data-scheme="light"] .switch-thumb, :root[data-scheme="light"] .mi-switch::after { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
@@ -293,8 +304,8 @@ select.select-sm { height: 28px; padding: 0 24px 0 8px; border: 1px solid var(--
 :root[data-toasts="bottom-right"] .toasts { left: auto; right: 22px; transform: none; align-items: flex-end; }
 
 /* ------------------------------------------------------------- depth (see browser.css) */
-.toast { background: linear-gradient(180deg, color-mix(in srgb, var(--crust) 82%, var(--accent) 6%), var(--crust)); border-color: var(--border-tint); }
-.menu-item.hot { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--hover)), var(--hover)); }
+.toast { background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--crust)), var(--crust)); border-color: var(--border-tint); }
+.menu-item.hot::before { background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, var(--hover)), var(--hover)); }
 .btn.primary { background: var(--accent-grad); border-color: transparent; box-shadow: 0 6px 18px -8px var(--accent-glow), inset 0 1px 0 rgba(255, 255, 255, .18); }
 .btn.primary:hover { filter: brightness(1.07) saturate(1.05); }
 .btn.primary.danger { background: var(--red); border-color: var(--red); box-shadow: 0 6px 18px -8px color-mix(in srgb, var(--red) 70%, transparent), inset 0 1px 0 rgba(255, 255, 255, .18); }
@@ -364,5 +375,109 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
 :root[data-menus="glass"] .l-bar { border-bottom-color: var(--float-line); }
 :root[data-menus="glass"] .rrow.sel { background: var(--float-sel); }
 :root[data-menus="glass"] .menu-sep { background: var(--float-line); }
+:root[data-menus="glass"] .mi-switch:not(.on) { background: color-mix(in srgb, var(--text) 24%, transparent); }   /* (its own gray was the glass's) */
+/* (the faint text on them, shortcuts say, was as gray as the glass over a white page) */
+:root[data-menus="glass"] :is(.menu, .popover, .dialog, .toast, .launcher, .omni-drop, .tab-preview) { --overlay: var(--subtext); }
 :root[data-menus="glass"] .si-ico, :root[data-menus="glass"] .si-fav, :root[data-menus="glass"] .r-ico.fav { background: color-mix(in srgb, var(--mantle) 55%, transparent); }
 :root[data-menus="glass"] .si-section { border-top-color: var(--float-line); }
+
+/* ------------------------------------------------------------- light
+   Look & feel → Glow (common/light.js puts "glow", and "glow-moves", on the page's root; neither with the performance
+   profile that uses the least memory). One light, in the theme's colors, marks where you are, and nothing else does:
+     · what you opened. Menus, popovers, notifications, suggestions and the find bar have a lit edge. The launcher, a
+       dialog and Ctrl+Tab's list, which wait for you, have three lights circling theirs (.ring).
+     · what you're on. The tab in front, the page you work in beside another, the field you type in (browser.css).
+   It goes there from where you were (light.js glide). Nothing moves while nothing happens: the lights circle only while
+   what they circle is open and in use, turned by the compositor (a layer turning under a ring-shaped mask: nothing is
+   painted again); they stand still with Glow → Still, with animations off or the system asking for less motion, and in
+   a window in the background. */
+:root {
+  --orbit: calc(7s * var(--anim-mult, 1));   /* one lap */
+  --lit: color-mix(in srgb, var(--accent) 44%, var(--border-tint));
+  --lit-halo: 0 0 32px -12px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+/* (on a light theme, a glow as strong as on a dark one is a colored smudge) */
+:root[data-scheme="light"] { --lit: color-mix(in srgb, var(--accent) 36%, var(--border-tint)); --lit-halo: 0 0 26px -12px color-mix(in srgb, var(--accent) 38%, transparent); }
+:root[data-menus="glass"] { --lit: color-mix(in srgb, var(--accent) 46%, var(--float-border)); }
+
+/* A lit edge. */
+:root.glow :is(.menu, .popover, .tab-preview, .toast) {
+  border-color: var(--lit) !important;
+  box-shadow: var(--float-edge), var(--lit-halo), var(--shadow-2);
+}
+:root.glow .seg-btn.on::before { box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+
+/* A menu, a popover or a dialog as it opens (light.js unroll): its panel unrolls, on a copy of it underneath; what's in it
+   is in place, and there for the pointer, from the start. */
+.unroll-panel { position: fixed; box-sizing: border-box; margin: 0; pointer-events: none; }
+:root:root:root .unrolling { background: none !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; }
+:root .unrolling::-webkit-scrollbar-thumb { background: transparent !important; }
+
+/* Three lights circling the edge. */
+.ring { display: none; }
+:root.glow .ring {
+  /* (its colors are set here, not on the root: a launcher with a theme of its own has its own accents) */
+  --ring-a: var(--accent); --ring-b: var(--accent2); --ring-c: var(--g3, var(--accent));
+  display: block; position: absolute; inset: 0; z-index: 4; pointer-events: none;
+  border-radius: inherit;
+  container-type: size;
+}
+/* (lit a moment after what it's round arrives) */
+.ring { animation: ring-in calc(420ms * var(--anim-mult, 1)) calc(80ms * var(--anim-mult, 1)) var(--ease-out) backwards; }
+@keyframes ring-in { from { opacity: 0; } }
+/* The edge: everything but the middle, for the lights to show through. Under it the same lights on a wider edge,
+   blurred: their glow, into what it's round. */
+.ring-band {
+  position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.ring-glow { position: absolute; inset: 0; border-radius: inherit; filter: blur(6px); opacity: .9; }
+.ring-glow > .ring-band { padding: 4px; }
+:root[data-scheme="light"] .ring-glow { opacity: .5; }
+/* The lights: a square of them round the middle, as wide as the box's diagonal, so it covers the edge at every
+   angle. Each light fades into a dimmer line of its color, so the edge reads all the way round. */
+.ring-band > i {
+  position: absolute; left: 50%; top: 50%;
+  width: calc(hypot(100cqw, 100cqh) + 4px); aspect-ratio: 1;
+  translate: -50% -50%;
+  rotate: -28deg;
+  background: conic-gradient(
+    var(--ring-a),
+    color-mix(in srgb, var(--ring-a) 30%, transparent) 15%,
+    color-mix(in srgb, var(--ring-b) 30%, transparent) 21%,
+    var(--ring-b) 34%,
+    color-mix(in srgb, var(--ring-b) 30%, transparent) 48%,
+    color-mix(in srgb, var(--ring-c) 30%, transparent) 54%,
+    var(--ring-c) 67%,
+    color-mix(in srgb, var(--ring-c) 30%, transparent) 81%,
+    color-mix(in srgb, var(--ring-a) 30%, transparent) 87%,
+    var(--ring-a));
+}
+.ring-glow .ring-band > i { background: conic-gradient(var(--ring-a), transparent 16%, transparent 20%, var(--ring-b) 34%, transparent 48%, transparent 53%, var(--ring-c) 67%, transparent 81%, transparent 86%, var(--ring-a)); }
+:root.glow-moves .ring-band > i { animation: orbit var(--orbit) linear infinite; }
+:root.blurred .ring-band > i, .resting .ring-band > i { animation-play-state: paused !important; }
+@keyframes orbit { to { rotate: 332deg; } }
+
+/* A dialog's: over it rather than in it (a long one scrolls, and its edge would go with what's in it), kept to
+   its box wherever that goes. */
+.dialog-layer { anchor-scope: --dialog; }
+.dialog-layer > .dialog { anchor-name: --dialog; }
+:root.glow .dialog-ring {
+  position-anchor: --dialog; inset: auto;
+  top: anchor(top); left: anchor(left); right: anchor(right); bottom: anchor(bottom);
+  border-radius: calc(var(--r-menu) + 4px);
+}
+:root.glow .dialog-layer > .dialog { border-color: transparent !important; box-shadow: var(--float-edge), 0 0 44px -14px color-mix(in srgb, var(--accent) 62%, transparent), 0 0 90px -30px color-mix(in srgb, var(--accent2) 55%, transparent), var(--shadow-2); }
+:root.glow[data-scheme="light"] .dialog-layer > .dialog { box-shadow: var(--float-edge), 0 0 36px -14px color-mix(in srgb, var(--accent) 38%, transparent), var(--shadow-2); }
+.dialog-layer.closing .ring { opacity: 0; transition: opacity 80ms linear; }
+:root.no-menus .dialog-ring { animation: none; }
+:root.no-menus .dialog-ring .ring-band > i { animation: none !important; }
+
+/* A button whose thing is done (light.js spark). */
+.spark { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1.5px var(--spark); }
+:root.glow .spark { box-shadow: 0 0 0 1.5px var(--spark), 0 0 16px 2px color-mix(in srgb, var(--spark) 70%, transparent); }
+
+/* A notification: how long it has left, as a line of light along its foot running out (dialogs.js). */
+.toast { position: relative; }
+.toast-time { display: none; }
+:root.glow-moves .toast-time { display: block; position: absolute; left: 10px; right: 10px; bottom: 0; height: 1.5px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transform-origin: 0 50%; opacity: .9; }

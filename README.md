@@ -32,9 +32,11 @@ src/preload     tab.js (every web page: shortcuts, Vim keys, swipes, dialogs, po
                 sw.js (websites' service workers: their notifications), ui.js (the browser window),
                 adblock.js (cosmetic filtering, scriptlets, YouTube's ads), recolor.js (Catppuccin for every
                 site: a page's colors turned into Catppuccin's as it loads; see "Catppuccin for every site")
-src/ui          the browser window (bifrost://ui): browser.html, browser.css, js/
+src/ui          the browser window (bifrost://ui): browser.html, browser.css, js/ (typing.js: the bars fading while
+                you type; loading.js: the lights round the address bar as a page loads)
 src/pages       internal pages (bifrost://settings, history, downloads, bookmarks, extensions, tasks,
-                newtab, reader, about, welcome) and their shared files (common/)
+                newtab, reader, about, welcome) and their shared files (common/; light.js: Glow, and how what opens
+                or is gone to moves, for the window too)
 src/shared      defaults.js (every setting and command), themes.js (the themes, and the sidebar's and
                 toolbar's colors with "Match the page"), youtube-rules.json (how YouTube's ads are taken
                 out: see "YouTube's ads" below), engine.js (launcher ranking),
@@ -76,9 +78,16 @@ what earlier ones left can't run alone.
 
 Suites: `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
-task manager, the window drawing nothing while nothing happens, the launcher's glow moving only while it's
-open and in use, and still or gone as Glow says), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
-you see and building the rest after; its side navigation scrolling on its own when it's taller than the window; a box of text too big to show, and My filters' Clear button; "Match the page": a dark page's color taken as it is, the bars staying dark next to a bright one with the page in its frame, or going light, or taking it exactly, with text that reads on each; "Blur the page": the page's picture behind the bars, under dark glass next to a bright page), `everyday` (video, full screen and what shows
+task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
+page) moving only while a page loads, the launcher's glow moving only while it's
+open and in use, and still or gone as Glow says), `light` (what Glow lights and what moves: the light on the tab in
+front going along to the next one, a click in the other half of a split view making that the page you work in, the bars
+fading while you write in a page and back as soon as you do anything else (also in a page that takes its keys in a blank
+frame, as Google Docs does), menus, popovers and dialogs taking a click from the first frame they're on screen, a flyout's
+gap, Settings' navigation unfolding and its changed settings' bars, the start page's dial, nothing cut off at the edges,
+Glow off, animations off, no graphics card), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
+you see and building the rest after; its side navigation scrolling on its own when it's taller than the window; a box of text too big to show, and My filters' Clear button; a web search's text in the launcher's box and the address
+bar while you're on it, by the keys and by the pointer; "Match the page": a dark page's color taken as it is, the bars staying dark next to a bright one with the page in its frame, or going light, or taking it exactly, with text that reads on each; "Blur the page": the page's picture behind the bars, under dark glass next to a bright page), `everyday` (video, full screen and what shows
 over it, a video that hides the pointer as it goes full screen (the pointer really gone, also when Chromium last saw the
 mouse over Bifrost's own window), PDFs, pop-ups, Leave site?, permissions and the permissions shield (in the address bar and in the compact toolbar's title pill), notifications, the keyboard following the tab on screen,
 Ctrl+Tab's list of tabs and Ctrl+Tab after Ctrl+W, the side panel and its side bar (websites there: cookies, staying loaded, links, permission
@@ -209,7 +218,7 @@ that reads on the bars, never a mid-tone the sites' icons can't be seen on, a da
 shade of one in the middle, the theme's own shade next
 to a bright one, "Go light" and "Exactly the page's"), `settings-migrate` what settings saved by older versions
 turn into, `ui-preload`
-that browser.html preloads every script the window's UI imports, `ranking` the launcher's ranking (what you
+that browser.html, and each of Bifrost's own pages, preloads every script it imports, `ranking` the launcher's ranking (what you
 use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
 conversions (and what isn't one), `launcher-settings` that every setting
 of the Waypoint extension has a place in Settings → Launcher, that its settings files import whole, and
@@ -234,6 +243,13 @@ use and open comes first, most of all for what you typed to find it), and also:
   date, a phone number, a version number or a search like "24/7" isn't taken for a sum;
 - before you type, a web address you copied (unless it's the page you're on).
 
+While you're on a web search in the results, by the arrow keys or by pointing at it, its text is in the box, as in
+other browsers: type on to add to it. Going on to anything else, or back up, brings back what you typed. A pointer
+that's only resting where results come up changes nothing, nor does passing over them on the way to another (60 ms on
+one), and while an input method is in the middle of a word the box is left alone. The results stay those for what you
+typed until you type on, and the suggestions that still fit are there at once then. The address bar does the same;
+Settings → Launcher → "Put the web search you're on in the box" turns it off.
+
 Each source has its weight, how many of its results show and its prefix in Settings → Launcher → Sources.
 Where Enter opens a result is Settings → Launcher → Opening results, for each set of keys held with it.
 Opened with Ctrl+T, Enter on its own opens a new tab whatever it's set to, and a key set to "This tab"
@@ -242,19 +258,38 @@ new one.
 
 ### Glow
 
-Settings → Look & feel → Glow puts light in the theme's colors where you type. Three lights circle the
-launcher's edge while it's open (the theme's accent, its second accent and the third color of the window's
-aurora), its mark turns slowly where the magnifier was, the result you're on is lit from its rail, and the
-letters you typed glow. The address bar gets an edge from one accent into the other while you type in it,
-and its suggestions and the find bar glow with it. The loading bar is a comet with a soft glow under it.
+Settings → Look & feel → Glow is one light, in the theme's colors (its accent, its second accent and the third color of
+the window's aurora), and it marks where you are:
 
-Nothing moves while the window waits. The lights turn only while the launcher is open and in use: left
-alone for 15 seconds, or with the window in the background, they rest. The compositor turns them (a layer
-turning under a ring-shaped mask), so nothing is painted again, and `tests/e2e/core.mjs` checks what runs.
-Still keeps the lights in place, as animations being off, the system asking for less motion and the
-launcher's own animations being off do; Off takes it all away, as the "use as little memory as possible"
-profile does. "Turn glow on or off" (a command in the launcher, and Glow in the menu) switches it, and back
-to how it was. Shortcuts show as keycaps, one per key, wherever they're shown.
+- what you're on: the tab in front, the page you work in beside another, the field you type in, the setting you've
+  changed, the section of Settings you're looking at;
+- what you opened: a menu, a popover, suggestions, the find bar and a notification have a lit edge; what waits for you
+  (the launcher, a dialog, Ctrl+Tab's list) has three lights circling its edge;
+- what's going on: two lights run round the address bar while the page in front loads, once that has taken 0.3 seconds
+  (where there's no address bar on screen, a bar with a glow runs over the page instead); a notification's time runs out
+  along its foot; a button flashes once when its download is done or its page is bookmarked.
+
+It goes to the next place from the last one (a tab's bar along the list, the edge of a split view from the side you came
+from), and what opens unrolls from where you opened it. A click counts from the first frame: only a copy of the panel's
+background unrolls, under what's in it (common/light.js `unroll`: what a clip hides can't be clicked).
+
+Nothing moves while the window waits. The lights turn only while what they circle is open and in use: left alone for 15
+seconds, or with the window in the background, they rest. The compositor turns them (a layer turning under a
+ring-shaped mask), so nothing is painted again, and `tests/e2e/core.mjs` and `light.mjs` check what runs. (Lights
+round the whole page as it loads were tried: all of it is drawn again for every frame then, and on a computer without a
+graphics card pages came in 55 ms later.) Still keeps
+the lights in place, as animations being off, the system asking for less motion, the launcher's own animations being off
+and a computer drawing its windows without a graphics card do (src/main/perf.js; `BIFROST_NO_CARD=1` plays that); Off
+takes it all away, as the "use as little memory as possible" profile does. "Turn glow on or off" (a command in the
+launcher, and Glow in the menu) switches it, and back to how it was. Shortcuts show as keycaps, one per key, wherever
+they're shown.
+
+Look & feel → "Fade while you type": the sidebar and the toolbar fade back from the third letter you write in a page (in
+its text boxes and editors, not in a search field), and are back at once when the pointer moves, when you stop for four
+seconds and when you go anywhere else (src/ui/js/typing.js; the page's side of it is `setupTyping` in src/preload/tab.js).
+
+The start page's clock can be a dial (Settings → Start page → Clock → Look, and in the page's own Customize): the time in a
+ring of 60 ticks that light up with the seconds, one step a second, and not at all while the page is hidden.
 
 ### YouTube's ads
 
@@ -275,15 +310,16 @@ numbers move with what else it's doing):
 
 ```
 xvfb-run -a node tests/bench/startup.mjs [runs] [--fresh] [--history=<pages>] [--tabs=<n>] [--each] [--root=<another checkout>]
-xvfb-run -a node tests/bench/pageload.mjs [runs] [--only=default,bare] [--no-ads] [--root=<another checkout>]
+xvfb-run -a node tests/bench/pageload.mjs [runs] [--only=default,bare] [--no-ads] [--set=<setting>=<value>] [--root=<another checkout>]
 ```
 
 `startup` starts Bifrost with a profile that's been used (its ad blocker's lists built and kept) and prints
 when the window was shown, when its UI had loaded and when the first page was in (and when the window's own
-scripts had run, as the window saw it: the main process's events about it wait while it's busy starting the
-rest), then the marks Bifrost keeps itself (src/main/timing.js; `BIFROST_TIMING=1` prints them on any start). `pageload` loads a local page
+scripts had run and it had first been drawn, as the window saw it: the main process's events about it wait while it's
+busy starting the rest), then the marks Bifrost keeps itself (src/main/timing.js; `BIFROST_TIMING=1` prints them on any start). `pageload` loads a local page
 of about 200 requests over five origins in a tab, as Bifrost comes, with the ad blocker off, and with nothing
-of Bifrost's on the requests (the floor). `--root` measures another checkout (an older version) the same way.
+of Bifrost's on the requests (the floor); `--set` tries a setting (`--set=appearance.glow=off`). `--root` measures another
+checkout (an older version) the same way, and `BENCH_JSON=1` prints every run's numbers for a script to put together.
 
 ### Extensions
 
@@ -520,7 +556,7 @@ Windows and macOS ones), and for each a `.tar.gz` (a Bifrost folder) and an AppI
 runtime, release 20251108, checked; tools/linux/AppRun runs Bifrost without Chromium's sandbox where the
 system turns off unprivileged user namespaces, as Ubuntu 24.04 does), plus `Bifrost-<v>-linux-app.zip` and
 the Linux part of latest.json. `tools/linux/smoke.mjs` starts the .tar.gz's Bifrost and the AppImage under
-Xvfb (their window, their app menu entry), and the `webstyles` suite, `behavior`'s launcher steps and `core`'s
+Xvfb (their window, their app menu entry), and the `webstyles` and `light` suites, `behavior`'s launcher steps and `core`'s
 auto-hiding bars run on the files the .tar.gz has, on
 castlabs' Linux runtime as it comes (`BIFROST_APP`: the build's own runtime has `--inspect` switched off, which
 the test driver needs; once more if a step fails; it doesn't hold up the Linux builds). The Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the

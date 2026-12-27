@@ -3,7 +3,7 @@
 // in a tab. Prints the median time to the page's load event for each way of running it:
 //   as it comes · with "Block YouTube ads" off · with the ad blocker off · dark mode, Catppuccin for every site,
 //   both · with nothing of Bifrost's on requests
-//   xvfb-run -a node tests/bench/pageload.mjs [runs] [--only=default,bare] [--no-ads] [--root=<dir>]
+//   xvfb-run -a node tests/bench/pageload.mjs [runs] [--only=default,bare] [--no-ads] [--set=<setting>=<value>] [--root=<dir>]
 // --only also takes the ones that take the request hooks apart, to see what each costs: before-only, no-received,
 // no-send, nosession, trivial. --no-ads leaves the ad servers' requests out of the page (to compare with the
 // blocker off: blocked, they cost nothing; let through, they fail slowly).
@@ -63,11 +63,18 @@ const MODES = {
   both: { label: 'both on', settings: { webStyles: { dark: true, recolor: true } } },
   bare: { label: 'nothing of Bifrost’s on requests', settings: { privacy: { adblock: { enabled: false, youtubeSkip: false } } }, mode: 'bare' },
 };
+// (--set=appearance.loadingStyle=none, as often as you like: with that setting, in every way of running it)
+const SET = args.filter((a) => a.startsWith('--set=')).map((a) => { const [p, ...v] = a.slice(6).split('='); let value = v.join('='); try { value = JSON.parse(value); } catch { /* a word */ } return [p.split('.'), value]; });
+function withSet(settings) {
+  const s = JSON.parse(JSON.stringify(settings));
+  for (const [keys, value] of SET) { let o = s; for (const k of keys.slice(0, -1)) o = o[k] = o[k] && typeof o[k] === 'object' ? o[k] : {}; o[keys[keys.length - 1]] = value; }
+  return s;
+}
 const median = (a) => { const s = [...a].sort((x, y) => x - y); return s[Math.floor(s.length / 2)]; };
 function run(key) {
   const m = MODES[key];
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bf-bench-'));
-  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(Object.assign({ onboarding: { done: true } }, m.settings)));
+  fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(Object.assign({ onboarding: { done: true }, settingsVersion: 99 }, withSet(m.settings))));
   return new Promise((resolve, reject) => {
     const p = spawn(ELECTRON, ['-r', process.env.BENCH_MAIN || path.join(HERE, 'pageload-main.js'), ROOT, '--profile=' + dir, url + 'first'], { env: { ...process.env, BENCH_URL: url, BENCH_RUNS: String(runs), BENCH_MODE: m.mode || '', ELECTRON_DISABLE_SECURITY_WARNINGS: '1' } });
     let out = '';

@@ -2,7 +2,7 @@
 // (a single page, or several panes in split view). Webviews are created once and never moved in the
 // DOM (moving one reloads its page); hidden tabs are kept at full size with visibility: hidden.
 import { S, on, emit, setTab, activeTab, visibleTabs, splitOf, setting } from './state.js';
-import { h, hostOf, fixupUrl, displayUrl, isInternal, faviconEl, NEWTAB_URL } from './util.js';
+import { h, hostOf, fixupUrl, displayUrl, isInternal, faviconEl, anim, dur, NEWTAB_URL } from './util.js';
 import { icon } from './icons.js';
 
 const wb = window.wb;
@@ -452,9 +452,22 @@ export function layout() {
       } else el.hidden = true;
     }
   }
+  litPane(sp, act);
   renderResizers(sp);
   emit('layout');
   reportShown();
+}
+
+// Pages side by side: the lit edge of the one you work in (browser.css .pane.in-split::after) comes across it from the
+// side of the one you were in.
+let litIn = null;   // { sp, id }
+function litPane(sp, act) {
+  const was = litIn;
+  litIn = sp && act ? { sp, id: act.id } : null;
+  if (!litIn || !was || was.sp !== sp || was.id === act.id || !act.pane || !anim('splitView')) return;
+  const after = sp.tabIds.indexOf(act.id) > sp.tabIds.indexOf(was.id);
+  const cut = sp.orientation === 'column' ? (after ? 'inset(-2px -2px 100% -2px)' : 'inset(100% -2px -2px -2px)') : after ? 'inset(-2px 100% -2px -2px)' : 'inset(-2px -2px -2px 100%)';
+  try { act.pane.el.animate([{ clipPath: cut }, { clipPath: 'inset(-2px -2px -2px -2px)' }], { duration: dur(260), easing: 'cubic-bezier(.16, 1, .3, 1)', pseudoElement: '::after' }); } catch { /* it's just lit */ }
 }
 
 // ------------------------------------------------------------------ panes

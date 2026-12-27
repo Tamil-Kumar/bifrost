@@ -4,6 +4,7 @@ import { h, fmtBytes, fmtDuration, timeAgo } from './util.js';
 import { icon } from './icons.js';
 import { popover } from './menus.js';
 import * as TB from './toolbar.js';
+import { spark } from '/_/common/light.js';
 
 const wb = window.wb;
 const recs = new Map();
@@ -154,8 +155,10 @@ export function init() {
     updateButton();
   }).catch(() => {});
   wb.on('download-updated', (r) => {
-    recs.set(r.id, Object.assign(recs.get(r.id) || {}, r));
+    const was = recs.get(r.id), done = !!was && was.state === 'progressing' && r.state === 'completed';
+    recs.set(r.id, Object.assign(was || {}, r));
     updateButton();
+    if (done) spark(TB.button('downloads'), { color: 'var(--green)' });
     renderList();
   });
   wb.on('download-removed', ({ id } = {}) => {

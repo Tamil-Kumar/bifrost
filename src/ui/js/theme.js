@@ -1,6 +1,7 @@
 // Bifrost browser UI — applies the theme, layout options and animation switches to the document.
 import { S, on, curWs, activeTab } from './state.js';
 import { setAnimConfig, isInternal, isNewTab, hostOf } from './util.js';
+import { glowClasses } from '/_/common/light.js';
 
 const root = document.documentElement;
 const reducedMQ = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -129,7 +130,8 @@ function applyBackdrop(thumb, instant) {
     void bd.offsetWidth;   // (the change is styled now, without a transition)
     bd.classList.remove('instant');
   };
-  if (!thumb) { swap(() => { a.classList.remove('on'); b.classList.remove('on'); }); return; }
+  // (nothing there and nothing to put there, as it mostly is: every tab you went to had the window laid out for it)
+  if (!thumb) { if (cur) swap(() => { a.classList.remove('on'); b.classList.remove('on'); }); return; }
   if (cur && cur.dataset.src === thumb) return;
   const next = cur === a ? b : a;
   swap(() => {
@@ -201,10 +203,8 @@ export function applyLayout() {
   root.classList.toggle('no-page-frame', a.pageFrame === false);
   root.dataset.shadows = a.shadows || 'normal';
   root.dataset.menus = a.menuStyle || 'solid';
-  // (Look & feel → Glow: browser.css, "glow")
-  root.dataset.glow = ['moving', 'still', 'off'].includes(a.glow) ? a.glow : 'moving';
   root.dataset.activeTab = a.activeTab || 'card';
-  root.dataset.loading = a.loadingStyle || 'both';
+  root.dataset.loading = a.loadingStyle || 'light';
   root.dataset.toasts = a.toastPosition || 'bottom';
   root.dataset.scrollbars = a.scrollbars || 'thin';
   root.dataset.chrome = ['aurora', 'gradient', 'flat'].includes(a.chrome) ? a.chrome : 'aurora';
@@ -228,6 +228,14 @@ export function applyLayout() {
   let style = document.getElementById('user-css');
   if (!style) { style = document.createElement('style'); style.id = 'user-css'; document.head.appendChild(style); }
   if (style.textContent !== (a.customCss || '')) style.textContent = a.customCss || '';
+  applyGlow();
+}
+
+// (Look & feel → Glow: base.css, "light")
+export function applyGlow() {
+  const p = window.WBDefaults.perf(S.settings);
+  // (without a graphics card, lights that kept moving would take the processor from the pages: main/perf.js cardDraws)
+  glowClasses(root, S.settings.appearance.glow, { moves: !root.classList.contains('anim-off') && S.card !== false, plain: !!p.lowVisuals });
 }
 
 export function applyAnimations() {
@@ -245,6 +253,7 @@ export function applyAnimations() {
   root.dataset.animStyle = an.style || 'smooth';
   root.classList.toggle('reduced-motion-os', reduced);
   setAnimConfig(an, reduced, { off: !p.animations });
+  applyGlow();
 }
 
 export function applyWindowState() {

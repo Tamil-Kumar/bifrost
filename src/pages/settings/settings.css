@@ -10,6 +10,74 @@
 .section[hidden] { display: none; }
 .no-results { padding: 60px 0; text-align: center; color: var(--overlay); }
 
+/* The navigation (nav.js): under the section you're in, its groups, on a line of light from its icon down, a dot
+   each. The line is lit down to the one you're looking at. */
+.pg-nav { scrollbar-gutter: stable; margin-right: -14px; }
+.nav-item.none { opacity: .38; }
+.nav-groups { position: relative; display: flex; flex-direction: column; padding: 2px 0 6px; }
+.nav-groups.folding { position: absolute; left: 4px; right: 4px; pointer-events: none; }
+.nav-line { position: absolute; left: 20px; top: -4px; bottom: 20px; width: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 24%, var(--s0)); }
+.nav-line > i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(180deg, var(--accent2), var(--accent)); transform: scaleY(0); transform-origin: 50% 0; transition: transform calc(260ms * var(--anim-mult, 1)) cubic-bezier(.16, 1, .3, 1); }
+:root.glow .nav-line > i { box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 70%, transparent); }
+.nav-group {
+  position: relative; display: flex; align-items: center;
+  min-height: 28px; padding: 3px 10px 3px 39px;
+  border-radius: var(--r-btn); color: var(--subtext); font-size: .9rem; line-height: 1.25; text-decoration: none !important;
+  transition: color var(--t-fast);
+}
+.nav-group::before {
+  content: ""; position: absolute; left: 20.75px; top: 50%; width: 7px; height: 7px; margin: -3.5px 0 0 -3.5px; border-radius: 50%;
+  background: var(--base); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 38%, var(--s1));
+  transition: background var(--t-fast), box-shadow var(--t-fast);
+}
+.nav-group:hover, .nav-group:focus-visible, .nav-group.on { color: var(--text); }
+.nav-group:hover::before, .nav-group:focus-visible::before { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.nav-group.on::before { background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
+:root.glow .nav-group:is(:hover, :focus-visible, .on)::before { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 9px 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+.nav-group:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* A setting: the one under the pointer is lit from its name, so it's clear which control is its own across a wide page;
+   one that isn't at its default has a bar beside it, and the way back next to its name (settings.js withDefault). */
+.card { position: relative; }
+.srow { position: relative; isolation: isolate; }
+.srow[data-path]:not(.stack)::after {
+  content: ""; position: absolute; inset: 0 -18px; z-index: -1; pointer-events: none;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 8%, transparent), color-mix(in srgb, var(--accent) 3%, transparent) 45%, transparent 85%);
+  opacity: 0; transition: opacity 140ms ease;
+}
+.srow[data-path]:not(.stack):is(:hover, :focus-within)::after { opacity: 1; transition-duration: 60ms; }
+.card > .srow:nth-child(1 of .srow:not([hidden]))::after { top: -6px; border-radius: calc(var(--radius) + 3px) calc(var(--radius) + 3px) 0 0; }
+.card > .srow:nth-last-child(1 of .srow:not([hidden]))::after { bottom: -6px; border-radius: 0 0 calc(var(--radius) + 3px) calc(var(--radius) + 3px); }
+.card > .srow:nth-child(1 of .srow:not([hidden])):nth-last-child(1 of .srow:not([hidden]))::after { border-radius: calc(var(--radius) + 3px); }
+.srow.changed::before {
+  content: ""; position: absolute; left: -12px; top: 13px; bottom: 13px; width: 2.5px; border-radius: 2px;
+  background: linear-gradient(180deg, var(--accent), var(--accent2));
+}
+:root.glow .srow.changed::before { box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 75%, transparent); }
+.srow-back { width: 22px; height: 22px; margin: -4px 0 -4px 6px; vertical-align: middle; color: var(--overlay); opacity: 0; transition: opacity 120ms ease, color var(--t-fast), background var(--t-fast); }
+.srow-back svg.i { width: 13px; height: 13px; }
+.srow:hover .srow-back, .srow-back:focus-visible { opacity: 1; }
+.srow-back:hover { color: var(--accent); }
+.srow.disabled .srow-back { display: none; }
+
+/* What you searched for. */
+::highlight(found) { background-color: color-mix(in srgb, var(--accent) 30%, transparent); color: var(--text); }
+
+/* Gone to from the navigation, or from a link: the light runs along the card's edge, and goes. */
+.card.hit::after {
+  content: ""; position: absolute; inset: -1px; z-index: 1; pointer-events: none;
+  border: 1.5px solid color-mix(in srgb, var(--accent) 85%, transparent); border-radius: inherit;
+  opacity: 0;
+  animation: card-lit calc(1600ms * var(--anim-mult, 1)) both;
+}
+:root.glow .card.hit::after { box-shadow: 0 0 22px -4px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 18px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+@keyframes card-lit {
+  0% { opacity: 1; clip-path: inset(-30px 100% -30px -30px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+  38% { opacity: 1; clip-path: inset(-30px); animation-timing-function: ease-in; }
+  100% { opacity: 0; clip-path: inset(-30px); }
+}
+:root.anim-off .card.hit::after { animation: none; opacity: 1; }
+
 /* Theme picker. */
 .themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 12px 0 14px; }
 .theme-card {

@@ -77,6 +77,31 @@ body.on-image #clock:not(.tinted) #time, body.on-image #greeting, body.on-image 
 #clock.grad #time { background: linear-gradient(120deg, var(--accent) 10%, var(--accent2) 90%); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: .06em; }
 body.on-image #clock.grad #time { filter: drop-shadow(0 2px 14px rgba(0, 0, 0, .4)); }
 
+/* The clock on a dial (newtab.js buildFace). The ticks run from one of the theme's accents to the other and back. */
+#face { position: relative; width: calc(17.5rem * var(--clock-scale, 1)); max-width: 100%; aspect-ratio: 1; margin: 0 auto; }
+#clock[data-align="left"] #face { margin-left: 0; }
+#clock[data-align="right"] #face { margin-right: 0; }
+#face svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.face-in { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#clock.dial #time { font-size: calc(3.5rem * var(--clock-scale, 1)); }
+#clock.dial #clock-date { margin-top: calc(6px * var(--clock-scale, 1)); font-size: calc(1rem * var(--clock-scale, 1)); }
+#clock.dial #greeting { margin-top: 16px; }
+.tick { stroke: color-mix(in srgb, var(--text) 17%, transparent); stroke-width: 1.3; stroke-linecap: round; }
+.tick.five { stroke: color-mix(in srgb, var(--text) 30%, transparent); }
+.tick.on { stroke: color-mix(in oklab, var(--accent2), var(--accent) var(--at)); }
+.tick.now { stroke-width: 2.4; }
+.arc-track, .arc { fill: none; stroke-width: 1.6; }
+.arc-track { stroke: color-mix(in srgb, var(--text) 8%, transparent); }
+.arc { stroke-dasharray: 100 100; stroke-linecap: round; }
+.arc.minutes { stroke: var(--accent); }
+.arc.hours { stroke: var(--accent2); }
+:root.glow .tick.now { filter: drop-shadow(0 0 3px var(--accent)); }
+:root:not(.anim-off):not(.no-newTabPage) .tick { transition: stroke 260ms ease, stroke-width 260ms ease; }
+:root:not(.anim-off):not(.no-newTabPage) .emptying .tick:not(.on) { transition: stroke 420ms ease calc(var(--i) * 9ms), stroke-width 260ms ease; }
+:root:not(.anim-off):not(.no-newTabPage) .arc { transition: stroke-dashoffset 600ms cubic-bezier(.16, 1, .3, 1); }
+body.on-image :is(.tick:not(.on)) { stroke: rgba(255, 255, 255, .34); }
+body.on-image .arc-track { stroke: rgba(255, 255, 255, .16); }
+
 #search { width: min(620px, 100%); margin-bottom: 42px; }
 #search-box {
   width: 100%; height: 52px;
@@ -140,6 +165,19 @@ body.on-image .tile-label { color: #fff; text-shadow: 0 1px 8px rgba(0, 0, 0, .6
 .tile.add .tile-face svg.i { color: var(--overlay); width: 30%; height: 30%; }
 .tile.add:hover .tile-face { border-color: var(--accent); color: var(--accent); }
 .tile.add:hover .tile-face svg.i { color: var(--accent); }
+
+/* The light (Look & feel → Glow): the search box and the site you point at are lit at their edge, a site in its own
+   color. (It takes the place of the tile's lift.) */
+:root.glow #search-box:hover { border-color: var(--lit); box-shadow: 0 0 30px -10px color-mix(in srgb, var(--accent) 65%, transparent), var(--shadow-1); }
+:root.glow #search-box:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 34px -8px color-mix(in srgb, var(--accent) 70%, transparent), var(--shadow-1); }
+:root.glow .tile:not(.add):is(:hover, :focus-visible) .tile-face {
+  transform: none; border-color: color-mix(in srgb, var(--tc, var(--accent)) 72%, transparent);
+  box-shadow: 0 0 28px -8px color-mix(in srgb, var(--tc, var(--accent)) 78%, transparent), inset 0 0 22px -14px color-mix(in srgb, var(--tc, var(--accent)) 70%, transparent), var(--shadow-1);
+}
+:root.glow .tile:active .tile-face { transform: scale(.96); }
+:root.glow .mod:focus-within { border-color: var(--lit); }
+.tile:focus-visible { outline: none; }
+.tile:focus-visible .tile-face { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 #dial-empty { flex: 0 0 100%; display: flex; flex-direction: column; align-items: center; text-align: center; color: var(--subtext); }
 #dial-empty > * { max-width: 460px; }

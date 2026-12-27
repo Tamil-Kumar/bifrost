@@ -4,6 +4,7 @@ import { S, emit, activeTab, setting, tabById, accelFor } from './state.js';
 import { h, highlight, displayUrl, faviconEl, copyText, keycaps } from './util.js';
 import { icon, ICONS } from './icons.js';
 import { toast } from '/_/common/dialogs.js';
+import { glide } from '/_/common/light.js';
 import * as T from './tabs.js';
 
 const wb = window.wb;
@@ -64,6 +65,56 @@ export function makeSearcher(onResults, { answers = true } = {}) {
   };
 }
 
+// What a web search in the results puts in the box while you're on it: its text, after the prefix or the engine's
+// keyword it was found with ("yt cats" and on “cats playing piano”: “yt cats playing piano”). raw: what was typed to
+// find it, q: what that says (shared/engine.js parseQuery). null: it isn't a web search.
+export function searchText(it, q, raw) {
+  if (!it || !(it.type === 'suggestion' || it.type === 'search' || it.type === 'engine')) return null;
+  const text = String(it.query || it.title || '').trim(), own = (q && q.text) || '';
+  if (!text) return null;
+  if (text.toLowerCase() === own.toLowerCase()) return raw;   // (what you typed, as you typed it)
+  if (!q || !(q.engine || q.only)) return text;
+  const typed = raw.trimEnd();
+  return (own && typed.endsWith(own) ? typed.slice(0, typed.length - own.length) : '') + text;
+}
+
+// The box over the results (the launcher's, the address bar's). It has what you typed in it, and that's what the
+// results are for; while you're on a web search in them, by the keys or by pointing at it, it has that search's text,
+// as in other browsers: typing goes on from there, and moving on to anything else puts back what you typed.
+export class SearchBox {
+  constructor(input) {
+    this.input = input;
+    this.typed = '';       // what you typed: the results on screen are for it, or will be
+    this.filled = false;   // it has a search's text in it instead
+    this.timer = 0;
+    this.composing = false;   // (an input method's in the middle of a word: nothing touches the box)
+    input.addEventListener('compositionstart', () => { this.composing = true; clearTimeout(this.timer); });
+    input.addEventListener('compositionend', () => { this.composing = false; });
+  }
+  // What's in it is yours: you typed, or it was set.
+  type() { clearTimeout(this.timer); this.filled = false; this.typed = this.input.value; return this.typed; }
+  // You went to another result in the list (by: 'keys' or 'pointer'), or it has new results (by: null).
+  follow(list, by) {
+    clearTimeout(this.timer);
+    const go = () => {
+      if (this.composing) return;
+      const text = list.userMoved && setting('launcher.fillSearches') !== false ? searchText(list.current(), list.query, list.raw) : null;
+      this.put(text === null ? this.typed : text);
+    };
+    // (passing over results on the way to another doesn't run through them all in the box)
+    if (by === 'pointer') this.timer = setTimeout(go, 60); else go();
+  }
+  still() { clearTimeout(this.timer); }
+  put(text) {
+    this.filled = text !== this.typed;
+    const { input } = this;
+    if (input.value === text) return;
+    input.value = text;
+    input.setSelectionRange(text.length, text.length);
+    input.scrollLeft = input.scrollWidth;
+  }
+}
+
 // look: () => what to show (the launcher's settings: showUrls, showFolders, showBadges, favicons); without
 // it, everything (the address bar's list).
 export class ResultList {
@@ -72,6 +123,9 @@ export class ResultList {
     this.items = [];
     this.sel = 0;
     this.query = null;
+    this.raw = '';         // what was typed to get them
+    this.ptr = null;       // where the pointer was last seen over them, on the screen
+    this.quiet = true;     // you're typing: the pointer has to go a little way before it selects (from there: [x, y])
     this.onPick = onPick;
     this.onDelete = onDelete;
     this.onSelect = onSelect;
@@ -79,11 +133,12 @@ export class ResultList {
     this.el.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the input
   }
 
-  set(items, query) {
+  set(items, query, raw = '') {
     const prevKey = this.items[this.sel] && keyOf(this.items[this.sel]);
     const userMoved = this.userMoved;
     this.items = items || [];
     this.query = query || null;
+    this.raw = raw;
     let sel = 0;
     // Keep the selection on the same result when results refresh (e.g. suggestions arrive).
     if (userMoved && prevKey) { const i = this.items.findIndex((it) => keyOf(it) === prevKey); if (i >= 0) sel = i; else this.userMoved = false; }
@@ -147,21 +202,43 @@ export class ResultList {
     if (i < 9 && (look.quickPick === 'alt' || look.quickPick === 'ctrl')) meta.append(h('kbd.r-num', { 'aria-hidden': 'true' }, String(i + 1)));
     li.append(meta);
     // (Settings → Launcher → "Pointing at a result selects it")
-    if (look.hoverSelects !== false) li.addEventListener('mousemove', () => { if (this.sel !== i) { this.sel = i; this.userMoved = true; this.highlightSel(false); } });
+    if (look.hoverSelects !== false) li.addEventListener('mousemove', (e) => this.pointAt(i, e));
     li.addEventListener('click', (e) => this.onPick && this.onPick(it, howFromEvent(e), e));
     li.addEventListener('auxclick', (e) => { if (e.button === 1) { e.preventDefault(); this.onPick && this.onPick(it, 'background', e); } });
     return li;
   }
 
-  highlightSel(scroll = true) {
+  // The pointer selects what it's moved onto; not the row that turns up under it as you type (Chromium says it moved
+  // then too), nor one it's nudged onto meanwhile.
+  pointAt(i, e) {
+    const at = [e.screenX, e.screenY], was = this.ptr;
+    this.ptr = at;
+    if (was ? was[0] === at[0] && was[1] === at[1] : !(e.movementX || e.movementY)) return;
+    if (this.quiet) {
+      if (this.quiet === true) this.quiet = was || [at[0] - e.movementX, at[1] - e.movementY];
+      if (Math.hypot(at[0] - this.quiet[0], at[1] - this.quiet[1]) < 8) return;
+      this.quiet = false;
+    }
+    if (this.sel === i) return;
+    this.sel = i;
+    this.userMoved = true;
+    this.highlightSel(false, 'pointer');
+  }
+
+  // moved: you went there from another row, by the 'keys' or the 'pointer' (its bar goes there too, light.js), rather
+  // than new results.
+  highlightSel(scroll = true, moved = null) {
     const rows = this.el.children;
+    let was = null;
     for (let i = 0; i < rows.length; i++) {
       const on = i === this.sel;
+      if (!on && rows[i].classList.contains('sel')) was = rows[i];
       rows[i].classList.toggle('sel', on);
       rows[i].setAttribute('aria-selected', on ? 'true' : 'false');
     }
     if (scroll && rows[this.sel]) rows[this.sel].scrollIntoView({ block: 'nearest' });
-    if (this.onSelect) this.onSelect(this.current());
+    if (moved && was && ((this.look && this.look()) || {}).animations !== false) glide(rows[this.sel], was, { pseudo: '::before', area: 'launcher', duration: 140, streak: 'y' });
+    if (this.onSelect) this.onSelect(this.current(), moved);
   }
 
   // (past the last result, the first: or, with Settings → Launcher → "Wrap around" off, stay on the last)
@@ -170,26 +247,26 @@ export class ResultList {
     const n = this.items.length;
     const wrap = !this.look || (this.look() || {}).wrap !== false;
     this.sel = wrap ? (this.sel + d + n) % n : Math.max(0, Math.min(n - 1, this.sel + d));
-    this.userMoved = true;
-    this.highlightSel(true);
+    this.userMoved = this.quiet = true;
+    this.highlightSel(true, 'keys');
     this.warm();
   }
   page(d) {
     if (!this.items.length) return;
     this.sel = Math.max(0, Math.min(this.items.length - 1, this.sel + d * 6));
-    this.userMoved = true;
-    this.highlightSel(true);
+    this.userMoved = this.quiet = true;
+    this.highlightSel(true, 'keys');
     this.warm();
   }
   to(i) {
     if (!this.items.length) return;
     this.sel = Math.max(0, Math.min(this.items.length - 1, i));
-    this.userMoved = true;
-    this.highlightSel(true);
+    this.userMoved = this.quiet = true;
+    this.highlightSel(true, 'keys');
     this.warm();
   }
   current() { return this.items[this.sel] || null; }
-  reset() { this.userMoved = false; this.sel = 0; }
+  reset() { this.userMoved = false; this.sel = 0; this.quiet = true; }
 }
 
 function keyOf(it) { return it.type + '|' + (it.key || it.url || it.command || it.title); }

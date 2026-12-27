@@ -344,7 +344,17 @@ class SearchService {
       const more = E.searchLocal(Object.assign({}, q, { only: 'history' }), L, extraCtx).filter((it) => !this.visitIndex.has(it.key));
       local = local.concat(more);
     }
+    if (!suggestions && E.wantsSuggestions(q, L)) suggestions = this.held(q, ctl);
     return { query: this.describe(q), items: E.rank(q, L, local, suggestions || [], c, this.defaultEngine()) };
+  }
+
+  // The last search's suggestions that fit this one too, when it goes on from that ("weat", then "weath"): they stay
+  // while its own come, rather than going and coming back at every key.
+  held(q, ctl) {
+    const last = this.lastSuggested;
+    if (!last || last.ctl !== ctl || last.engine !== (q.engine ? q.engine.keyword : '') || Date.now() - last.at > 60000) return null;
+    const text = q.text.toLowerCase();
+    return last.list.filter((x) => x.toLowerCase().startsWith(text));
   }
 
   // Second pass: web suggestions and older history from the database.
@@ -356,6 +366,7 @@ class SearchService {
       q.text && q.text.length >= 2 && !q.engine && (!q.only || q.only === 'history') && L.sources.history.enabled
         ? Promise.resolve(ctx.db.searchHistory(q.text, 150)) : Promise.resolve(null),
     ]);
+    if (suggestions && suggestions.length) this.lastSuggested = { list: suggestions, engine: q.engine ? q.engine.keyword : '', ctl, at: Date.now() };
     const res = this.query({ raw, ctl, activeWcId, spaces, answers, suggestions, extraHistory });
     res.hadSuggestions = !!suggestions;
     return res;
