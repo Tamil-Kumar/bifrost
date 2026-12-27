@@ -2,7 +2,7 @@
 // Both need an #overlay-root element (pages get one from page.js).
 import { h, animate, anim } from './util.js';
 import { icon } from './icons.js';
-import { ring, rests, unroll, settled } from './light.js';
+import { ring, rests, unroll, settled, lap } from './light.js';
 
 const root = () => document.getElementById('overlay-root');
 
@@ -43,7 +43,7 @@ export function dialog({ title, body, buttons = [{ label: 'OK', value: true, pri
     const stopResting = rests(layer, window);
     root().append(layer);
     animate(back, [{ opacity: 0 }, { opacity: 1 }], { duration: 160 }, 'menus');
-    unroll(card, 'middle', { duration: 230 });
+    unroll(card, 'middle', { duration: 270 });
     closeIt = (v) => finish(v === undefined ? dismissValue : v);
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(dismissValue); }
@@ -101,6 +101,8 @@ export function toast({ text, iconName, actions = [], timeout = 4200 } = {}) {
   toastBox.append(el);
   if (toastBox.children.length > 4) toastBox.firstChild.remove();
   animate(el, [{ opacity: 0, transform: 'translateY(10px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.16,1,.3,1)' }, 'toasts');
+  // (a light runs round it as it comes: something to look at, at the edge of the window)
+  lap(el, { x: 0, y: 1e5 }, { area: 'toasts', duration: 760, delay: 190, inside: true });
   // How long it has left: the line of light along its foot runs out with it (and waits with it, while you point at it).
   const line = el.querySelector('.toast-time');
   let t = null, left = 1, run = null;

@@ -18,7 +18,7 @@
 .nav-groups.folding { position: absolute; left: 4px; right: 4px; pointer-events: none; }
 .nav-line { position: absolute; left: 20px; top: -4px; bottom: 20px; width: 1.5px; border-radius: 1px; background: color-mix(in srgb, var(--accent) 24%, var(--s0)); }
 .nav-line > i { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(180deg, var(--accent2), var(--accent)); transform: scaleY(0); transform-origin: 50% 0; transition: transform calc(260ms * var(--anim-mult, 1)) cubic-bezier(.16, 1, .3, 1); }
-:root.glow .nav-line > i { box-shadow: 0 0 9px color-mix(in srgb, var(--accent) 70%, transparent); }
+:root.glow .nav-line > i { box-shadow: 0 0 12px 1px --glow(var(--accent), 85%); }
 .nav-group {
   position: relative; display: flex; align-items: center;
   min-height: 28px; padding: 3px 10px 3px 39px;
@@ -33,7 +33,12 @@
 .nav-group:hover, .nav-group:focus-visible, .nav-group.on { color: var(--text); }
 .nav-group:hover::before, .nav-group:focus-visible::before { box-shadow: inset 0 0 0 1.5px var(--accent); }
 .nav-group.on::before { background: var(--accent); box-shadow: inset 0 0 0 1.5px var(--accent); }
-:root.glow .nav-group:is(:hover, :focus-visible, .on)::before { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 9px 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+:root.glow .nav-group:is(:hover, :focus-visible, .on)::before { box-shadow: inset 0 0 0 1.5px var(--accent), 0 0 12px 2px --glow(var(--accent), 85%); }
+/* (its name lights up, and leans out from the line) */
+.nav-group > span { transition: translate var(--t-fast) var(--ease-out), text-shadow var(--t-fast); }
+:root.glow .nav-group:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .nav-group.on:not(:hover) { text-shadow: 0 0 14px --glow(var(--accent), 62%); }
+:root.glow:not(.anim-off, .no-buttons) .nav-group:is(:hover, :focus-visible) > span { translate: calc(3px * var(--anim-amp, 1)) 0; }
 .nav-group:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
 /* A setting: the one under the pointer is lit from its name, so it's clear which control is its own across a wide page;
@@ -53,7 +58,10 @@
   content: ""; position: absolute; left: -12px; top: 13px; bottom: 13px; width: 2.5px; border-radius: 2px;
   background: linear-gradient(180deg, var(--accent), var(--accent2));
 }
-:root.glow .srow.changed::before { box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 75%, transparent); }
+:root.glow .srow.changed::before { box-shadow: 0 0 12px 1px --glow(var(--accent), 85%); }
+:root.glow .srow[data-path]:not(.stack)::after { background: radial-gradient(56% 150% at 0 50%, --glow(var(--accent), 17%), transparent), linear-gradient(90deg, color-mix(in srgb, var(--accent) 7%, transparent), transparent 85%); }
+.srow-label > b { transition: color var(--t-fast), text-shadow var(--t-fast); }
+:root.glow .srow[data-path]:is(:hover, :focus-within) > .srow-label > b { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
 .srow-back { width: 22px; height: 22px; margin: -4px 0 -4px 6px; vertical-align: middle; color: var(--overlay); opacity: 0; transition: opacity 120ms ease, color var(--t-fast), background var(--t-fast); }
 .srow-back svg.i { width: 13px; height: 13px; }
 .srow:hover .srow-back, .srow-back:focus-visible { opacity: 1; }
@@ -66,11 +74,11 @@
 /* Gone to from the navigation, or from a link: the light runs along the card's edge, and goes. */
 .card.hit::after {
   content: ""; position: absolute; inset: -1px; z-index: 1; pointer-events: none;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 85%, transparent); border-radius: inherit;
+  border: 2px solid var(--accent); border-radius: inherit;
   opacity: 0;
   animation: card-lit calc(1600ms * var(--anim-mult, 1)) both;
 }
-:root.glow .card.hit::after { box-shadow: 0 0 22px -4px color-mix(in srgb, var(--accent) 80%, transparent), inset 0 0 18px -8px color-mix(in srgb, var(--accent) 80%, transparent); }
+:root.glow .card.hit::after { box-shadow: 0 0 34px -3px --glow(var(--accent), 90%), inset 0 0 26px -8px --glow(var(--accent), 85%); }
 @keyframes card-lit {
   0% { opacity: 1; clip-path: inset(-30px 100% -30px -30px); animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
   38% { opacity: 1; clip-path: inset(-30px); animation-timing-function: ease-in; }
@@ -294,3 +302,22 @@
 .style-error { color: var(--red); margin: 0; }
 .style-editor .dialog-actions { padding: 0; }
 .dark-sites .erow > .mono { overflow: hidden; text-overflow: ellipsis; }
+
+/* What you point at on this page (base.css, page.css): a card to choose from has its edge lit, a theme's in its own accent. */
+:root.glow :is(.theme-card, .perf-card):is(:hover, :focus-visible) {
+  transform: none; border-color: --edge(var(--tc, var(--accent)), 80%, var(--s1));
+  box-shadow: 0 0 26px -5px --glow(var(--tc, var(--accent)), 80%), inset 0 0 26px -16px --glow(var(--tc, var(--accent)), 85%);
+}
+:root.glow :is(.theme-card, .perf-card).on { box-shadow: 0 0 0 1px var(--accent), 0 0 30px -4px --glow(var(--accent), 85%); }
+:root.glow .theme-card:is(:hover, :focus-visible) > .theme-name { color: --lit-ink(var(--tc, var(--accent))); text-shadow: --lit-text(var(--tc, var(--accent))); }
+:root.glow .perf-card:is(:hover, :focus-visible) > b { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+.theme-card, .perf-card { transition: border-color var(--t-fast), box-shadow var(--t-fast), background var(--t-fast), transform var(--t-fast); }
+:root.glow :is(.lz-item, .kb-add, .shape-preset):is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); border-color: --edge(var(--accent), 66%, var(--s1)); box-shadow: 0 0 16px -5px --glow(var(--accent), 75%); }
+:root.glow .lz-item:is(:hover, :focus-visible) > svg.i { color: var(--accent); filter: --lit-icon(var(--accent)); }
+:root.glow :is(.lz-x, .kb-chip > button):is(:hover, :focus-visible) > svg.i { color: --lit-ink(var(--red)); filter: --lit-icon(var(--red)); }
+:root.glow .lz-zone.hot, :root.glow .lz-tray.hot { box-shadow: 0 0 26px -6px --glow(var(--accent), 80%), inset 0 0 22px -12px --glow(var(--accent), 70%); }
+:root.glow .lz-marker { box-shadow: 0 0 12px 1px --glow(var(--accent), 90%); }
+:root.glow .kb-row:hover > .kb-title, :root.glow .modrow:hover .modrow-main > span:last-child, :root.glow .site:hover .site-host { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .modrow:hover small { text-shadow: none; }
+:root.glow .modrow:hover .mod-ico > svg.i { filter: --lit-icon(var(--accent)); }
+:root.glow .sec-title { filter: drop-shadow(0 0 12px --glow(var(--accent), 46%)); }

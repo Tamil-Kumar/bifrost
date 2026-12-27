@@ -2,7 +2,7 @@
 // Menus draw over pages too (a transparent scrim catches the click that closes them).
 import { h, animate, anim } from './util.js';
 import { icon } from './icons.js';
-import { glide, unroll, cascade, settled, moved } from './light.js';
+import { glide, unroll, cascade, settled, moved, lap } from './light.js';
 
 const root = () => document.getElementById('overlay-root');
 let current = null; // { close }
@@ -41,6 +41,13 @@ export function place(el, pos, { gap = 6, margin = 8 } = {}) {
   el.style.left = Math.round(x) + 'px';
   el.style.top = Math.round(y) + 'px';
   return { x, y };
+}
+
+// Where something was opened from: the middle of its button, or the pointer.
+function openedAt(pos) {
+  if (!pos.anchor) return { x: pos.x, y: pos.y };
+  const r = pos.anchor.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
 }
 
 function scrim(onClose, { modal = false } = {}) {
@@ -118,7 +125,7 @@ export function showMenu(items, pos, opts = {}) {
     row.classList.add('hot');
     row.focus({ preventScroll: true });
     row.scrollIntoView({ block: 'nearest' });
-    glide(row, was, { pseudo: '::before', area: 'menus', duration: 100 });
+    glide(row, was, { pseudo: '::before', area: 'menus', duration: 120 });
   }
   let subTimer = null;
   function openSubSoon(row, depth) { clearTimeout(subTimer); subTimer = setTimeout(() => openSub(row, depth), 140); }
@@ -135,7 +142,7 @@ export function showMenu(items, pos, opts = {}) {
     // Beside the menu it's from, with a gap between their edges, level with its item; it comes out of that side.
     const r = row.getBoundingClientRect(), m = stack[depth].getBoundingClientRect();
     const at = place(sub, { x: m.right + 4, y: r.top - 6, flipX: m.left - 4 });
-    unroll(sub, at.x < m.left ? 'right' : 'left', { duration: 170, shift: 8, content: false });
+    unroll(sub, at.x < m.left ? 'right' : 'left', { duration: 200, shift: 8, content: false });
     cascade(sub.children, { delay: 34 });
     if (focusFirst) focusRow(sub, rows(sub)[0]);
   }
@@ -188,11 +195,12 @@ export function showMenu(items, pos, opts = {}) {
   const at = place(menu, pos);
   // It unrolls from where it was opened: down from the pointer or its button, or up, where it had to open upward;
   // what's in it follows, one after another (light.js: all there within a moment, and it can be used from the first).
-  const up = pos.anchor ? at.y < pos.anchor.getBoundingClientRect().top : at.y < pos.y - 1;
+  const from = openedAt(pos), up = pos.anchor ? at.y < from.y : at.y < pos.y - 1;
   // (the focus first: it has the page laid out, and done last it did that again for all of what's about to start)
   menu.focus({ preventScroll: true });
   unroll(menu, up ? 'bottom' : 'top', { content: false });
   cascade(up ? [...menu.children].reverse() : menu.children);
+  lap(menu, from);
   if (opts.focusFirst) focusRow(menu, rows(menu)[0]);
   window.addEventListener('keydown', onKey, true);
   window.addEventListener('blur', close);
@@ -239,8 +247,9 @@ export function popover(content, pos, opts = {}) {
   layer.append(el);
   root().append(layer);
   const at = place(el, pos, { gap: opts.gap != null ? opts.gap : 8 });
-  const a = pos.anchor && pos.anchor.getBoundingClientRect();
+  const a = pos.anchor && pos.anchor.getBoundingClientRect(), from = openedAt(pos);
   unroll(el, a ? (at.x >= a.right ? 'left' : at.x + el.offsetWidth <= a.left ? 'right' : at.y < a.top ? 'bottom' : 'top') : at.y < pos.y - 1 ? 'bottom' : 'top');
+  lap(el, from);
   window.addEventListener('keydown', onKey, true);
   if (opts.modal !== false) window.addEventListener('blur', onBlur);
   window.addEventListener('resize', reposition);

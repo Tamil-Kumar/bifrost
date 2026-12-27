@@ -5,7 +5,7 @@
 .dl-ico svg.i { width: 22px; height: 22px; }
 .dl.failed .dl-ico, .dl.gone .dl-ico { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
 .dl-main { flex: 1; min-width: 0; }
-.dl-name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl-name { font-weight: 650; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; transition: color var(--t-fast), text-shadow var(--t-fast); }
 .dl.gone .dl-name { text-decoration: line-through; color: var(--overlay); }
 .dl-url { color: var(--overlay); font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dl-status { color: var(--subtext); font-size: .86rem; margin-top: 2px; font-variant-numeric: tabular-nums; }
@@ -14,3 +14,11 @@
 .dl-bar.indeterminate span { width: 35% !important; animation: dl-ind 1.2s var(--ease) infinite; }
 @keyframes dl-ind { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 .dl-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+
+/* The one you point at, and what's on its way (base.css) */
+.dl { position: relative; transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .dl:is(:hover, :focus-within) { border-color: --edge(var(--accent), 58%, var(--s0)); box-shadow: 0 0 26px -8px --glow(var(--accent), 66%), inset 0 0 26px -18px --glow(var(--accent), 80%); }
+:root.glow .dl:not(.gone):hover .dl-name { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .dl-bar { overflow: visible; }
+:root.glow .dl-bar:not(.indeterminate) span { box-shadow: 0 0 12px --glow(var(--accent), 80%); }
+:root.glow .dl-bar.indeterminate { overflow: hidden; }

@@ -12,7 +12,7 @@
 .w-logo { width: 104px; height: 104px; filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .4)); }
 .btn.big { height: 44px; padding: 0 22px; font-size: 1.05rem; border-radius: 12px; }
 .w-themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 18px; }
-.w-theme, .w-layout { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 12px; border: 1.5px solid var(--s0); border-radius: 14px; background: var(--mantle); color: var(--text); text-align: left; font-weight: 650; transition: border-color var(--t-fast), transform var(--t-fast); }
+.w-theme, .w-layout { --edge-in: -1.5px; position: relative; display: flex; flex-direction: column; gap: 8px; padding: 8px 8px 12px; border: 1.5px solid var(--s0); border-radius: 14px; background: var(--mantle); color: var(--text); text-align: left; font-weight: 650; transition: border-color var(--t-fast), transform var(--t-fast); }
 .w-theme:hover, .w-layout:hover { transform: translateY(-2px); border-color: var(--s2); }
 .w-theme.on, .w-layout.on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .w-theme > span { padding: 0 4px; }
@@ -35,7 +35,7 @@
 .w-lay .top i { flex: 1; }
 .w-lay .main { border-radius: 7px; background: var(--base); }
 .w-imports { display: flex; flex-direction: column; gap: 8px; margin: 18px 0 16px; }
-.w-import { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--mantle); border: 1px solid var(--s0); }
+.w-import { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 12px; background: var(--mantle); border: 1px solid var(--s0); }
 .w-import > div { flex: 1; min-width: 0; }
 .w-import small { display: block; color: var(--overlay); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-src { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); flex: none; }
@@ -47,3 +47,10 @@
 .w-dots { display: flex; gap: 6px; }
 .w-dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--s1); transition: width var(--t-med), background var(--t-med); }
 .w-dots span.on { width: 22px; border-radius: 4px; background: var(--accent); }
+
+/* What you point at (base.css) */
+.w-theme, .w-layout { transition: border-color var(--t-fast), box-shadow var(--t-fast), color var(--t-fast), text-shadow var(--t-fast), transform var(--t-fast); }
+:root.glow :is(.w-theme, .w-layout):is(:hover, :focus-visible) { transform: none; color: --lit-ink(var(--tc, var(--accent))); text-shadow: --lit-text(var(--tc, var(--accent))); border-color: --edge(var(--tc, var(--accent)), 80%, var(--s1)); box-shadow: 0 0 28px -5px --glow(var(--tc, var(--accent)), 80%); }
+:root.glow :is(.w-theme, .w-layout).on { box-shadow: 0 0 0 1px var(--accent), 0 0 30px -4px --glow(var(--accent), 85%); }
+:root.glow .w-layout small { text-shadow: none; }
+:root.glow .w-logo { filter: drop-shadow(0 14px 30px rgba(0, 0, 0, .4)) drop-shadow(0 0 26px --glow(var(--accent), 50%)); }

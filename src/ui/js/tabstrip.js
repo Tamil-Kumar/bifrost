@@ -68,6 +68,12 @@ function tabEl(t) {
   tabEls.set(t.id, el);
   if (S.ready && anim('tabOpenClose')) {
     el.classList.add('entering');
+    // (a light crosses it: where the one you opened went, in the background too)
+    if (document.documentElement.classList.contains('glow-moves')) {
+      const sweep = h('span.tab-sweep', { 'aria-hidden': 'true' });
+      sweep.addEventListener('animationend', (e) => { e.stopPropagation(); sweep.remove(); });
+      el.append(sweep);
+    }
     // (A new tab in front of a full, scrolling strip grows into place: bring it into view once it has.)
     el.addEventListener('animationend', () => { el.classList.remove('entering'); if (t === activeTab()) scrollToActive(); }, { once: true });
   }
@@ -102,7 +108,8 @@ function updateTab(t) {
   const audioIcon = t.muted ? 'volumeOff' : t.audible && setting('tabs.showAudioIndicator') !== false ? 'volume' : '';
   if (el._audioIcon !== audioIcon) {
     el._audioIcon = audioIcon;
-    el._audio.replaceChildren(...(audioIcon ? [icon(audioIcon)] : []));
+    // (while it plays, bars going up and down in the speaker's place, where lights move: browser.css .tab-bars)
+    el._audio.replaceChildren(...(audioIcon ? [icon(audioIcon)] : []), ...(audioIcon === 'volume' ? [h('span.tab-bars', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i'))] : []));
     el._audio.title = t.muted ? 'Unmute tab' : 'Mute tab';
   }
   const g = groupById(t.groupId);
@@ -269,7 +276,7 @@ function lightTo(t, from) {
   const box = (v ? tablistWrap : hscrollEl).getBoundingClientRect();
   if (from && v) from = new DOMRect(from.left, Math.max(box.top - from.height, Math.min(box.bottom, from.top)), from.width, from.height);
   else if (from) from = new DOMRect(Math.max(box.left - from.width, Math.min(box.right, from.left)), from.top, from.width, from.height);
-  if (glide(el, from, { pseudo, area: 'tabSwitch', duration: 230, streak: v ? 'y' : 'x' })) return;
+  if (glide(el, from, { pseudo, area: 'tabSwitch', duration: 280, streak: v ? 'y' : 'x' })) return;
   try { el.animate([{ transform: v ? 'scaleY(.2)' : 'scaleX(.2)', opacity: 0.2 }, { transform: 'none', opacity: 1 }], { duration: dur(170), easing: 'cubic-bezier(.16, 1, .3, 1)', pseudoElement: pseudo }); } catch { /* it's just there */ }
 }
 
@@ -908,6 +915,18 @@ const captureSoon = (() => {
   };
 })();
 
+// Going to another space sends a light in its color through the tabs' strip.
+function wave(ws) {
+  if (!document.documentElement.classList.contains('glow-moves') || !anim('workspaceSwitch')) return;
+  const v = mode() === 'v', host = document.getElementById(v ? 'sidebar' : 'hbar'), size = host && (v ? host.offsetHeight : host.offsetWidth);
+  if (!size) return;
+  for (const old of host.querySelectorAll(':scope > .ws-wave')) old.remove();
+  const el = h('div.ws-wave' + (v ? '' : '.across'), { 'aria-hidden': 'true', style: ws && ws.color ? { '--wc': ws.color } : null }, h('i'));
+  host.append(el);
+  const way = v ? 'Y' : 'X';
+  el.firstChild.animate([{ transform: `translate${way}(-100%)`, opacity: 1 }, { opacity: 1, offset: 0.6 }, { transform: `translate${way}(${size}px)`, opacity: 0 }], { duration: dur(620), easing: 'cubic-bezier(.3, .1, .3, 1)' }).finished.catch(() => {}).then(() => el.remove());
+}
+
 // ------------------------------------------------------------------- init
 export function init() {
   render();
@@ -915,6 +934,7 @@ export function init() {
   on('structure', () => render());
   on('workspace', (ws, prev) => {
     previewHide();
+    if (prev && prev !== ws) wave(ws);
     const dir = prev ? Math.sign(S.workspaces.indexOf(ws) - S.workspaces.indexOf(prev)) || 1 : 0;
     render();
     if (dir && anim('workspaceSwitch')) {

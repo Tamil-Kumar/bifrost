@@ -1,0 +1,78 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Playing stand-in</title><link rel="icon" href="data:,">
+<!-- A stand-in for YouTube's page as it gets a video playing (tests/e2e/youtube.mjs, which serves it with the video's data in it where it says
+     DATA below). The video opened by its address has its data in the page; one clicked in it (go()) is asked for, in one answer with the rest of the
+     page when the page's own switch says so, by itself otherwise. Its requests are made as YouTube's are (compressed, with their own headers). The
+     player then loads the stream the data names, which the stand-in's server holds back when it chose ads for it, watched or not. What happened is in
+     window.__log. -->
+<script>var ytcfg={d:{},set:function(o){Object.assign(this.d,o)}};window.__cfg=ytcfg;</script>
+<script>ytcfg.set({"CLIENT_NAME":"WEB","EXPERIMENT_FLAGS":{"some_flag":true,"web_streaming_watch":true,"web_streaming_fast":true},"LOGGED_IN":false});</script>
+</head>
+<body>
+<style>body { margin: 0; background: #0f0f0f; color: #f1f1f1; font: 14px Roboto, Arial, sans-serif; } .html5-video-player { width: 640px; height: 360px; background: #000; margin: 24px; } video { width: 100%; height: 100%; }</style>
+<div id="movie_player" class="html5-video-player"></div>
+<h1 id="title"></h1>
+<script>var ytInitialPlayerResponse = /*DATA*/null/*DATA*/;</script>
+<script>
+  const T0 = performance.now(), ms = () => Math.round(performance.now() - T0);
+  window.__log = [];
+  const note = (what, more) => window.__log.push(Object.assign({ what, at: ms() }, more));
+  const p = document.getElementById('movie_player');
+  let v = null, data = null, state = -1, want = 0;
+  const videoIn = (d) => (d && d.videoDetails ? d.videoDetails.videoId : '');
+  // Plays what the data names, from there.
+  const play = (d, at) => {
+    data = d; state = 3;
+    if (v) v.remove();
+    v = document.createElement('video'); p.append(v);
+    v.muted = !!(d.playerConfig && d.playerConfig.audioConfig && d.playerConfig.audioConfig.muteOnStart);
+    note('data', { video: videoIn(d), status: d.playabilityStatus.status, ads: !!(d.adSlots || d.adPlacements), muted: v.muted, from: at || 0, n: d.n });
+    if (d.playabilityStatus.status !== 'OK') return;
+    const mine = v;
+    mine.addEventListener('playing', () => { if (mine !== v || state === 1) return; state = 1; note('playing', { video: videoIn(d), n: d.n, muted: mine.muted, from: Math.round(mine.currentTime) }); });
+    mine.src = d.streamingData.url;
+    if (at) mine.currentTime = at;
+    mine.play().catch((e) => note('blocked', { why: String(e) }));
+  };
+  const packed = async (o) => new Uint8Array(await new Response(new Blob([JSON.stringify(o)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const context = { client: { clientName: 'WEB', clientVersion: '2.20261226.01.00', hl: 'en' }, user: {}, request: {} };
+  const headers = { 'content-type': 'application/json', 'content-encoding': 'gzip', 'x-goog-visitor-id': 'visitor', 'x-youtube-client-name': '1', authorization: 'SAPISIDHASH 1_2' };
+  const request = (id, url) => ({ videoId: id, params: 'ygUQYmxlbmRlciB0dXRvcmlhbA%3D%3D', playbackContext: { contentPlaybackContext: Object.assign({ lactMilliseconds: '10', signatureTimestamp: 1 }, url ? { currentUrl: url } : {}) }, racyCheckOk: false });
+  const send = async (what, body) => fetch('/youtubei/v1/' + what + '?prettyPrint=false', { method: 'POST', mode: 'same-origin', credentials: 'same-origin', headers, body: await packed(body) });
+  p.getPlayerResponse = () => data;
+  p.getPlayerState = () => state;
+  p.getCurrentTime = () => (v ? v.currentTime : 0);
+  p.loadVideoById = async (id, at) => {
+    note('again', { video: id, from: at || 0 });
+    const mine = ++want; state = 3;
+    const d = await (await send('player', Object.assign({ context }, request(id)))).json();
+    if (mine === want) play(d, at);
+  };
+  // A video clicked in the page.
+  window.go = async (id, { watch = ytcfg.d.EXPERIMENT_FLAGS.web_streaming_watch, params, url = '/watch?v=' + id } = {}) => {
+    window.__log.length = 0; note('click', { video: id, how: watch ? 'with the page' : 'by itself' });
+    history.pushState({}, '', url);
+    const mine = ++want; state = 3; if (v) v.pause();
+    const r = request(id, url); if (params) r.params = params;
+    if (!watch) {
+      send('next', { context, videoId: id }).then((x) => x.json()).then((j) => { document.getElementById('title').textContent = j.title; note('page', {}); });
+      const res = await send('player', Object.assign({ context }, r)), d = await res.json();
+      note('answer', { status: res.status, url: res.url.replace(/^.*youtube\.com/, '') });
+      if (mine === want) play(d);
+      return;
+    }
+    const res = await send('get_watch', { context, playerRequest: r, watchNextRequest: { videoId: id } });
+    // (read as it comes, the video's part used as soon as it's there)
+    const rd = res.body.pipeThrough(new TextDecoderStream()).getReader(); let text = '', used = false;
+    for (;;) {
+      const { value, done } = await rd.read(); if (value) text += value;
+      const end = text.indexOf('}\n,');
+      if (!used && (end > 0 || done)) { used = true; const d = JSON.parse(text.slice(1, end + 1)).playerResponse; note('answer', { status: res.status }); if (mine === want) play(d); }
+      if (done) break;
+    }
+    document.getElementById('title').textContent = JSON.parse(text)[1].watchNextResponse.title; note('page', {});
+  };
+  // (YouTube's player is there some time after the page's data)
+  setTimeout(() => { note('ready'); if (ytInitialPlayerResponse && !want) { const c = ytInitialPlayerResponse.playerConfig; if (!document.hidden) play(ytInitialPlayerResponse, (c.playbackStartConfig || {}).startSeconds); else { data = ytInitialPlayerResponse; document.addEventListener('visibilitychange', () => { if (!want) play(ytInitialPlayerResponse); }, { once: true }); } } }, 250);
+</script>
+</body></html>

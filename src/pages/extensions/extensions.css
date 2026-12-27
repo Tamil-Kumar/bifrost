@@ -17,3 +17,9 @@
 .ext-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ext-note { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 9px; background: color-mix(in srgb, var(--blue) 11%, transparent); color: var(--subtext); font-size: .86rem; }
 .ext-note svg.i { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--blue); }
+
+/* The one you point at (base.css) */
+.ext { position: relative; transition: opacity var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .ext:is(:hover, :focus-within) { border-color: --edge(var(--accent), 58%, var(--s0)); box-shadow: 0 0 26px -8px --glow(var(--accent), 66%), inset 0 0 26px -18px --glow(var(--accent), 80%); }
+:root.glow .ext:hover .ext-name { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .ext:hover .ext-name .chip { text-shadow: none; }

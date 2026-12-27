@@ -9,34 +9,20 @@
 //  · Shorts (youtubei/v1/reel/…): the reels that are ads taken out of the lists of them;
 //  · the player's script (s/player/…/base.js): its check that a video came with no ads (which tells YouTube
 //    you block them) made to pass.
+// The same rules say how a video's data is asked for in the first place (youtube-ask.js), and which of YouTube's own switches its pages
+// are given another way (its pages' settings, in a script at their start: preload/adblock.js).
 // Which answers, and what's done to each, is data: shared/youtube-rules.json, which main/youtube-rules.js keeps
 // up to date, so what YouTube changes (a key's name, an address, that check's wording) can be followed without
 // a new version of Bifrost. The data only says which of the few things below to do, to which answers; it is
 // checked before it's used (compile() throws on anything it doesn't know), and it can't reach past YouTube:
 // whose answers these are is decided here.
 
+const { fields, bytes, objectEnd } = require('./youtube-ask');
+
 const HOSTS = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtubekids\.com)$/i;
 const FORMAT = 1;
 const KEY = /^[A-Za-z_$][\w$]{0,60}$/;
 const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-
-// Where the object starting at text[i] ('{') ends: the index of its '}', or -1. Strings (with their escapes) are
-// stepped over.
-function objectEnd(text, i) {
-  let depth = 0;
-  for (let k = i; k < text.length; k++) {
-    const c = text.charCodeAt(k);
-    if (c === 34) {   // "
-      for (k++; k < text.length; k++) {
-        const d = text.charCodeAt(k);
-        if (d === 92) k++;          // \x
-        else if (d === 34) break;
-      }
-    } else if (c === 123) depth++;   // {
-    else if (c === 125 && --depth === 0) return k;   // }
-  }
-  return -1;
-}
 
 const need = (ok, what) => { if (!ok) throw new Error('YouTube rules: ' + what); };
 const text = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
@@ -134,16 +120,36 @@ function pageParts(edits) {
   return edits.map((o) => ({ after: o.after, rename: o.edits.map((e) => ({ keys: e.keys.slice(), to: e.to })) }));
 }
 
+// How videos are asked for: { requests: [which are held as they go out], path: which of them are for a video's data, params: [what's added
+// to theirs, one way after another], leave: [the fields that say one is a preview's], ads: [the keys of an answer's ads] }. null without.
+const pattern = (p) => text(p, 120) && /^\/[\w\-./*?=&%]*$/.test(p);
+function asks(o) {
+  if (o == null) return null;
+  need(typeof o === 'object' && !Array.isArray(o), 'how videos are asked for');
+  need(list(o.requests, 10) && o.requests.every(pattern), 'which requests to hold');
+  need(text(o.path, 200), 'a request’s address');
+  let path;
+  try { path = new RegExp(o.path); } catch { need(false, 'a request’s address'); }
+  need(list(o.params, 6) && o.params.every((x) => typeof x === 'string' && x.length <= 60), 'what’s added to a request');
+  const params = o.params.map((x) => { const b = bytes(x); need(b && b.length && fields(b), 'what’s added to a request'); return b; });
+  need(o.leave == null || (Array.isArray(o.leave) && o.leave.length <= 20 && o.leave.every((n) => Number.isSafeInteger(n) && n > 0)), 'which requests to leave');
+  need(list(o.ads, 20) && o.ads.every((k) => KEY.test(k)), 'an answer’s ads');
+  // (a list with something in it)
+  const ads = '"(' + o.ads.map(esc).join('|') + ')"\\s*:\\s*\\[\\s*[^\\s\\]]';
+  return { requests: o.requests.slice(), path, params, leave: new Set(o.leave || []), ads: new RegExp(ads), adsText: ads };
+}
+
 // A selector that only selects: nothing that could end the rule it's put in, or start another.
 const selector = (s) => text(s, 300) && !/[{};@<\\\n\r]|\/\*/.test(s);
 
 // The rules, checked and made ready: { format, version, hold: [{ pattern, page }], kindOf(url, resourceType), edit(kind, text),
-// inPage, page: { skip, hide }, raw }. (hold: page: a pattern for pages.) Throws when anything in them isn't as it should be.
+// inPage, ask, page: { skip, hide, switches: [{ name, to }] }, raw }. (hold: page: a pattern for pages.) Throws when anything in them
+// isn't as it should be.
 function compile(raw) {
   need(raw && typeof raw === 'object' && !Array.isArray(raw), 'not an object');
   need(raw.format === FORMAT, 'made for another version of Bifrost (format ' + JSON.stringify(raw.format) + ')');
   need(Number.isSafeInteger(raw.version) && raw.version > 0, 'no version');
-  need(list(raw.hold, 30) && raw.hold.every((p) => text(p, 120) && /^\/[\w\-./*?=&%]*$/.test(p)), 'which answers to hold');
+  need(list(raw.hold, 30) && raw.hold.every(pattern), 'which answers to hold');
   need(raw.edits && typeof raw.edits === 'object' && !Array.isArray(raw.edits), 'no edits');
   const kinds = Object.keys(raw.edits);
   need(kinds.length > 0 && kinds.length <= 12 && kinds.every((k) => /^[a-z]{1,20}$/.test(k)), 'the kinds of answers');
@@ -160,6 +166,9 @@ function compile(raw) {
   });
   const page = raw.page && typeof raw.page === 'object' ? raw.page : {};
   for (const k of ['skip', 'hide']) need(page[k] == null || (Array.isArray(page[k]) && page[k].length <= 150 && page[k].every(selector)), 'what’s ' + (k === 'skip' ? 'pressed' : 'hidden') + ' in its pages');
+  const switches = page.switches == null ? {} : page.switches;
+  need(typeof switches === 'object' && !Array.isArray(switches) && Object.keys(switches).length <= 20 && Object.keys(switches).every((k) => KEY.test(k) && typeof switches[k] === 'boolean'), 'its pages’ switches');
+  const ask = asks(raw.ask);
 
   // Which of these an answer is (from its address and what asked for it), or '' for one left as it is.
   function kindOf(url, resourceType) {
@@ -172,7 +181,7 @@ function compile(raw) {
   }
   const edit = (kind, t) => (Object.prototype.hasOwnProperty.call(edits, kind) ? edits[kind](t) : t);
   const hold = raw.hold.map((pattern) => ({ pattern, page: kindOf('https://www.youtube.com' + pattern.replace(/[?*].*$/, ''), 'Document') === 'page' }));
-  return { format: raw.format, version: raw.version, hold, kindOf, edit, inPage: pageParts(raw.edits.page), page: { skip: (page.skip || []).slice(), hide: (page.hide || []).slice() }, raw };
+  return { format: raw.format, version: raw.version, hold, kindOf, edit, inPage: pageParts(raw.edits.page), ask, page: { skip: (page.skip || []).slice(), hide: (page.hide || []).slice(), switches: Object.keys(switches).map((name) => ({ name, to: switches[name] })) }, raw };
 }
 
 module.exports = { compile, objectEnd, HOSTS, FORMAT };

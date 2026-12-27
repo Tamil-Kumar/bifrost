@@ -13,6 +13,9 @@
 //    hidden, silenced and passed;
 //  · a YouTube player embedded in another site gets the same (Google's ad servers blocked there as on the site
 //    it's in); other sites are left alone;
+//  · videos are asked for without ads (main/youtube-ask.js), so its servers don't hold them back: one opened by its address, one clicked
+//    in its page, one in a tab you weren't looking at; and what happens when YouTube refuses that, answers with ads all the same, or
+//    sends nothing of the video; someone it shows no ads, Shorts and previews have nothing changed;
 //  · with element hiding off the pages' ads stay, and with the setting off YouTube is left as it is;
 //  · newer rules (src/shared/youtube-rules.json, fetched: here from the local site) are taken at once, in tabs
 //    already open too, and kept; rules that aren't right, or older, change nothing.
@@ -20,6 +23,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import https from 'node:https';
+import zlib from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { launch, startSite, reporter, assert, sleep, ROOT, xinput } from './lib.mjs';
 
@@ -37,8 +41,60 @@ const PLAYER_DATA = { responseContext: {}, playabilityStatus: { status: 'OK' }, 
 // The reels YouTube fetches for Shorts: one of them an ad.
 const reel = (id, ad) => ({ command: { reelWatchEndpoint: Object.assign({ videoId: id }, ad ? { adClientParams: { isAd: true, adSlotId: 'slot-1' } } : {}) } });
 const SEQUENCE = { entries: [reel('r1'), reel('r-ad', true), reel('r2')], continuationEndpoint: { token: 'next' } };
+// YouTube as it answers for a video about to play (v=play…, tests/fixtures/yt/play.html): with ads for a viewer it has some for, whose
+// stream it then holds back for HOLD ms, played or not; without, when it's asked for none in a way it honors. YT: how it answers, and what
+// it was asked.
+const HOLD = 6000;
+const WAYS = { first: '78016001', second: 'f00501' };
+const YT = { ads: true, refuses: [], ignores: [], dry: [], asked: [], streams: [] };
+const reset = (more = {}) => Object.assign(YT, { ads: true, refuses: [], ignores: [], dry: [], asked: [] }, more);
+const dataFor = (video, way, more = {}) => {
+  const n = YT.streams.push({ way, ads: YT.ads && (way === 'plain' || way === 'page' || YT.ignores.includes(way)) }) - 1;
+  const d = { responseContext: {}, playabilityStatus: { status: 'OK' }, streamingData: { url: '/videoplayback?n=' + n }, n, playerConfig: Object.assign({ audioConfig: way === 'first' ? { loudnessDb: 1, muteOnStart: true } : { loudnessDb: 1 } }, more), videoDetails: { videoId: video, title: 'A video' } };
+  if (YT.streams[n].ads) Object.assign(d, { adPlacements: PLAYER_DATA.adPlacements, playerAds: PLAYER_DATA.playerAds, adSlots: PLAYER_DATA.adSlots });
+  return YT.refuses.includes(way) ? { playabilityStatus: { status: 'UNPLAYABLE', reason: 'This content isn’t available' } } : d;
+};
+// Seconds of silence, as a WAV.
+const silence = (secs) => { const n = 8000 * secs, b = Buffer.alloc(44 + n, 128); b.write('RIFF', 0); b.writeUInt32LE(36 + n, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(8000, 28); b.writeUInt16LE(1, 32); b.writeUInt16LE(8, 34); b.write('data', 36); b.writeUInt32LE(n, 40); return b; };
+const STREAM = silence(120);
+function forPlaying(req, res, u) {
+  if (u.pathname === '/watch' && /^play/.test(u.searchParams.get('v') || '')) {
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "require-trusted-types-for 'script'" });
+    const from = Number(u.searchParams.get('t')) || 0;
+    res.end(fs.readFileSync(path.join(FIX, 'play.html'), 'utf8').replace(/\/\*DATA\*\/.*\/\*DATA\*\//, () => JSON.stringify(dataFor(u.searchParams.get('v'), 'page', from ? { playbackStartConfig: { startSeconds: from } } : {}))));
+    return true;
+  }
+  if (u.pathname === '/videoplayback') {
+    const s = YT.streams[Number(u.searchParams.get('n'))];
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || ''), a = m ? Number(m[1]) : 0, z = m && m[2] ? Number(m[2]) : STREAM.length - 1;
+    setTimeout(() => { res.writeHead(m ? 206 : 200, Object.assign({ 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'cache-control': 'no-store', 'content-length': z - a + 1 }, m ? { 'content-range': `bytes ${a}-${z}/${STREAM.length}` } : {})); res.end(STREAM.subarray(a, z + 1)); }, YT.dry.includes(s.way) ? 60000 : s.ads ? HOLD : 0);
+    return true;
+  }
+  if (req.method !== 'POST' || !/^\/youtubei\/v1\/(player|get_watch|next)$/.test(u.pathname)) return false;
+  const parts = [];
+  req.on('data', (c) => parts.push(c));
+  req.on('end', () => {
+    const b = Buffer.concat(parts), out = (o) => { res.writeHead(200, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(o)); };
+    let j = {};
+    try { j = JSON.parse((b[0] === 0x1f ? zlib.gunzipSync(b) : b).toString()); } catch { /* none */ }
+    if (u.pathname.endsWith('/next')) return /^play/.test(j.videoId || '') ? setTimeout(() => out({ title: 'The rest of ' + j.videoId }), 300) : out(SEQUENCE);
+    const r = j.playerRequest || j;
+    if (!/^play/.test(r.videoId || '')) return out(PLAYER_DATA);
+    const hex = Buffer.from(decodeURIComponent(r.params || ''), 'base64').toString('hex');
+    const way = Object.keys(WAYS).find((k) => hex.endsWith(WAYS[k])) || 'plain';
+    YT.asked.push({ video: r.videoId, way, how: u.pathname.replace(/^.*\//, ''), own: hex.startsWith('ca0510626c656e646572'), packed: b[0] === 0x1f, who: [req.headers.authorization, req.headers['x-goog-visitor-id'], req.headers.origin, req.headers['content-encoding']].join('|') });
+    const d = dataFor(r.videoId, way);
+    if (!j.playerRequest) return setTimeout(() => out(d), 60);
+    // (the video's part at once, the rest of the page later)
+    res.writeHead(200, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' });
+    res.write('[' + JSON.stringify({ playerResponse: d }) + '\n,');
+    return setTimeout(() => res.end(JSON.stringify({ watchNextResponse: { title: 'The rest of ' + r.videoId, adSlots: ['kept'] } }) + ']'), 700);
+  });
+  return true;
+}
 const yt = https.createServer({ key: fs.readFileSync(path.join(tls, 'key.pem')), cert: fs.readFileSync(path.join(tls, 'cert.pem')) }, (req, res) => {
   const u = new URL(req.url, 'https://x');
+  if (forPlaying(req, res, u)) return undefined;
   const json = (obj, pre = '') => { res.writeHead(200, { 'content-type': 'application/json; charset=UTF-8', 'cache-control': 'no-store' }); res.end(pre + JSON.stringify(obj)); };
   if (u.pathname === '/youtubei/v1/reel/reel_watch_sequence') {
     if (u.searchParams.get('nested')) return json({ reelWatchSequenceResponse: SEQUENCE });
@@ -61,8 +117,12 @@ const yt = https.createServer({ key: fs.readFileSync(path.join(tls, 'key.pem')),
   }
   if (u.pathname === '/watch' && /^(data|sw)$/.test(u.searchParams.get('v') || '')) {
     if (u.searchParams.get('pbj')) return json([{ page: 'watch', playerResponse: PLAYER_DATA }], ")]}'\n");
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'set-cookie': ['YSC=stand-in; Path=/; Secure; SameSite=None', 'VISITOR_INFO1_LIVE=two; Path=/; Secure; SameSite=None'] });
-    return res.end(fs.readFileSync(path.join(FIX, 'data.html')));
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': "require-trusted-types-for 'script'", 'set-cookie': ['YSC=stand-in; Path=/; Secure; SameSite=None', 'VISITOR_INFO1_LIVE=two; Path=/; Secure; SameSite=None'] });
+    // (as YouTube sends it: its start at once, the rest later, cut wherever: here in the middle of the player's data)
+    const page = fs.readFileSync(path.join(FIX, 'data.html'), 'utf8'), cut = page.indexOf('AD_PLACEMENT_KIND');
+    res.write(page.slice(0, cut));
+    setTimeout(() => res.end(page.slice(cut)), 1000);
+    return undefined;
   }
   // The player's script: its check for a video that came without ads.
   if (/^\/s\/player\/[^/]+\/player_ias\.vflset\/[^/]+\/base\.js$/.test(u.pathname)) {
@@ -101,7 +161,7 @@ const t = await launch({
   args: [`--host-resolver-rules=${HOSTS.map((h) => `MAP ${h} 127.0.0.1:${port}`).join(',')}`, '--ignore-certificate-errors'],
   // (a player that says "ad" for 8 seconds is taken as stuck saying it, instead of 2 minutes)
   // (and the rules for YouTube's ads are looked for at the local site, when the test asks)
-  env: Object.assign({ BIFROST_YT_STUCK_MS: '8000', BIFROST_YT_RULES_URL: site.url + '/yt-rules.json', BIFROST_YT_RULES_FIRST_MS: String(6 * 3600e3) }, NO_PROXY),
+  env: Object.assign({ BIFROST_YT_STUCK_MS: '8000', BIFROST_YT_DRY_MS: '1500', BIFROST_YT_RULES_URL: site.url + '/yt-rules.json', BIFROST_YT_RULES_FIRST_MS: String(6 * 3600e3) }, NO_PROXY),
   settings: { onboarding: { done: true } },
 });
 const open = (url) => t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url }), url);
@@ -134,6 +194,8 @@ try {
     await open('https://www.youtube.com/watch?v=data');
     const seen = await until(() => t.guest('v=data', 'window.__seen && window.__seen.got && window.__seen'), 10000, 'the page’s data');
     assert(!seen.got.error, seen.got.error);
+    // (and it isn't held back for that till the whole of it has come)
+    assert(seen.ahead >= 500, 'the page only started ' + seen.ahead + ' ms before its end came');
     const NO_ADS = ['no_ads', 'playabilityStatus', 'responseContext', 'videoDetails'];
     assert(JSON.stringify(seen.inline) === JSON.stringify(NO_ADS), 'the data it starts with: ' + seen.inline.join());
     assert(JSON.stringify(seen.got.player) === JSON.stringify(['no_ads', 'playabilityStatus', 'responseContext', 'streamingData', 'videoDetails']), 'the player’s answer: ' + seen.got.player.join());
@@ -161,7 +223,7 @@ try {
   });
 
   await R.step('…and the same where YouTube’s service worker would fetch them for the page: the tab goes past it, and it stays registered', async () => {
-    const reg = await t.guest('v=data', `navigator.serviceWorker.register('/sw.js', { scope: '/watch?v=sw' }).then((r) => new Promise((resolve) => { const w = r.installing || r.waiting || r.active; if (w.state === 'activated') return resolve(w.state); w.addEventListener('statechange', () => { if (w.state === 'activated') resolve(w.state); }); setTimeout(() => resolve(w.state), 5000); }), (e) => String(e))`);
+    const reg = await t.guest('v=data', `navigator.serviceWorker.register(trustedTypes.createPolicy('sw', { createScriptURL: (x) => x }).createScriptURL('/sw.js'), { scope: '/watch?v=sw' }).then((r) => new Promise((resolve) => { const w = r.installing || r.waiting || r.active; if (w.state === 'activated') return resolve(w.state); w.addEventListener('statechange', () => { if (w.state === 'activated') resolve(w.state); }); setTimeout(() => resolve(w.state), 5000); }), (e) => String(e))`);
     assert(reg === 'activated', 'the service worker: ' + reg);
     await open('https://www.youtube.com/watch?v=sw');
     const seen = await until(() => t.guest('v=sw', 'window.__seen && window.__seen.got && window.__seen'), 10000, 'the page’s data');
@@ -189,6 +251,132 @@ try {
     // …and leaving YouTube ends it.
     await t.main(({ webContents }, url) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('via=redirect')).loadURL(url), site.url + '/plain.html?left');
     await until(async () => (await attached('plain.html?left')) === false, 5000, 'the holding over after leaving YouTube');
+  });
+
+  // ------------------------------------------------------------------ videos asked for without ads (main/youtube-ask.js)
+  // The page's log, once its video plays (or something else is there).
+  const log = (match, code = 'window.__log') => t.guest(match, code);
+  const plays = (match, video, ms = 9000) => until(() => log(match).then((l) => { const i = l.findIndex((e) => e.what === 'playing' && e.video === video); return i >= 0 && Object.assign({ log: l }, l[i]); }), ms, video + ' to play');
+  // As when Bifrost has just started: nothing known yet of how YouTube answers.
+  const anew = (match, seen = false) => t.main(({ webContents }, [match, seen]) => { const wc = webContents.getAllWebContents().find((w) => !w.isDestroyed() && w.getType() === 'webview' && w.getURL().includes(match)); const A = global.__require('./youtube-ads').askingFor(wc); A.seen = seen; A.at = 0; A.fails = 0; A.failed.clear(); A.came.clear(); return A.jobs.size; }, [match, seen]);
+  const ways = (video) => YT.asked.filter((a) => a.video === video).map((a) => a.way).join();
+
+  await R.step('a video opened by its address, with ads chosen for it in its page: the player loads it again at once, asked for without, and it plays right away from where it was to start, with its sound (YouTube’s servers would have held it back 6 seconds)', async () => {
+    reset();
+    await open('https://www.youtube.com/watch?v=play1&t=40');
+    const got = await plays('v=play1', 'play1');
+    assert(got.at < 3000, 'it took ' + got.at + ' ms: ' + JSON.stringify(got.log));
+    assert(got.from >= 40 && got.from < 43 && !got.muted, 'from ' + got.from + ' s, ' + (got.muted ? 'silent' : 'with sound') + ': ' + JSON.stringify(got.log));
+    assert(ways('play1') === 'first' && got.log.filter((e) => e.what === 'again').length === 1, 'asked: ' + JSON.stringify(YT.asked) + ' ' + JSON.stringify(got.log));
+    assert(!got.log.some((e) => e.ads), 'the page saw ads: ' + JSON.stringify(got.log));
+    const a = YT.asked[0];
+    assert(a.own && a.packed && a.who === 'SAPISIDHASH 1_2|visitor|https://www.youtube.com|gzip', 'the rest of its request changed: ' + JSON.stringify(a));
+  });
+
+  await R.step('…one clicked in the page: asked for without ads from the start, and by itself (the page’s own switch for asking for everything at once is off), so it plays at once; the rest of the page comes as it does', async () => {
+    assert(await t.guest('v=play1', 'JSON.stringify(window.__cfg.d.EXPERIMENT_FLAGS)') === '{"some_flag":true,"web_streaming_watch":false,"web_streaming_fast":true}', 'the page’s switches: ' + await t.guest('v=play1', 'JSON.stringify(window.__cfg.d)'));
+    await t.guest('v=play1', 'go("play2"), 1');
+    const got = await plays('v=play2', 'play2');
+    assert(got.at - got.log[0].at < 1500, 'it took ' + (got.at - got.log[0].at) + ' ms: ' + JSON.stringify(got.log));
+    assert(!got.muted && got.log[0].how === 'by itself' && ways('play2') === 'first' && YT.asked.at(-1).how === 'player', JSON.stringify({ log: got.log, asked: YT.asked }));
+    await until(() => t.guest('v=play2', 'document.getElementById("title").textContent === "The rest of play2"'), 3000, 'the rest of the page');
+  });
+
+  await R.step('…and one the page asks for together with the rest of it, as YouTube may (its answer in two parts)', async () => {
+    await t.guest('v=play2', 'go("play3", { watch: true }), 1');
+    const got = await plays('v=play3', 'play3');
+    assert(!got.muted && ways('play3') === 'first' && YT.asked.at(-1).how === 'get_watch' && got.at - got.log[0].at < 2500, JSON.stringify({ log: got.log, asked: YT.asked }));
+    await until(() => t.guest('v=play3', 'document.getElementById("title").textContent === "The rest of play3"'), 3000, 'the rest of the page');
+  });
+
+  await R.step('the first click since Bifrost started, on a video YouTube has ads for: its answer isn’t for the page; it’s asked for again without, and the page only gets that', async () => {
+    reset();
+    await anew('v=play3');
+    await t.guest('v=play3', 'go("play4"), 1');
+    const got = await plays('v=play4', 'play4');
+    assert(ways('play4') === 'plain,first' && got.at - got.log[0].at < 1800 && !got.log.some((e) => e.ads), JSON.stringify({ log: got.log, asked: YT.asked }));
+    const answer = got.log.find((e) => e.what === 'answer');
+    assert(answer.status === 200 && answer.url === '/youtubei/v1/player?prettyPrint=false', 'the page’s answer: ' + JSON.stringify(answer));
+    assert(YT.asked.every((a) => a.own && a.packed && a.who === 'SAPISIDHASH 1_2|visitor|https://www.youtube.com|gzip'), 'asked again with something missing: ' + JSON.stringify(YT.asked));
+  });
+
+  await R.step('YouTube refusing to be asked that way: the page never hears a video can’t be played; it plays at once, asked for another way, and after two the first way isn’t used', async () => {
+    reset({ refuses: ['first'] });
+    await anew('v=play4', true);
+    for (const [v, want] of [['play5', 'first,plain,second'], ['play6', 'first,plain,second'], ['play7', 'second']]) {
+      await t.guest('v=play', `go("${v}"), 1`);
+      const got = await plays('v=' + v, v);
+      assert(ways(v) === want && got.at - got.log[0].at < 2000 && !got.muted && got.log.filter((e) => e.what === 'data').every((e) => e.status === 'OK'), v + ': ' + JSON.stringify({ log: got.log, asked: YT.asked }));
+    }
+  });
+
+  await R.step('…answering with ads all the same: the next way; with none left the ads are taken out as before, and the video comes when YouTube sends it', async () => {
+    reset({ ignores: ['first', 'second'] });
+    await anew('v=play7', true);
+    await t.guest('v=play7', 'go("play8"), 1');
+    const got = await plays('v=play8', 'play8', 12000);
+    assert(ways('play8') === 'first,second' && !got.log.some((e) => e.ads) && !got.muted, JSON.stringify({ log: got.log, asked: YT.asked }));
+    assert(!got.log.some((e) => e.what === 'again') && got.at - got.log[0].at < HOLD + 1500, 'loaded again, which only makes it wait longer: ' + JSON.stringify(got.log));
+  });
+
+  await R.step('…and answering, but sending nothing of the video: after a while it’s asked for another way, and it plays', async () => {
+    reset({ dry: ['first'] });
+    await anew('v=play8', true);
+    await t.guest('v=play8', 'go("play9"), 1');
+    const got = await plays('v=play9', 'play9');
+    assert(ways('play9') === 'first,second' && got.log.filter((e) => e.what === 'again').length === 1, JSON.stringify({ log: got.log, asked: YT.asked }));
+  });
+
+  await R.step('a video YouTube has no ads for, a Short, a preview that plays by itself: nothing about them is changed', async () => {
+    reset({ ads: false });
+    await anew('v=play9');
+    await open('https://www.youtube.com/watch?v=play10');
+    let got = await plays('v=play10', 'play10');
+    assert(!YT.asked.length && !got.log.some((e) => e.what === 'again'), 'opened by its address: ' + JSON.stringify({ log: got.log, asked: YT.asked }));
+    await t.guest('v=play10', 'go("play11"), 1');
+    await plays('v=play11', 'play11');
+    assert(ways('play11') === 'plain', 'clicked: ' + JSON.stringify(YT.asked));
+    // (with ads known, too)
+    reset();
+    await anew('v=play11', true);
+    await t.guest('v=play11', 'go("play12", { url: "/shorts/play12" }), 1');
+    await until(() => ways('play12'), 5000, 'the Short to be asked for');
+    await t.guest('/shorts/play12', 'go("play13", { params: "YAHIAQE%3D", url: "/watch?v=play13" }), 1');
+    await until(() => ways('play13'), 5000, 'the preview to be asked for');
+    await sleep(300);
+    assert(ways('play12') === 'plain' && ways('play13') === 'plain', JSON.stringify(YT.asked));
+  });
+
+  await R.step('one in a tab you aren’t looking at waits as it would, silent, and plays right away when you go to it', async () => {
+    reset();
+    await t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url, background: true }), 'https://www.youtube.com/watch?v=play14');
+    await until(() => log('v=play14').then((l) => l && l.some((e) => e.what === 'ready')), 8000, 'the page');
+    await sleep(1200);
+    assert(!YT.asked.length && !(await log('v=play14')).some((e) => e.what === 'again' || e.what === 'playing'), 'while out of sight: ' + JSON.stringify({ log: await log('v=play14'), asked: YT.asked }));
+    const shown = await t.guest('v=play14', 'Math.round(performance.now() - T0)');
+    const tab = await t.ui(() => window.__wbTest.state.tabs.find((x) => x.url.includes('v=play14')).id);
+    await t.main((_, id) => global.__bifrost.registry.lastFocused().send('select-tab', id), tab);
+    await until(() => t.guest('v=play14', '!document.hidden'), 5000, 'the tab in front');
+    const got = await plays('v=play14', 'play14');
+    assert(ways('play14') === 'first' && got.at - shown < 3000, JSON.stringify({ shown, log: got.log, asked: YT.asked }));
+  });
+
+  await R.step('with “Start YouTube videos right away” off: nothing’s asked differently, in a tab that’s open too; the ads are taken out all the same', async () => {
+    reset();
+    await setSetting('privacy.adblock.youtubeAsk', false);
+    try {
+      await sleep(300);
+      await t.guest('v=play14', 'go("play15"), 1');
+      await until(() => log('v=play15').then((l) => l.some((e) => e.what === 'data')), 5000, 'the video’s data');
+      await open('https://www.youtube.com/watch?v=play16');
+      await until(() => log('v=play16').then((l) => l && l.some((e) => e.what === 'data')), 8000, 'the page');
+      await sleep(800);
+      const l = (await log('v=play15')).concat(await log('v=play16'));
+      assert(YT.asked.map((a) => a.video + ' ' + a.way).join() === 'play15 plain' && !l.some((e) => e.what === 'again' || e.ads), JSON.stringify({ l, asked: YT.asked }));
+    } finally { await setSetting('privacy.adblock.youtubeAsk', true); }
+    await t.guest('v=play16', 'go("play17"), 1');
+    await plays('v=play17', 'play17');
+    assert(ways('play17').endsWith('first'), 'on again: ' + JSON.stringify(YT.asked));
   });
 
   await R.step('a video ad is covered and silent from the moment it starts, and run to its end (a stream of its own)', async () => {

@@ -29,3 +29,8 @@ a.li-main:hover .li-title { color: var(--accent); }
 .rd-tab { padding-left: 34px; }
 .chip.from { flex: none; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chip.from svg { width: 13px; height: 13px; }
+
+/* What you point at (base.css, page.css) */
+.rd-head, .rd-toggle { transition: color var(--t-fast), text-shadow var(--t-fast), background var(--t-fast); }
+:root.glow .rd-toggle:is(:hover, :focus-visible), :root.glow .rd-all:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+:root.glow .rd-toggle .li-sub { text-shadow: none; }

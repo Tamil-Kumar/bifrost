@@ -133,7 +133,7 @@ mark { background: none; color: var(--accent); font-weight: 700; }
 .menu-item.danger .mi-icon { color: var(--red); }
 .mi-icon svg.i { width: 15px; height: 15px; }
 .mi-fav { width: 16px; height: 16px; }
-.mi-label { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mi-label { flex: 1; min-width: 0; white-space: nowrap; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; }   /* (room round it for its light) */
 .mi-sub { flex: none; color: var(--overlay); font-size: .85rem; }
 .mi-accel { flex: none; color: var(--overlay); font-size: .85rem; padding-left: 14px; }
 .mi-arrow { flex: none; color: var(--overlay); margin-right: -4px; }
@@ -239,7 +239,7 @@ select.field:disabled, select.select-sm:disabled { opacity: .55; }
 .switch:not(.disabled):active .switch-thumb { width: 17px; }
 .switch:not(.disabled):active input:checked + .switch-track .switch-thumb { transform: translateX(11px); }
 .switch.turned .switch-track { animation: switch-on calc(420ms * var(--anim-mult, 1)) var(--ease-out); }
-@keyframes switch-on { 30% { box-shadow: 0 0 0 4px var(--accent-soft), 0 0 18px -2px var(--accent-glow); } }
+@keyframes switch-on { 30% { box-shadow: 0 0 0 5px var(--accent-soft), 0 0 26px 2px var(--accent-glow); } }
 /* With a light theme, a switch that's off has a white knob on a gray track (a dark knob there read as on). */
 :root[data-scheme="light"] .switch-track, :root[data-scheme="light"] .mi-switch { background: var(--s2); }
 :root[data-scheme="light"] .switch-thumb, :root[data-scheme="light"] .mi-switch::after { background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, .28); }
@@ -383,29 +383,56 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
 
 /* ------------------------------------------------------------- light
    Look & feel → Glow (common/light.js puts "glow", and "glow-moves", on the page's root; neither with the performance
-   profile that uses the least memory). One light, in the theme's colors, marks where you are, and nothing else does:
+   profile that uses the least memory). One light, in the theme's colors, marks where you are:
      · what you opened. Menus, popovers, notifications, suggestions and the find bar have a lit edge. The launcher, a
        dialog and Ctrl+Tab's list, which wait for you, have three lights circling theirs (.ring).
      · what you're on. The tab in front, the page you work in beside another, the field you type in (browser.css).
+     · what you point at: its name and its icon light up ("what you point at", below).
    It goes there from where you were (light.js glide). Nothing moves while nothing happens: the lights circle only while
    what they circle is open and in use, turned by the compositor (a layer turning under a ring-shaped mask: nothing is
    painted again); they stand still with Glow → Still, with animations off or the system asking for less motion, and in
-   a window in the background. */
-:root {
-  --orbit: calc(7s * var(--anim-mult, 1));   /* one lap */
-  --lit: color-mix(in srgb, var(--accent) 44%, var(--border-tint));
-  --lit-halo: 0 0 32px -12px color-mix(in srgb, var(--accent) 62%, transparent);
+   a window in the background.
+   How strong it all is: Look & feel → Glow strength (data-glow on the root). --glow-k is for what glows (a shadow's
+   color), --glow-e for lit edges, which take less of a change. On a light theme a glow as strong as on a dark one is a
+   colored smudge, so it's about half as strong there. */
+:root { --glow-s: 1; --glow-e: 1; --glow-on: 1; --glow-k: calc(var(--glow-s) * var(--glow-on)); --ink-mix: 34%; --ink-to: #fff; --ink-l: max(l, .86); }
+:root[data-glow="soft"] { --glow-s: .55; --glow-e: .7; }
+:root[data-glow="neon"] { --glow-s: 1.45; --glow-e: 1.3; }
+:root[data-scheme="light"] { --glow-on: .55; --ink-mix: 74%; --ink-to: var(--text); --ink-l: min(l, .44); }
+/* (a part of the window with colors of its own: the bars next to a page they match, a launcher with its own theme) */
+:root[data-blend-scheme="dark"] :is(#sidebar, #topbar, #panel-strip), .launcher-layer[data-scheme="dark"] { --glow-on: 1; --glow-k: calc(var(--glow-s) * var(--glow-on)); --ink-mix: 34%; --ink-to: #fff; --ink-l: max(l, .86); }
+:root[data-blend-scheme="light"] :is(#sidebar, #topbar, #panel-strip), .launcher-layer[data-scheme="light"] { --glow-on: .55; --glow-k: calc(var(--glow-s) * var(--glow-on)); --ink-mix: 74%; --ink-to: var(--text); --ink-l: min(l, .44); }
+
+/* What the light is made of, in any color (--c): lit letters, a lit icon, the color letters take when they're lit, and
+   a color as strong as the glow (--glow) or as a lit edge (--edge) is. */
+@function --lit-text(--c) {
+  result:
+    0 0 2px color-mix(in srgb, var(--c) calc(30% * var(--glow-k)), transparent),
+    0 0 9px color-mix(in srgb, var(--c) calc(78% * var(--glow-k)), transparent),
+    0 0 22px color-mix(in srgb, var(--c) calc(78% * var(--glow-k)), transparent);
 }
-/* (on a light theme, a glow as strong as on a dark one is a colored smudge) */
-:root[data-scheme="light"] { --lit: color-mix(in srgb, var(--accent) 36%, var(--border-tint)); --lit-halo: 0 0 26px -12px color-mix(in srgb, var(--accent) 38%, transparent); }
-:root[data-menus="glass"] { --lit: color-mix(in srgb, var(--accent) 46%, var(--float-border)); }
+@function --lit-icon(--c) {
+  result:
+    drop-shadow(0 0 2px color-mix(in srgb, var(--c) calc(60% * var(--glow-k)), transparent))
+    drop-shadow(0 0 7px color-mix(in srgb, var(--c) calc(78% * var(--glow-k)), transparent));
+}
+@function --lit-ink(--c) { result: oklch(from color-mix(in srgb, var(--c) var(--ink-mix), var(--ink-to)) var(--ink-l) c h); }   /* (as light, or as dark, as it takes to read, whatever the color) */
+@function --glow(--c, --p) { result: color-mix(in srgb, var(--c) calc(var(--p) * var(--glow-k)), transparent); }
+@function --edge(--c, --p, --on: transparent) { result: color-mix(in srgb, var(--c) calc(var(--p) * var(--glow-e)), var(--on)); }
+
+:root {
+  --orbit: calc(6s * var(--anim-mult, 1));   /* one lap */
+  --lit: --edge(var(--accent), 64%, var(--border-tint));
+  --lit-halo: 0 0 34px -8px --glow(var(--accent), 66%), inset 0 0 26px -18px --glow(var(--accent), 80%);
+}
+:root[data-menus="glass"] { --lit: --edge(var(--accent), 64%, var(--float-border)); }
 
 /* A lit edge. */
 :root.glow :is(.menu, .popover, .tab-preview, .toast) {
   border-color: var(--lit) !important;
   box-shadow: var(--float-edge), var(--lit-halo), var(--shadow-2);
 }
-:root.glow .seg-btn.on::before { box-shadow: var(--shadow-1), inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent); }
+:root.glow .seg-btn.on::before { box-shadow: var(--shadow-1), inset 0 0 0 1px --edge(var(--accent), 50%), 0 0 14px -4px --glow(var(--accent), 60%); }
 
 /* A menu, a popover or a dialog as it opens (light.js unroll): its panel unrolls, on a copy of it underneath; what's in it
    is in place, and there for the pointer, from the start. */
@@ -428,12 +455,11 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
 /* The edge: everything but the middle, for the lights to show through. Under it the same lights on a wider edge,
    blurred: their glow, into what it's round. */
 .ring-band {
-  position: absolute; inset: 0; border-radius: inherit; padding: 1.5px;
+  position: absolute; inset: 0; border-radius: inherit; padding: 2px;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
 }
-.ring-glow { position: absolute; inset: 0; border-radius: inherit; filter: blur(6px); opacity: .9; }
-.ring-glow > .ring-band { padding: 4px; }
-:root[data-scheme="light"] .ring-glow { opacity: .5; }
+.ring-glow { position: absolute; inset: 0; border-radius: inherit; filter: blur(9px); opacity: calc(.95 * var(--glow-k)); }
+.ring-glow > .ring-band { padding: 7px; }
 /* The lights: a square of them round the middle, as wide as the box's diagonal, so it covers the edge at every
    angle. Each light fades into a dimmer line of its color, so the edge reads all the way round. */
 .ring-band > i {
@@ -443,14 +469,14 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
   rotate: -28deg;
   background: conic-gradient(
     var(--ring-a),
-    color-mix(in srgb, var(--ring-a) 30%, transparent) 15%,
-    color-mix(in srgb, var(--ring-b) 30%, transparent) 21%,
+    --edge(var(--ring-a), 42%) 15%,
+    --edge(var(--ring-b), 42%) 21%,
     var(--ring-b) 34%,
-    color-mix(in srgb, var(--ring-b) 30%, transparent) 48%,
-    color-mix(in srgb, var(--ring-c) 30%, transparent) 54%,
+    --edge(var(--ring-b), 42%) 48%,
+    --edge(var(--ring-c), 42%) 54%,
     var(--ring-c) 67%,
-    color-mix(in srgb, var(--ring-c) 30%, transparent) 81%,
-    color-mix(in srgb, var(--ring-a) 30%, transparent) 87%,
+    --edge(var(--ring-c), 42%) 81%,
+    --edge(var(--ring-a), 42%) 87%,
     var(--ring-a));
 }
 .ring-glow .ring-band > i { background: conic-gradient(var(--ring-a), transparent 16%, transparent 20%, var(--ring-b) 34%, transparent 48%, transparent 53%, var(--ring-c) 67%, transparent 81%, transparent 86%, var(--ring-a)); }
@@ -467,17 +493,104 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
   top: anchor(top); left: anchor(left); right: anchor(right); bottom: anchor(bottom);
   border-radius: calc(var(--r-menu) + 4px);
 }
-:root.glow .dialog-layer > .dialog { border-color: transparent !important; box-shadow: var(--float-edge), 0 0 44px -14px color-mix(in srgb, var(--accent) 62%, transparent), 0 0 90px -30px color-mix(in srgb, var(--accent2) 55%, transparent), var(--shadow-2); }
-:root.glow[data-scheme="light"] .dialog-layer > .dialog { box-shadow: var(--float-edge), 0 0 36px -14px color-mix(in srgb, var(--accent) 38%, transparent), var(--shadow-2); }
+:root.glow .dialog-layer > .dialog { border-color: transparent !important; box-shadow: var(--float-edge), 0 0 48px -10px --glow(var(--accent), 66%), 0 0 110px -26px --glow(var(--accent2), 62%), var(--shadow-2); }
+/* (on its way out: a click made meanwhile is for what's under it) */
+.dialog-layer.closing, .dialog-layer.closing > * { pointer-events: none; }
 .dialog-layer.closing .ring { opacity: 0; transition: opacity 80ms linear; }
 :root.no-menus .dialog-ring { animation: none; }
 :root.no-menus .dialog-ring .ring-band > i { animation: none !important; }
 
+/* Two lights that run round the edge of what just opened (light.js lap), and the light on the edge of the card you're in, which
+   goes along with the pointer (light.js follow): round lights, moved by the compositor, under a mask that leaves the edge. */
+.lap { position: fixed; z-index: 1; pointer-events: none; }
+.lap.inside { position: absolute; inset: -1px; border-radius: inherit; }
+.lap-band, .edge-light {
+  position: absolute; inset: 0; border-radius: inherit; padding: 2px; overflow: hidden; pointer-events: none;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.lap-band.soft { padding: 7px; opacity: calc(.42 * var(--glow-k)); }
+.lap-band > i, .edge-light > i { position: absolute; will-change: transform; border-radius: 50%; }
+.lap-band > i { left: -80px; top: -80px; width: 160px; height: 160px; background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 70%, #fff), var(--accent) 22%, transparent); }
+.lap-band > i.b { background: radial-gradient(closest-side, color-mix(in srgb, var(--accent2) 70%, #fff), var(--accent2) 22%, transparent); }
+.edge-light { inset: var(--edge-in, -1px); z-index: 2; padding: 1.5px; animation: ring-in 160ms ease backwards; transition: opacity 220ms ease; }
+.edge-light.out { opacity: 0; }
+.edge-light > i { left: -190px; top: -190px; width: 380px; height: 380px; background: radial-gradient(closest-side, var(--tc, var(--accent)), --edge(var(--tc, var(--accent2)), 62%) 45%, transparent); }
+
 /* A button whose thing is done (light.js spark). */
 .spark { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 1.5px var(--spark); }
-:root.glow .spark { box-shadow: 0 0 0 1.5px var(--spark), 0 0 16px 2px color-mix(in srgb, var(--spark) 70%, transparent); }
+:root.glow .spark { box-shadow: 0 0 0 2px var(--spark), 0 0 22px 4px --glow(var(--spark), 80%); }
 
 /* A notification: how long it has left, as a line of light along its foot running out (dialogs.js). */
 .toast { position: relative; }
 .toast-time { display: none; }
-:root.glow-moves .toast-time { display: block; position: absolute; left: 10px; right: 10px; bottom: 0; height: 1.5px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); transform-origin: 0 50%; opacity: .9; }
+:root.glow-moves .toast-time { display: block; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: linear-gradient(90deg, var(--accent), var(--accent2)); box-shadow: 0 0 10px --glow(var(--accent), 80%); transform-origin: 0 50%; }
+
+/* What you point at, or the keyboard is on: its name and its icon light up, in the accent or in a color of its own (--hc: a
+   group's, a space's, red for what deletes). The window's own buttons, tabs and rows are in ui/browser.css, the pages' in
+   common/page.css and theirs. Each has the same few lines, written out: a rule for "any of these" would be tried on
+   everything there is. */
+:root.glow .menu-item.hot,
+:root.glow .icon-btn:is(:hover, :focus-visible):not(:disabled),
+:root.glow .link-btn:is(:hover, :focus-visible):not(:disabled),
+:root.glow .toast-btn:is(:hover, :focus-visible),
+:root.glow .toast-x:is(:hover, :focus-visible),
+:root.glow .seg-btn:is(:hover, :focus-visible),
+:root.glow .btn:not(.primary, .danger):is(:hover, :focus-visible):not(:disabled) {
+  color: --lit-ink(var(--hc, var(--accent)));
+  text-shadow: --lit-text(var(--hc, var(--accent)));
+}
+:root.glow :is(:hover, :focus-visible):not(:disabled):is(.icon-btn, .link-btn, .toast-x, .seg-btn, .btn:not(.primary, .danger)) > svg.i,
+:root.glow .menu-item.hot > :is(.mi-icon, .mi-arrow) > svg.i { filter: --lit-icon(var(--hc, var(--accent))); }
+svg.i { transition: filter var(--t-fast), color var(--t-fast), translate var(--t-med) var(--ease-out), rotate var(--t-med) var(--ease-out), scale var(--t-med) var(--ease-out); }
+.menu-item.danger, .btn.danger-text { --hc: var(--red); }
+kbd, .letter { text-shadow: none; }
+
+/* (a menu's row: a rail of light at its start, falling off across it, which goes from row to row with it) */
+:root.glow .menu-item.hot::before {
+  background:
+    linear-gradient(var(--hc, var(--accent)), var(--hc, var(--accent2))) 0 50% / 2.5px calc(100% - 12px) no-repeat,
+    radial-gradient(70% 170% at 0 50%, --glow(var(--hc, var(--accent)), 26%), transparent),
+    linear-gradient(90deg, color-mix(in srgb, var(--hc, var(--accent)) 12%, var(--hover)), var(--hover));
+}
+.menu-item > .mi-label { transition: translate var(--t-fast) var(--ease-out); }
+:root.glow .menu-item.hot > .mi-label { translate: calc(2px * var(--anim-amp, 1)) 0; }
+:root.glow .menu-item.hot :is(.mi-accel, .mi-sub) { color: var(--subtext); text-shadow: none; }
+
+/* (a button: its edge as well; one filled with the accent glows round it) */
+.btn { transition: background var(--t-fast), border-color var(--t-fast), box-shadow var(--t-fast), color var(--t-fast), text-shadow var(--t-fast), transform var(--t-fast); }
+:root.glow .btn:not(.primary, .danger):is(:hover, :focus-visible):not(:disabled) { border-color: --edge(var(--hc, var(--accent)), 62%, var(--s1)); box-shadow: 0 0 18px -5px --glow(var(--hc, var(--accent)), 62%), inset 0 0 14px -10px --glow(var(--hc, var(--accent)), 80%); }
+:root.glow .btn.primary { box-shadow: 0 0 20px -5px --glow(var(--accent), 62%), inset 0 1px 0 rgba(255, 255, 255, .18); }
+:root.glow .btn.primary:is(:hover, :focus-visible):not(:disabled) { box-shadow: 0 0 30px -2px --glow(var(--accent), 85%), 0 0 54px -10px --glow(var(--accent2), 70%), inset 0 1px 0 rgba(255, 255, 255, .28); }
+:root.glow .btn.danger { box-shadow: 0 0 20px -5px --glow(var(--red), 62%), inset 0 1px 0 rgba(255, 255, 255, .18); }
+:root.glow .btn.danger:is(:hover, :focus-visible):not(:disabled) { box-shadow: 0 0 30px -2px --glow(var(--red), 85%), inset 0 1px 0 rgba(255, 255, 255, .28); }
+
+/* (pressed, it flashes, and the light goes out slowly when you let go) */
+:root.glow :is(.btn, .icon-btn, .seg-btn, .toast-btn, .link-btn):active:not(:disabled) { box-shadow: 0 0 0 1.5px --edge(var(--hc, var(--accent)), 90%), 0 0 26px 1px --glow(var(--hc, var(--accent)), 90%); transition-duration: 0s; }
+.icon-btn, .seg-btn, .toast-btn, .link-btn { transition: background var(--t-fast), color var(--t-fast), text-shadow var(--t-fast), box-shadow var(--t-slow); }
+
+/* (switches, boxes and colors to choose from: their edge) */
+.switch-track { transition: background var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .switch input:checked + .switch-track { box-shadow: 0 0 16px -3px --glow(var(--accent), 78%); }
+:root.glow .switch:not(.disabled):is(:hover, :has(:focus-visible)) .switch-track { box-shadow: 0 0 0 1.5px --edge(var(--accent), 62%), 0 0 18px -2px --glow(var(--accent), 80%); }
+:root.glow .field:is(:hover, :focus), :root.glow select.select-sm:hover { border-color: --edge(var(--accent), 58%, var(--s1)); }
+:root.glow .field:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft), 0 0 26px -6px --glow(var(--accent), 70%); }
+:root.glow .swatch:is(:hover, .on) { box-shadow: 0 0 0 2px var(--base), 0 0 0 3.5px var(--c), 0 0 16px 1px --glow(var(--c), 85%); }
+:root.glow .check:hover { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
+
+/* Its icon moves the way it acts, a little (Animations → Hover effects): Back to the left, Reload round, + a quarter
+   turn, Downloads down. */
+.i-back, .i-chevronLeft { --go: calc(-2px * var(--anim-amp, 1)) 0; }
+.i-forward, .i-chevronRight { --go: calc(2px * var(--anim-amp, 1)) 0; }
+.i-download, .i-chevronDown, .i-arrowDown { --go: 0 calc(1.5px * var(--anim-amp, 1)); }
+.i-home, .i-chevronUp, .i-arrowUp { --go: 0 calc(-1.5px * var(--anim-amp, 1)); }
+.i-external { --go: calc(1.2px * var(--anim-amp, 1)) calc(-1.2px * var(--anim-amp, 1)); }
+.i-reload, .i-sync, .i-compass { --turn: calc(50deg * var(--anim-amp, 1)); }
+.i-reset, .i-rotate { --turn: calc(-50deg * var(--anim-amp, 1)); }
+.i-plus, .i-close { --turn: 90deg; }
+.i-trash, .i-puzzle, .i-pin, .i-bell, .i-edit { --turn: calc(-9deg * var(--anim-amp, 1)); }
+.i-star, .i-shield, .i-shieldCheck, .i-search, .i-orbit, .i-grid, .i-bolt, .i-sparkle { --grow: calc(1 + .12 * var(--anim-amp, 1)); }
+.i-menu, .i-split { --grow: calc(1 + .12 * var(--anim-amp, 1)) 1; }
+.i-splitRows { --grow: 1 calc(1 + .12 * var(--anim-amp, 1)); }
+:root:not(.anim-off, .no-tabHover) :is(:hover, :focus-visible):is(button, .btn):not(:disabled) > svg.i,
+:root:not(.anim-off, .no-tabHover) .newtab-row:hover > .tab-icon > svg.i,
+:root:not(.anim-off, .no-tabHover) .menu-item.hot > :is(.mi-icon, .mi-arrow) > svg.i { translate: var(--go, none); rotate: var(--turn, none); scale: var(--grow, none); }

@@ -86,7 +86,7 @@ async function load() {
   render();
 }
 
-await boot({ title: 'Downloads' });
+await boot({ title: 'Downloads', lit: '.dl' });
 search = h('input.field', { type: 'search', placeholder: 'Search downloads', spellcheck: 'false' });
 list = h('div.dls');
 document.body.append(h('div.pg', null,

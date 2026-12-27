@@ -189,6 +189,8 @@ function register() {
 
   // ---------------------------------------------------------------- settings
   ipc.handle('settings:get', 'internal', () => ctx.settings.get());
+  // (whether a graphics card draws them: without one, a page's lights hold still too, as the window's do)
+  ipc.handle('graphics-card', 'internal', () => require('./perf').cardDraws());
   ipc.handle('settings:set', 'internal', (event, p, value) => { ctx.settings.set(p, value); return ctx.settings.get(); });
   ipc.handle('settings:replace', ['settings'], (event, obj) => ctx.settings.replace(obj));
   ipc.handle('settings:reset', ['settings'], (event, section) => (section ? ctx.settings.resetSection(section) : ctx.settings.replace({})));

@@ -286,6 +286,18 @@ const a = R.cached(mocha, 'v', 'var(--q) linear-gradient(#fff, #000)', 'b', { us
 const uses2 = [];
 const b = R.cached(mocha, 'v', 'var(--q) linear-gradient(#fff, #000)', 'b', { uses: uses2 });
 check('remembered: the same value turns out the same, the variables it uses told again', [a === b, uses, uses2], [true, [['--q', 'b']], [['--q', 'b']]]);
+{
+  // (what one page of a site worked out, for the site's next: the same answers, and none of them worked out again)
+  const one = R.prepare(C.PALETTES.mocha), two = R.prepare(C.PALETTES.mocha), base = 'https://site.test/css/';
+  const ask = (P) => { const used = []; const out = [['v', '#ffffff', 'b'], ['v', 'var(--q, #fff)', 'b'], ['v', 'var(--q, #fff)', 't'], ['t', '1px solid #ddd', 'dp'], ['v', 'var(--a) url("i.png")', 'b'], ['v', 'constructor', 't']].map(([k, v, c]) => R.cached(P, k, v, c, { uses: used, base })); return [out, used]; };
+  const first = ask(one);
+  R.learn(two, JSON.parse(JSON.stringify(R.lessons(one))));
+  const took = [two.known, two.fresh];
+  const next = ask(two);
+  check('…and on the site’s next page, all but those with a picture’s address in them (the page’s own)', [JSON.stringify(next) === JSON.stringify(first), took, two.fresh], [true, [5, 0], 1]);
+}
+check('a value’s pictures, whole addresses; not an SVG written into it, nor a gradient', [R.urlsIn('url("a.png") no-repeat, linear-gradient(red, blue), url(\'../b (1).png\'), url(c.svg#x)', 'https://site.test/css/x.css'), R.urlsIn('url("data:image/svg+xml,%3Csvg/%3E")', 'https://site.test/')],
+  [['https://site.test/css/a.png', 'https://site.test/b%20(1).png', 'https://site.test/css/c.svg#x'], []]);
 check('scrollbar-color: the thumb a line, the track a background', R.scrollbar(mocha, '#cccccc #ffffff', {}), '#3a3b4e #1e1e2e');
 
 // ---- a color shorthand the browser can't write back (a variable in it, a part of it said after it)

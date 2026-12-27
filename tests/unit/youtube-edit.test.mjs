@@ -2,6 +2,8 @@
 // the player's data, a watch page's own, Shorts' reels, the player's script; what each answer is; what's left
 // alone; and what rules are taken (newer ones come from the repository: only ones that pass these checks).
 import { createRequire } from 'node:module';
+import fs from 'node:fs';
+import vm from 'node:vm';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -81,6 +83,47 @@ check('the built-in rules: a version that says when they’re from, and everythi
 ], [true, true, true, true, true, true, true]);
 check('an answer of a kind the rules don’t have: as it was', R.edit('nothing', '{"adSlots":[1]}'), '{"adSlots":[1]}');
 
+// A page isn't held: its own tab changes the player's data in it as it comes (preload/adblock.js pageData), as this would have.
+check('what’s done to a page can be done by its own tab, and which patterns are for pages', [
+  R.inPage, R.hold.filter((h) => h.page).map((h) => h.pattern), R.hold.filter((h) => !h.page).length,
+], [[{ after: 'ytInitialPlayerResponse', rename: [{ keys: ['adPlacements', 'adSlots', 'playerAds'], to: 'no_ads' }] }], ['/watch?*', '/playlist?*'], 4]);
+check('…unless the rules ask for more than that: then it’s held', [
+  ((r) => { r.edits.page.push({ do: 'rename', keys: ['x'], to: 'y' }); return E.compile(r).inPage; })(copy()),
+  ((r) => { r.edits.page[0].edits.push({ do: 'replace', has: 'a', find: 'a', with: 'b' }); return E.compile(r).inPage; })(copy()),
+], [null, null]);
+{
+  const preload = fs.readFileSync(new URL('../../src/preload/adblock.js', import.meta.url), 'utf8');
+  const src = preload.slice(preload.indexOf('const escaped ='), preload.indexOf('function youtubeAds('));
+  let heard = null, policies = 0, over = false;
+  const world = { window: { addEventListener() {}, trustedTypes: { createPolicy: () => { policies++; return { createScript: (x) => 'T' + x }; } } }, document: {}, MutationObserver: class { constructor(fn) { heard = fn; } observe() {} disconnect() { over = true; } } };
+  const start = (what) => { over = false; vm.runInNewContext(src + '; pageData(what);', Object.assign({}, world, { what })); };
+  start({ parts: R.inPage });
+  const script = (text, has = false) => ({ localName: 'script', textContent: text, hasAttribute: () => has });
+  // (as it's told: a script put in with some of its text, more of it, all of it)
+  const run = (s, whole) => { heard([{ type: 'childList', target: {}, addedNodes: [s] }]); if (whole) { s.textContent = whole; heard([{ type: 'characterData', target: { parentNode: s } }]); } return s.textContent; };
+  const data = 'var a = 1; var ytInitialPlayerResponse = {"adPlacements":[{"t":"}{\\"adSlots\\": x"}],"playerAds" : [],"v":{"adSlots":[1]},"title":"\\"adSlots\\":"};var ytInitialData = {"adSlots":["kept"]};';
+  const same = [data, 'var ytInitialData = {"adSlots":1};', data + data.replace('var a = 1; ', ''), 'window.ytInitialPlayerResponse={"x":1}', 'if (ytInitialPlayerResponse == null) { "adSlots": 1 }'];
+  check('in the page, as it would be here: strings, two of them, and nothing outside', same.map((x) => run(script(x)).replace(/^T/, '') === R.edit('page', x)), same.map(() => true));
+  check('…a script that comes in pieces, once it’s all there; one with an address, never', [
+    run(script(data.slice(0, 90)), data) === 'T' + R.edit('page', data), run(script(data.slice(0, 90))) === data.slice(0, 90), run(script(data, true)) === data, policies,
+  ], [true, true, true, 1]);
+  // Its settings, in any of its pages: some of its switches another way.
+  const settings = (on) => `ytcfg.set({"CLIENT_NAME":"WEB","EXPERIMENT_FLAGS":{"a_flag":true,"web_streaming_watch":${on},"web_streaming_watch_other":true},"n":1});`;
+  const told = [];
+  start({ switches: R.page.switches, ads: R.ask.adsText, onAds: (id) => told.push(id) });
+  check('a page’s switches: the one the rules say, and no other', [
+    run(script('window.x = "web_streaming_watch";')), over, run(script(settings(true))) === 'T' + settings(false), over,
+  ], ['window.x = "web_streaming_watch";', false, true, true]);
+  start({ switches: R.page.switches });
+  check('…off already: as it was; not in what isn’t its settings', [run(script(settings(false))) === settings(false), over], [true, true]);
+  start({ switches: R.page.switches, parts: R.inPage, ads: R.ask.adsText, onAds: (id) => told.push(id) });
+  const video = (id, ads, status = 'OK') => `var ytInitialPlayerResponse = {"playabilityStatus":{"status":"${status}"},${ads}"videoDetails":{"videoId":"${id}","title":"x"}};`;
+  run(script(settings(true)));
+  check('a watch page: its switches, and its video’s ads as before (watched till the page is there)', [over, run(script(video('v-1_a', '"adSlots":[{"a":1}],'))) === 'T' + R.edit('page', video('v-1_a', '"adSlots":[{"a":1}],'))], [false, true]);
+  run(script(video('none', ''))); run(script(video('empty', '"adPlacements":[],"adSlots":[ ],'))); run(script(video('cannot', '"adSlots":[{"a":1}],', 'UNPLAYABLE')));
+  check('…and it’s told which video had some (not one that had none, or that can’t be played)', told, ['v-1_a']);
+}
+
 // What YouTube changes, followed by newer rules alone: a key's new name, a new address, another wording of the
 // player's check, another mark on an ad reel.
 const newer = copy();
@@ -97,7 +140,7 @@ check('newer rules: a new key, a new address, another check in the player and an
   N.kindOf('https://www.youtube.com/youtubei/v2/player?x=1', 'Fetch'), R.kindOf('https://www.youtube.com/youtubei/v2/player?x=1', 'Fetch'),
   N.edit('script', 'if(!a.adBreaks&&b){x()}'),
   JSON.parse(N.edit('reels', JSON.stringify({ entries: [{ command: { reelWatchEndpoint: { videoId: 'a' } } }, { command: { reelWatchEndpoint: { videoId: 'b', sponsored: true } } }] }))).entries.length,
-  N.hold.includes('/youtubei/v2/player*'), N.page.skip.includes('.ytp-new-skip'), N.version > R.version,
+  N.hold.some((h) => h.pattern === '/youtubei/v2/player*' && !h.page), N.page.skip.includes('.ytp-new-skip'), N.version > R.version,
 ], [{ no_ads: [2], x: 1 }, 'player', '', 'if(0&&b){x()}', 1, true, true, true]);
 check('…a replacement’s $ signs mean what they do in one; a renamed key’s don’t', [
   E.compile(Object.assign(copy(), { edits: { player: [{ do: 'rename', keys: ['a'], to: '$b' }] }, answers: [{ kind: 'player', path: '^/x$' }] })).edit('player', '{"a":1}'),

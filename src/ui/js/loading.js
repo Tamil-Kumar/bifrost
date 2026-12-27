@@ -52,14 +52,18 @@ function start(host, tab) {
   lay();
 }
 
-function stop() {
+function stop(there = false) {
   if (!run) return;
-  const { el, size } = run;
+  const { el, size, host } = run;
   run = null;
   size.disconnect();
-  // (it fades where it is, browser.css, then goes)
+  // (it fades where it is, browser.css, then goes; the page is there: its whole edge lights up, and goes out)
   el.classList.add('done');
   setTimeout(() => el.remove(), 320);
+  if (!there) return;
+  const lit = h('div.load-there', { 'aria-hidden': 'true' });
+  lit.addEventListener('animationend', () => lit.remove());
+  host.append(lit);
 }
 
 // The light where it belongs, or none. The page it's for doesn't have the bar over it as well ("lit").
@@ -69,7 +73,7 @@ function sync() {
   for (const el of document.querySelectorAll('.pane.lit')) if (!host || !t.pane || el !== t.pane.el) el.classList.remove('lit');
   if (host && t.pane) t.pane.el.classList.add('lit');
   if (run && run.host === host && run.tab === t) return;
-  stop();
+  stop(!!run && run.tab === t && !t.loading && !t.error && !t.crashed);
   clearTimeout(soon);
   if (!host) return;
   // (from when it began to load: a tab gone to while its page loads has it at once)

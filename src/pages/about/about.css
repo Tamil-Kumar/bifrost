@@ -8,3 +8,6 @@
 .about-logo { width: 96px; height: 96px; filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .35)); }
 .about-val { max-width: 62%; }
 .about-val code { white-space: normal; word-break: break-all; }
+
+:root.glow .about-logo { filter: drop-shadow(0 10px 24px rgba(0, 0, 0, .35)) drop-shadow(0 0 26px --glow(var(--accent), 50%)); }
+:root.glow .srow:hover > .srow-label > b { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }

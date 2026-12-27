@@ -156,7 +156,7 @@ function openMenu(c) {
   el.addEventListener('pointerdown', (e) => { if (cycle === c && !e.target.closest('.ts-card')) { e.preventDefault(); finish({ cancel: true }); } });
   (document.getElementById('overlay-root') || document.body).append(el);
   renderMenu(c);
-  animate(el.firstChild, [{ opacity: 0, transform: 'scale(.97)' }, { opacity: 1, transform: 'none' }], { duration: 120, easing: 'cubic-bezier(.16,1,.3,1)' }, 'menus');
+  animate(el.firstChild, [{ opacity: 0, transform: 'scale(.955)' }, { opacity: 1, transform: 'none' }], { duration: 150, easing: 'cubic-bezier(.16,1,.3,1)' }, 'menus');
   // The keyboard comes here while it shows (Tab, the arrows, Esc, and Ctrl coming up), wherever it was.
   c.pick.tookFocus = true;
   try { el.focus({ preventScroll: true }); } catch { /* fine */ }

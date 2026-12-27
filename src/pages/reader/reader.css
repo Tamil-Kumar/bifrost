@@ -38,3 +38,14 @@ body { color: var(--r-fg); transition: background var(--t-med), color var(--t-me
 .r-content hr { border: 0; border-top: 1px solid color-mix(in srgb, var(--r-fg) 15%, transparent); margin: 2em 0; }
 .r-end { margin-top: 3em; padding-top: 1.4em; border-top: 1px solid color-mix(in srgb, var(--r-fg) 12%, transparent); font-family: var(--font); font-size: .8em; }
 .r-end a { color: var(--r-link); }
+
+/* What you point at (base.css), in the paper's own colors */
+.r-btn { transition: color var(--t-fast), text-shadow var(--t-fast), background var(--t-fast); }
+:root.glow .r-btn:is(:hover, :focus-visible) { text-shadow: --lit-text(var(--r-link)); }
+:root.glow .r-btn:is(:hover, :focus-visible) > svg.i { color: var(--r-link); filter: --lit-icon(var(--r-link)); }
+.r-swatch { transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+:root.glow .r-swatch:is(:hover, :focus-visible) { border-color: var(--r-link); box-shadow: 0 0 16px -2px --glow(var(--r-link), 85%); }
+:root:is([data-rtheme="light"], [data-rtheme="sepia"]) { --glow-k: calc(var(--glow-s) * .55); }
+:root[data-rtheme="dark"] { --glow-k: var(--glow-s); }
+.r-content a, .r-end a { transition: text-shadow var(--t-fast); }
+:root.glow :is(.r-content a, .r-end a):is(:hover, :focus-visible) { text-shadow: --lit-text(var(--r-link)); }
