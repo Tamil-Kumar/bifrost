@@ -35,7 +35,16 @@ button { cursor: default; }
 [hidden] { display: none !important; }
 svg.i { width: 1.23rem; height: 1.23rem; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
 svg.i.i-dots { stroke-width: 3.2; }   /* (three dots as wide as a line are specks) */
-kbd { font: 600 .8em/1 var(--font); color: var(--subtext); background: var(--s0); padding: 2px 6px; border-radius: 5px; white-space: nowrap; }
+/* Keys as keycaps, a shortcut one per key (util.js keycaps): a lighter top and a shaded lower edge. */
+kbd {
+  display: inline-block; min-width: 1.85em; text-align: center; white-space: nowrap;
+  font: 600 .78em/1 var(--font); color: var(--subtext);
+  padding: 3px 5px 2px; border-radius: 5px;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--s0), var(--text) 7%), var(--s0));
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, .3), 0 0 0 1px color-mix(in srgb, var(--text) 8%, transparent);
+}
+:root[data-scheme="light"] kbd { background: linear-gradient(180deg, #fff, color-mix(in srgb, var(--crust) 40%, #fff)); box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--text) 18%, transparent), 0 0 0 1px color-mix(in srgb, var(--text) 14%, transparent); }
+.keys { display: inline-flex; align-items: baseline; gap: 3px; white-space: nowrap; }
 mark { background: none; color: var(--accent); font-weight: 700; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text) 16%, transparent); border-radius: 10px; border: 3px solid transparent; background-clip: padding-box; }

@@ -201,6 +201,8 @@ export function applyLayout() {
   root.classList.toggle('no-page-frame', a.pageFrame === false);
   root.dataset.shadows = a.shadows || 'normal';
   root.dataset.menus = a.menuStyle || 'solid';
+  // (Look & feel → Glow: browser.css, "glow")
+  root.dataset.glow = ['moving', 'still', 'off'].includes(a.glow) ? a.glow : 'moving';
   root.dataset.activeTab = a.activeTab || 'card';
   root.dataset.loading = a.loadingStyle || 'both';
   root.dataset.toasts = a.toastPosition || 'bottom';

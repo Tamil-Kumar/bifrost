@@ -32,6 +32,11 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
+// A shortcut as the keys you press, one keycap each: "Ctrl+Shift+T" is Ctrl, Shift and T ("Ctrl++" keeps its +).
+export function keycaps(acc) {
+  return h('span.keys', null, String(acc || '').split(/\+(?!$)/).filter(Boolean).map((k) => h('kbd', null, k)));
+}
+
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 

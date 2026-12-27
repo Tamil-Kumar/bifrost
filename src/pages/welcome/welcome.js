@@ -1,5 +1,5 @@
 // Bifrost — first run: pick a look, bring bookmarks and history over, set a few preferences.
-import { boot, wb, h, icon, get, set, switchEl, toast, animate } from '/_/common/page.js';
+import { boot, wb, h, icon, get, set, switchEl, toast, animate, keycaps } from '/_/common/page.js';
 import { importExtensionsDialog } from '/_/common/import-extensions.js';
 
 const THEMES = window.WBThemes.THEMES;
@@ -60,7 +60,7 @@ const STEPS = [
   () => h('div.w-step.center', null,
     h('img.w-logo', { src: '/_/assets/icons/icon-256.png', alt: '' }),
     h('h1', null, 'Welcome to Bifrost'),
-    h('p.lead', null, 'A browser built around a launcher. Press ', h('kbd', null, 'Ctrl+T'), ' or ', h('kbd', null, 'Ctrl+Space'), ' and type: your bookmarks, open tabs, history and the web, ranked the way you like.'),
+    h('p.lead', null, 'A browser built around a launcher. Press ', keycaps('Ctrl+T'), ' or ', keycaps('Ctrl+Space'), ' and type: your bookmarks, open tabs, history and the web, ranked the way you like.'),
     h('button.btn.primary.big', { type: 'button', onclick: () => go(1) }, 'Get started', icon('chevronRight'))),
   syncStep,
   () => h('div.w-step', null,
@@ -114,7 +114,7 @@ const STEPS = [
     h('div.w-tips', null, [
       ['Ctrl+T', 'Search and open'], ['Ctrl+Shift+P', 'Every command'], ['Ctrl+Shift+\\', 'Split view'], ['Alt+1–9', 'Switch spaces'],
       ['Ctrl+Shift+T', 'Bring back a closed tab'], ['F4', 'Collapse the sidebar'],
-    ].map(([k, l]) => h('div.w-tip', null, h('kbd', null, k), h('span', null, l)))),
+    ].map(([k, l]) => h('div.w-tip', null, keycaps(k), h('span', null, l)))),
     h('button.btn.primary.big', { type: 'button', onclick: finish }, 'Start browsing', icon('chevronRight'))),
 ];
 

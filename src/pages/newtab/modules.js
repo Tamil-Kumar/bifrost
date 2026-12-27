@@ -1,7 +1,7 @@
 // Bifrost — start page modules: weather, to-do, notes, calendar, countdown, most visited, recently
 // closed, a bookmark folder, stats and tips. Which ones show, and where, comes from
 // appearance.newTab.modules ([{ id, place }]); each module's options from appearance.newTab.moduleCfg.
-import { wb, h, icon, get, set, command, openUrl, showMenu, faviconEl, displayUrl, hostOf, debounce, toast, dialog, promptDialog, page } from '/_/common/page.js';
+import { wb, h, icon, get, set, command, openUrl, showMenu, faviconEl, displayUrl, hostOf, debounce, toast, dialog, promptDialog, page, keycaps } from '/_/common/page.js';
 
 const D = window.WBDefaults;
 const meta = (id) => D.NTP_MODULES.find((m) => m.id === id);
@@ -288,7 +288,7 @@ const RENDER = {
     let i = Math.floor(Math.random() * tips.length);
     const draw = () => {
       const t = tips[i % tips.length];
-      body.replaceChildren(h('div.tip-text', null, t.text), t.key ? h('kbd', null, t.key) : null);
+      body.replaceChildren(h('div.tip-text', null, t.text), t.key ? keycaps(t.key) : null);
     };
     draw();
     body.addEventListener('click', () => { i++; draw(); });

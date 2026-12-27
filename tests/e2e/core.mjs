@@ -202,6 +202,90 @@ try {
     await sleep(600);
   });
 
+  // Look & feel → Glow. Moving: lights circle the launcher's edge, but only while it's open, and they rest when
+  // it's left alone and while the window is in the background; Still holds them in place, as animations being
+  // off does; Off takes the launcher's ring and the address bar's glow away and gives the magnifier back.
+  await R.step('glow: the launcher’s lights move only while it’s open and in use; Still and animations off hold them; Off takes the glow away', async () => {
+    const running = () => t.ui(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => a.animationName || a.constructor.name));
+    const look = () => t.ui(() => {
+      const layer = document.querySelector('.launcher-layer:not(.closing)');
+      const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
+      const ring = layer && layer.querySelector('.l-ring');
+      const addr = document.querySelector('#toolbar .address');
+      return {
+        ring: shown(ring), mask: ring ? getComputedStyle(ring.querySelector('.l-band')).maskImage : '',
+        mark: shown(layer && layer.querySelector('.l-orbit')), lens: shown(layer && layer.querySelector('.l-lens > svg.i:not(.l-orbit)')),
+        border: layer ? getComputedStyle(layer.querySelector('.launcher')).borderTopWidth : '',
+        addr: addr ? getComputedStyle(addr, '::after').content : '',
+      };
+    });
+    const openL = async () => {
+      await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().startsWith('bifrost://ui')).focus());
+      await t.ui(() => window.__wbTest.command('launcher'));
+      await t.until(() => { const q = document.querySelector('.launcher-layer:not(.closing) .l-q'); return !!q && q === document.activeElement; }, null, 4000, 'the launcher');
+      await sleep(600);
+    };
+    const closeL = async () => { await esc(); await sleep(700); };
+    try {
+      await openL();
+      let s = await look(), a = await running();
+      assert(s.ring && s.mark && !s.lens && /gradient/.test(s.mask) && s.border === '0px' && s.addr === '""', 'moving: ' + JSON.stringify(s));
+      assert(a.filter((n) => n === 'orbit').length === 2 && a.includes('spin'), 'moving, what runs: ' + a.join(', '));
+      // (left alone it rests, and a key sets it going; in a window in the background it rests too)
+      await t.ui(() => document.querySelector('.launcher-layer:not(.closing)').classList.add('resting'));
+      await sleep(150);
+      a = await running();
+      assert(!a.includes('orbit') && !a.includes('spin'), 'resting, what runs: ' + a.join(', '));
+      await x.key('a');
+      await sleep(200);
+      assert((await running()).includes('orbit'), 'a key didn’t set it going again');
+      await t.ui(() => document.documentElement.classList.add('blurred'));
+      await sleep(150);
+      a = await running();
+      await t.ui(() => document.documentElement.classList.remove('blurred'));
+      assert(!a.includes('orbit'), 'in the background, what runs: ' + a.join(', '));
+      await closeL();
+      a = await running();
+      assert(!a.length, 'closed, still running: ' + a.join(', '));
+      // Still, and Moving with animations off
+      await set('appearance.glow', 'still');
+      await sleep(300);
+      await openL();
+      s = await look(); a = await running();
+      assert(s.ring && s.mark && !a.includes('orbit') && !a.includes('spin'), 'still: ' + JSON.stringify(s) + ' ' + a.join(', '));
+      await closeL();
+      await set('appearance.glow', 'moving');
+      await set('animations.enabled', false);
+      await sleep(300);
+      await openL();
+      s = await look(); a = await running();
+      assert(s.ring && !a.includes('orbit'), 'animations off: ' + JSON.stringify(s) + ' ' + a.join(', '));
+      await closeL();
+      await set('animations.enabled', true);
+      // Off
+      await set('appearance.glow', 'off');
+      await sleep(300);
+      await openL();
+      s = await look();
+      assert(!s.ring && !s.mark && s.lens && s.border === '1px' && s.addr !== '""', 'off: ' + JSON.stringify(s));
+      await closeL();
+      // "Turn glow on or off": off, then back to how it was (Still here)
+      await set('appearance.glow', 'still');
+      await sleep(300);
+      await t.ui(() => window.__wbTest.command('toggleGlow'));
+      await sleep(400);
+      const g1 = await t.main(() => global.__bifrost.settings.get('appearance.glow'));
+      await t.ui(() => window.__wbTest.command('toggleGlow'));
+      await sleep(400);
+      const g2 = await t.main(() => global.__bifrost.settings.get('appearance.glow'));
+      assert(g1 === 'off' && g2 === 'still', 'Turn glow on or off: ' + g1 + ', then ' + g2);
+    } finally {
+      await set('animations.enabled', true);
+      await set('appearance.glow', 'moving');
+      await sleep(300);
+    }
+  });
+
   await R.step('the task manager names every process and shows tab icons', async () => {
     await t.ui(() => window.__wbTest.command('taskManager'));
     await sleep(2500);

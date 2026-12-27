@@ -57,6 +57,10 @@
       pageFrame: true,           // the rounded frame (padding, corners, outline) around web pages; off = edge to edge
       shadows: 'normal',         // none | subtle | normal | strong
       menuStyle: 'solid',        // solid | glass (see-through, blurred menus, popovers and dialogs)
+      // Light in the theme's colors where you type: round the launcher (lights circle its edge while it's open),
+      // the address bar and its suggestions and the find bar, and on the letters you typed in results; and under
+      // the loading bar.
+      glow: 'moving',            // moving | still (the launcher's light stays put) | off
       activeTab: 'card',         // card | rail | fill | outline: how the current tab stands out
       loadingStyle: 'both',      // both | spinner (on the tab) | bar (over the page) | none
       toastPosition: 'bottom',   // bottom | top | bottom-right
@@ -601,6 +605,7 @@
     ['toggleWebDark', 'Dark mode for websites', 'Tools', ['Alt+Shift+D']],
     ['toggleRecolor', 'Catppuccin for every site', 'Tools', []],
     ['toggleAnimations', 'Turn animations on or off', 'Tools', []],
+    ['toggleGlow', 'Turn glow on or off', 'Tools', []],
     ['cycleTheme', 'Next theme', 'Tools', []],
   ].map(([id, title, category, keys]) => ({ id, title, category, keys }));
 

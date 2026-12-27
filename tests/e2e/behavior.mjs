@@ -892,7 +892,7 @@ try {
       await clickTab('/a.html');
       let n = await tabCount();
       await openL('Wide things');
-      const hints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => e.textContent));
+      const hints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => [...e.querySelectorAll('.keys > kbd')].map((k) => k.textContent).join('+') + [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')));
       assert(hints[0] === '↵New tab' && hints[1] === 'Shift+↵This tab' && hints[2] === 'Ctrl+↵Split view', 'the hints: ' + JSON.stringify(hints));
       await x.key('Return'); await sleep(1000);
       assert(await tabCount() === n + 1 && /wide\.html/.test(await activeUrl()), 'Enter: ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
@@ -937,7 +937,7 @@ try {
       n = await tabCount();
       await t.ui(() => window.__wbTest.command('newTab'));
       await t.until(() => !!document.querySelector('.launcher-layer:not(.closing) .l-q'), null, 3000, 'the launcher for a new tab');
-      const ctHints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => e.textContent));
+      const ctHints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => [...e.querySelectorAll('.keys > kbd')].map((k) => k.textContent).join('+') + [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')));
       await t.ui(() => { const q = document.querySelector('.launcher .l-q'); q.value = 'Wide things'; q.dispatchEvent(new Event('input')); });
       await sleep(700);
       await x.keyDown('Shift_L'); await x.key('Return'); await x.keyUp('Shift_L'); await sleep(1000);

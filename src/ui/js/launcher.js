@@ -2,7 +2,7 @@
 // history, commands and web suggestions with Bifrost's ranking. How it opens, behaves and looks is
 // Settings → Launcher, which has every setting of the Waypoint extension it grew out of.
 import { S, on, emit, activeTab, setting, curWs, tabById } from './state.js';
-import { h, animate, anim, isNewTab, copyText } from './util.js';
+import { h, animate, anim, isNewTab, copyText, keycaps } from './util.js';
 import { icon } from './icons.js';
 import { ResultList, makeSearcher, openResult } from './results.js';
 import { closeMenus, closePopovers } from './menus.js';
@@ -19,6 +19,29 @@ const ENTER_DOES = { answer: 'Copy', command: 'Run', space: 'Switch to it', down
 const ACTION_LABEL = { current: 'This tab', newtab: 'New tab', background: 'Background tab', window: 'New window', private: 'Private window', split: 'Split view', copy: 'Copy address', web: 'Search the web' };
 
 let L = null; // the open launcher
+const REST_MS = 15000;   // how long the lights round its edge keep circling after you last did something in it
+
+// Its mark at the start of the box while it glows (Look & feel → Glow, browser.css): two rings of light round a
+// point, the outer in the accent and the inner in the second accent, turning slowly while it's open.
+const NS = 'http://www.w3.org/2000/svg';
+const ORBIT = [
+  ['o-out', 'M13.79 3.59A8.6 8.6 0 0 1 20.27 14.37M18.39 17.75A8.6 8.6 0 0 1 5.81 17.97M3.82 14.66A8.6 8.6 0 0 1 9.92 3.66'],
+  ['o-in', 'M16.23 13.54A4.5 4.5 0 0 1 8.18 14.38M7.77 10.46A4.5 4.5 0 0 1 15.82 9.62'],
+  ['o-dot', 'M12 10.9a1.1 1.1 0 1 0 0 2.2a1.1 1.1 0 1 0 0-2.2z'],
+];
+function orbitMark() {
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'i l-orbit');
+  for (const [cls, d] of ORBIT) {
+    const p = document.createElementNS(NS, 'path');
+    p.setAttribute('class', cls);
+    p.setAttribute('d', d);
+    svg.append(p);
+  }
+  return svg;
+}
 
 export function isOpen() { return !!L && !L.closed; }
 
@@ -122,10 +145,12 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   const empty = h('p.l-empty.empty', { hidden: true });
   const hints = h('div.l-hints.hints');
   const gear = h('button.l-gear', { type: 'button', title: 'Launcher settings', onclick: () => openSettings() }, icon('sliders'));
+  // (.l-ring: the light round its border, Look & feel → Glow)
   const panel = h('div.launcher.wp', { role: 'dialog', 'aria-label': 'Launcher' },
-    h('header.l-bar.bar', null, h('span.l-lens', null, icon('search')), input, clear, chip),
+    h('header.l-bar.bar', null, h('span.l-lens', null, icon('search'), orbitMark()), input, clear, chip),
     results.el, empty,
-    cfg.showHints ? h('footer.l-foot.foot', null, hints, gear) : null);
+    cfg.showHints ? h('footer.l-foot.foot', null, hints, gear) : null,
+    h('div.l-ring', { 'aria-hidden': 'true' }, h('div.l-glow', null, h('div.l-band', null, h('i'))), h('div.l-band', null, h('i'))));
   const back = h('div.launcher-back');
   const layer = h('div.launcher-layer', null, back, panel);
   layer.style.setProperty('--l-dim', String(Math.max(0, Math.min(0.9, cfg.dim ?? 0.35))));
@@ -139,6 +164,12 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   document.getElementById('overlay-root').append(layer);
   let where = place(layer, panel, cfg, anchor);
   document.documentElement.classList.add('launcher-open');
+  // (Glow → Moving: the lights round its edge circle while you use it; left open and not used for a while, they
+  // rest, browser.css, so it doesn't keep the graphics card drawing; anything you do in it sets them going again)
+  let restT = 0;
+  const wake = () => { layer.classList.remove('resting'); clearTimeout(restT); restT = setTimeout(() => layer.classList.add('resting'), REST_MS); };
+  for (const type of ['keydown', 'pointermove', 'wheel']) layer.addEventListener(type, wake, { capture: true, passive: true });
+  wake();
 
   const keyFor = LS.keyMatcher(cfg);
   let curMode = mode;
@@ -212,7 +243,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   // that isn't a page says what Enter does with it instead: a sum's answer was shown with "↵ New tab" under it.
   let hintsFor = null;
   function renderHints(it = results.current()) {
-    const k = (key, label) => h('span', null, h('kbd', null, key), label);
+    const k = (key, label) => h('span', null, keycaps(key), label);
     const own = it && curMode !== 'address' ? ENTER_DOES[it.type] : null;
     const key = own || curMode;
     if (it !== undefined && key === hintsFor) return;
@@ -376,6 +407,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     if (me.closed) return;
     me.closed = true;
     if (L === me) L = null;
+    clearTimeout(restT);
     if (curMode === 'current') lastText = input.value;
     searcher.cancel();
     input.removeEventListener('keydown', onKey);

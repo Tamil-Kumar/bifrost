@@ -76,7 +76,8 @@ what earlier ones left can't run alone.
 
 Suites: `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
-task manager, the window drawing nothing while nothing happens), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
+task manager, the window drawing nothing while nothing happens, the launcher's glow moving only while it's
+open and in use, and still or gone as Glow says), `behavior` (settings that change behavior, the Launcher section's included, how long the downloads box stays (with the real pointer: what holds it open, and its close button), one press of the mouse's Back button one page back however many ways it arrives (and with the window busy in between), links opened in a new tab in front or behind; the settings page opening with what
 you see and building the rest after; its side navigation scrolling on its own when it's taller than the window; a box of text too big to show, and My filters' Clear button; "Match the page": a dark page's color taken as it is, the bars staying dark next to a bright one with the page in its frame, or going light, or taking it exactly, with text that reads on each; "Blur the page": the page's picture behind the bars, under dark glass next to a bright page), `everyday` (video, full screen and what shows
 over it, a video that hides the pointer as it goes full screen (the pointer really gone, also when Chromium last saw the
 mouse over Bifrost's own window), PDFs, pop-ups, Leave site?, permissions and the permissions shield (in the address bar and in the compact toolbar's title pill), notifications, the keyboard following the tab on screen,
@@ -238,6 +239,22 @@ Where Enter opens a result is Settings → Launcher → Opening results, for eac
 Opened with Ctrl+T, Enter on its own opens a new tab whatever it's set to, and a key set to "This tab"
 (Shift+Enter, by default) opens in the tab you were on; before 0.51, Ctrl+T made every key's "this tab" the
 new one.
+
+### Glow
+
+Settings → Look & feel → Glow puts light in the theme's colors where you type. Three lights circle the
+launcher's edge while it's open (the theme's accent, its second accent and the third color of the window's
+aurora), its mark turns slowly where the magnifier was, the result you're on is lit from its rail, and the
+letters you typed glow. The address bar gets an edge from one accent into the other while you type in it,
+and its suggestions and the find bar glow with it. The loading bar is a comet with a soft glow under it.
+
+Nothing moves while the window waits. The lights turn only while the launcher is open and in use: left
+alone for 15 seconds, or with the window in the background, they rest. The compositor turns them (a layer
+turning under a ring-shaped mask), so nothing is painted again, and `tests/e2e/core.mjs` checks what runs.
+Still keeps the lights in place, as animations being off, the system asking for less motion and the
+launcher's own animations being off do; Off takes it all away, as the "use as little memory as possible"
+profile does. "Turn glow on or off" (a command in the launcher, and Glow in the menu) switches it, and back
+to how it was. Shortcuts show as keycaps, one per key, wherever they're shown.
 
 ### YouTube's ads
 

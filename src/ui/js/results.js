@@ -1,7 +1,7 @@
 // Bifrost browser UI — the result list shared by the launcher and the address bar, the search
 // requests behind it, and what happens when a result is chosen.
 import { S, emit, activeTab, setting, tabById, accelFor } from './state.js';
-import { h, highlight, displayUrl, faviconEl, copyText } from './util.js';
+import { h, highlight, displayUrl, faviconEl, copyText, keycaps } from './util.js';
 import { icon, ICONS } from './icons.js';
 import { toast } from '/_/common/dialogs.js';
 import * as T from './tabs.js';
@@ -134,7 +134,7 @@ export class ResultList {
     if (it.tab && it.type !== 'tab' && it.type !== 'command' && setting('launcher.switchToOpenTab') !== false) meta.append(h('span.r-flag.flag', { title: 'Already open: switches to that tab' }, icon('external')));
     if (it.type === 'command') {
       const acc = accelFor(it.command);
-      if (acc) meta.append(h('kbd', null, acc));
+      if (acc) meta.append(keycaps(acc));
     } else if (it.type !== 'suggestion' && look.showBadges !== false) {
       const badge = (it.type === 'tab' && look.tabBadge) || (it.type === 'remote' && it.device ? 'On ' + it.device : '') || BADGE[it.type] || '';
       meta.append(h('span.r-badge.badge', null, badge));
@@ -226,7 +226,7 @@ function iconFor(it, favicons = 'browser') {
 }
 
 function commandIcon(it) {
-  const byId = { newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', toggleAnimations: 'sparkle', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
+  const byId = { newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', toggleAnimations: 'sparkle', toggleGlow: 'orbit', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
   const name = byId[it.command] || CMD_ICON[it.category] || 'bolt';
   return ICONS[name] ? name : 'bolt';
 }

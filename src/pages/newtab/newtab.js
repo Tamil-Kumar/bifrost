@@ -1,7 +1,7 @@
 // Bifrost — the start page: clock, search, and Speed Dial tiles from a bookmark folder.
 import {
   boot, wb, h, icon, get, set, command, openUrl, showMenu, popover, dialog, confirmDialog, toast,
-  hostOf, hashColor, displayUrl, segmented, switchEl, page, closePopovers,
+  hostOf, hashColor, displayUrl, segmented, switchEl, page, closePopovers, keycaps,
 } from '/_/common/page.js';
 import { renderModules, dataChanged, modulesDialog } from './modules.js';
 
@@ -149,7 +149,7 @@ function applyOptions() {
   }
   const map = window.WBDefaults.shortcutMap(page.settings);
   const acc = (map.launcher || [])[0];
-  $('search-keys').replaceChildren(...(acc ? [h('kbd', null, acc)] : []));
+  $('search-keys').replaceChildren(...(acc ? [keycaps(acc)] : []));
 }
 
 // ----------------------------------------------------------------- tiles

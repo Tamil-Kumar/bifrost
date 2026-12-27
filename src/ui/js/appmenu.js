@@ -150,6 +150,7 @@ export function appMenu(anchor) {
       { label: 'Customize…', icon: 'sliders', action: cmd('openSettings', { section: 'appearance' }) },
     ] },
     { label: 'Animations', icon: 'sparkle', toggle: true, checked: setting('animations.enabled'), accel: accelFor('toggleAnimations'), action: cmd('toggleAnimations') },
+    { label: 'Glow', icon: 'orbit', toggle: true, checked: setting('appearance.glow') !== 'off', accel: accelFor('toggleGlow'), action: cmd('toggleGlow') },
     { label: 'Vim keys', icon: 'vim', toggle: true, checked: setting('keyboard.vim.enabled'), accel: accelFor('toggleVim'), action: cmd('toggleVim') },
     '-',
     item('Customize toolbar and sidebar…', 'layout', 'customizeLayout'),

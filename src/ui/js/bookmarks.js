@@ -1,6 +1,6 @@
 // Bifrost browser UI — the bookmarks bar, the star button's bookmark editor, and "bookmark these tabs".
 import { on, emit, activeTab, setting } from './state.js';
-import { h, faviconEl, isNewTab, displayUrl, debounce, animate, anim } from './util.js';
+import { h, faviconEl, isNewTab, displayUrl, debounce, animate, anim, keycaps } from './util.js';
 import { icon } from './icons.js';
 import { showMenu, popover } from './menus.js';
 import { promptDialog, confirmDialog, dialog, toast } from './prompts.js';
@@ -67,7 +67,7 @@ async function renderBar() {
     other.addEventListener('click', () => folderItems(OTHER).then((items) => showMenu(items, { anchor: other, side: 'bottom', align: 'end' })));
     other.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); otherMenu({ x: e.clientX, y: e.clientY }); });
   }
-  const empty = !barItems.length ? h('span.bm-empty', null, 'Bookmarks you add to the bar show up here. Press ', h('kbd', null, 'Ctrl+D'), ' to bookmark a page.') : null;
+  const empty = !barItems.length ? h('span.bm-empty', null, 'Bookmarks you add to the bar show up here. Press ', keycaps('Ctrl+D'), ' to bookmark a page.') : null;
   barEl.replaceChildren(...[h('div.bm-items', null, empty, els), more, other].filter(Boolean));
   requestAnimationFrame(() => fitBar(els, more));
   // The bar was just turned on: its items arrive one after another.

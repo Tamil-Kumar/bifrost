@@ -14,6 +14,7 @@ import * as Tr from '/_/common/translate.js';
 
 const wb = window.wb;
 const set = (path, value) => wb.invoke('settings:set', path, value).catch((e) => toast({ text: e.message, iconName: 'warn' }));
+let glowWas = '';   // (what Glow was before "Turn glow on or off" put it out)
 
 // Internal pages open once per window: an existing tab is reused.
 export function openInternal(host, hash = '') {
@@ -332,6 +333,15 @@ export function run(id, args = {}) {
       const on = !setting('animations.enabled');
       set('animations.enabled', on);
       toast({ text: on ? 'Animations are on' : 'Animations are off', iconName: 'sparkle', timeout: 1800 });
+      return;
+    }
+    // (back on, it's as it was before it went off: moving, or still)
+    case 'toggleGlow': {
+      const was = setting('appearance.glow');
+      const next = was === 'off' ? (glowWas || 'moving') : 'off';
+      if (was !== 'off') glowWas = was;
+      set('appearance.glow', next);
+      toast({ text: next === 'off' ? 'Glow is off' : 'Glow is on', iconName: 'orbit', timeout: 1800 });
       return;
     }
     case 'cycleTheme': {
