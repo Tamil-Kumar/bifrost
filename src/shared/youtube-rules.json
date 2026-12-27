@@ -20,7 +20,7 @@
   "ask": {
     "requests": ["/youtubei/v1/player*", "/youtubei/v1/get_watch*"],
     "path": "^/youtubei/v1/(player|get_watch)$",
-    "params": ["eAFgAQ", "8AUB"],
+    "params": ["eAFgAQ", "eAE"],
     "leave": [12],
     "ads": ["adPlacements", "adSlots", "playerAds"]
   },

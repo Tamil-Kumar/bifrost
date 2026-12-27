@@ -58,7 +58,7 @@ try {
 // Its pages, opened one after another: does each come up, with nothing said about it?
 try {
   let bad = 0, n = 0; const URLS = ['https://www.youtube.com/', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', 'https://www.youtube.com/results?search_query=tea', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', 'https://www.youtube.com/@Blender', 'https://www.youtube.com/playlist?list=PLa1F2ddGya_-UvuAqHAksYnB0qL9yWDO6'];
-  await t.main(() => { const { compile } = global.__require('./youtube-edit'); const base = JSON.parse(JSON.stringify(global.__require('../shared/youtube-rules.json'))); base.version = ++global.__v; global.__bifrost.youtubeRules.use(compile(base), true); global.__bifrost.settings.set('privacy.adblock.youtubeSkip', true); });
+  await t.main(() => { const { compile } = global.__require('./youtube-edit'); const base = JSON.parse(JSON.stringify(global.__require('../shared/youtube-rules.json'))); global.__v = (global.__v || base.version) + 1; base.version = global.__v; global.__bifrost.youtubeRules.use(compile(base), true); global.__bifrost.settings.set('privacy.adblock.youtubeSkip', true); });
   for (let i = 0; i < Number(process.env.PAGES || 60); i++) {
     const url = URLS[i % URLS.length];
     const r = await t.main(async ({ app, BrowserWindow }, url) => {

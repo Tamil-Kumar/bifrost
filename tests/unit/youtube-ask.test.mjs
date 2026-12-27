@@ -40,7 +40,7 @@ function youtube({ ads = true, refuses = [], ignores = [], unplayable = [] } = {
     Y.asked.push(way);
     const a = { playabilityStatus: { status: 'OK' }, videoDetails: { videoId: r.videoId, title: 'A "playerAds" talk: \\"adSlots\\":[{' }, streamingData: {}, playerConfig: { audioConfig: { loudnessDb: 1 } } };
     if (unplayable.includes(r.videoId) || Y.refuses.has(way)) return { code: 200, text: JSON.stringify(wrap({ playabilityStatus: { status: 'UNPLAYABLE', reason: 'This content isn’t available' } }, o)) };
-    if (way === 'first') a.playerConfig.audioConfig.muteOnStart = true;
+    if (way !== 'plain') a.playerConfig.audioConfig.muteOnStart = true;
     if (ads && (way === 'plain' || Y.ignores.has(way))) Object.assign(a, { adPlacements: [{ adPlacementRenderer: {} }], adSlots: [{ adSlotRenderer: {} }] });
     return { code: 200, text: JSON.stringify(wrap(a, o)) };
   };

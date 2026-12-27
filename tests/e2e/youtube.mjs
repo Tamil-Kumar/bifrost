@@ -45,12 +45,12 @@ const SEQUENCE = { entries: [reel('r1'), reel('r-ad', true), reel('r2')], contin
 // stream it then holds back for HOLD ms, played or not; without, when it's asked for none in a way it honors. YT: how it answers, and what
 // it was asked.
 const HOLD = 6000;
-const WAYS = { first: '78016001', second: 'f00501' };
+const WAYS = { first: '78016001', second: '7801' };
 const YT = { ads: true, refuses: [], ignores: [], dry: [], asked: [], streams: [] };
 const reset = (more = {}) => Object.assign(YT, { ads: true, refuses: [], ignores: [], dry: [], asked: [] }, more);
 const dataFor = (video, way, more = {}) => {
   const n = YT.streams.push({ way, ads: YT.ads && (way === 'plain' || way === 'page' || YT.ignores.includes(way)) }) - 1;
-  const d = { responseContext: {}, playabilityStatus: { status: 'OK' }, streamingData: { url: '/videoplayback?n=' + n }, n, playerConfig: Object.assign({ audioConfig: way === 'first' ? { loudnessDb: 1, muteOnStart: true } : { loudnessDb: 1 } }, more), videoDetails: { videoId: video, title: 'A video' } };
+  const d = { responseContext: {}, playabilityStatus: { status: 'OK' }, streamingData: { url: '/videoplayback?n=' + n }, n, playerConfig: Object.assign({ audioConfig: WAYS[way] ? { loudnessDb: 1, muteOnStart: true } : { loudnessDb: 1 } }, more), videoDetails: { videoId: video, title: 'A video' } };
   if (YT.streams[n].ads) Object.assign(d, { adPlacements: PLAYER_DATA.adPlacements, playerAds: PLAYER_DATA.playerAds, adSlots: PLAYER_DATA.adSlots });
   return YT.refuses.includes(way) ? { playabilityStatus: { status: 'UNPLAYABLE', reason: 'This content isn’t available' } } : d;
 };
