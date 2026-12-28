@@ -261,7 +261,7 @@ function register() {
   ipc.handle('watch:drop', 'ui', (event, id) => watcher().drop(id));
   ipc.handle('watch:set', W, (event, id, patch) => watcher().set(id, patch || {}));
   ipc.handle('watch:remove', W, (event, id) => watcher().remove(id));
-  ipc.handle('watch:undo', W, () => watcher().undoRemove());
+  ipc.handle('watch:undo', W, (event, id) => watcher().undoRemove(id));
   // (from the Watching page: only while its window is the one in front)
   ipc.handle('watch:seen', W, (event, id) => { const ctl = guests.ownerOf(event.sender); return ctl && !ctl.win.isFocused() ? false : watcher().seen(id); });
   ipc.handle('watch:now', W, (event, id) => watcher().now(id));

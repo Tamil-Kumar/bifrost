@@ -104,7 +104,7 @@
   const HOW_MANY = '\\d[\\d.,]*\\+? ?(?:[kmb]\\b|thousand|million|billion)?\\+?';
   const COUNT = new RegExp(`\\b\\d+ points? (?=by\\b)|\\b${HOW_MANY} people's carts\\b|\\b${HOW_MANY}(?: [a-z]+)? ${COUNTED}\\b|\\b${COUNTED} ?[:(]? ?${HOW_MANY}\\)?|\\(${HOW_MANY}\\)`, 'g');
   // ("Jane Doe57": how many comments, stuck to a name; "discuss": none yet)
-  const countless = (n) => n.replace(/^\d+(?:\.\d+)? ?[kmb]$/, N).replace(/(\p{L}{4})\d{1,5}$/u, `$1${N}`).replace(/(^|\| )discuss$/, `$1${N}`).replace(COUNT, N).replace(SECONDS, T);
+  const countless = (n) => n.replace(/^\d+(?:\.\d+)? ?[kmb]$/, N).replace(/(\p{L}{4}|(?:\d|[ap]m) (?:utc|gmt|[ecmp][sd]?t))\d{1,5}$/u, `$1${N}`).replace(/(^|\| )discuss$/, `$1${N}`).replace(COUNT, N).replace(SECONDS, T);
 
   // What kind of line it is: its words, with any number, age, date or made-up code for the ones in it.
   const shape = (s) => ageless(norm(s), true).replace(TOGO, T).replace(/\b(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{6,}\b/g, N).replace(/\d+(?:[.,:]\d+)*/g, N);
@@ -305,6 +305,18 @@
       added: fresh.filter((j) => !usedB.has(j)).map((j) => ({ text: b.lines[j], place: placeOf(b, j), after: afterB(j) })),
       removed: gone.filter((i) => !usedA.has(i)).map((i) => ({ text: a.lines[i], place: placeOf(a, i), after: afterA(i) })),
     };
+    if (page) {
+      // Numbers with nothing said of them, one of many in the same place: a price among those of things a shop picks afresh
+      // each time, how many voted for each of a list. (What they belong to is a line of its own, and told when it's new.)
+      const only = (t) => /^[^\p{L}]*\d[^\p{L}]*$/u.test(t), many = new Map();
+      for (const s of [a, b]) { const at = new Map(); s.lines.forEach((_, i) => { const p = placeOf(s, i); at.set(p, (at.get(p) || 0) + 1); }); for (const [p, n] of at) many.set(p, Math.max(many.get(p) || 0, n)); }
+      const listed = (l) => (many.get(l.place) || 0) >= 3;
+      out.added = out.added.filter((l) => !(only(l.text) && listed(l)));
+      out.removed = out.removed.filter((l) => !(only(l.text) && listed(l)));
+      const ticks = out.pairs.filter((p) => listed(p) && /^\d+$/.test(p.from) && /^\d+$/.test(p.to) && Math.abs(p.to - p.from) <= Math.max(3, p.from * 0.02));
+      if (ticks.length) out.pairs = out.pairs.filter((p) => !(ticks.includes(p) && ticks.filter((q) => q.place === p.place).length > 1));
+      if (!out.pairs.length && !out.added.length && !out.removed.length) return null;
+    }
     const n = gone.length + fresh.length;
     out.big = n > 30 && n > (a.lines.length + b.lines.length) * 0.5;
     return out;

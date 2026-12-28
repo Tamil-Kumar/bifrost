@@ -32,6 +32,7 @@ class Watcher extends EventEmitter {
     this.running = null;         // the id being looked at
     this.asleep = false;
     this.shown = new Map();      // notifications still up
+    this.removed = new Map();    // the last ones removed, for Undo
   }
 
   // ------------------------------------------------------------ what's watched
@@ -76,7 +77,7 @@ class Watcher extends EventEmitter {
   }
   get enabled() { return ctx.settings.get('watching.enabled') !== false; }
   get(id) { this.init(); return this.all.get(Number(id)) || null; }
-  save(w) { if (ctx.quitting || !this.all.has(w.id)) return; const { id, created, url, unseen, busy, asked, nudged, ...data } = w; this.q.save.run(JSON.stringify(data), url, id); }
+  save(w) { if (ctx.quitting || !this.all.has(w.id)) return; const { id, created, url, unseen, busy, asked, nudged, ...data } = w; if (data.state === 'offline') data.state = 'ok'; this.q.save.run(JSON.stringify(data), url, id); }
   baseOf(w) { const r = this.q.base.get(w.id); try { return JSON.parse(r.base) || {}; } catch { return {}; } }
   saveBase(w, base) { if (!ctx.quitting && this.all.has(w.id)) this.q.saveBase.run(JSON.stringify(base), w.id); }
 
@@ -137,7 +138,7 @@ class Watcher extends EventEmitter {
   file(guest, ctl) {
     if (ctl.isPrivate) return { isPrivate: true };
     const url = guest.getURL();
-    const t = { id: this.nextTrial++, url, title: tidy(guest.getTitle()) || decodeURIComponent(url.split('/').pop() || hostOf(url)), kind: 'file', wcId: guest.id };
+    const t = { id: this.nextTrial++, url, title: tidy(guest.getTitle()) || url.split(/[?#]/)[0].split('/').pop() || hostOf(url), kind: 'file', wcId: guest.id };
     this.trials.set(t.id, t);
     t.first = this.first(t);
     return { id: t.id, kind: 'file', title: t.title, url, text: '', lines: 0 };
@@ -246,13 +247,14 @@ class Watcher extends EventEmitter {
     this.q.del.run(w.id);
     for (const [k, n] of this.shown) if (n.watch === w.id) { try { n.close(); } catch { /* gone */ } this.shown.delete(k); }
     this.tellWindows(); this.plan();
-    this.removed = back;
+    this.removed.set(w.id, back);
+    if (this.removed.size > 20) this.removed.delete(this.removed.keys().next().value);
     return true;
   }
-  // (the last one removed, back as it was)
-  undoRemove() {
-    const back = this.removed;
-    this.removed = null;
+  // (one that was removed, back as it was)
+  undoRemove(was) {
+    const back = this.removed.get(Number(was));
+    this.removed.delete(Number(was));
     if (!back) return null;
     const { id, created, url, ...data } = back.w;
     const row = this.q.add.get(created, url, JSON.stringify(data), back.base);
@@ -348,7 +350,7 @@ class Watcher extends EventEmitter {
     const t = ctx.registry.allTabs().find((x) => x.tab.wcId != null && pageOf(x.tab.url) === at && !x.tab.discarded);
     const guest = t && webContents.fromId(t.tab.wcId);
     if (!guest || guest.isDestroyed()) return { closed: true };
-    const got = await L.ask(guest, 'look', w.pick ? [w.pick] : null, true).catch(() => null);
+    const got = await L.within(L.ask(guest, 'look', w.pick ? [w.pick] : null, true), 8000);
     return got ? Object.assign(got, { status: 200 }) : { closed: true };
   }
 
@@ -424,6 +426,7 @@ class Watcher extends EventEmitter {
       const base = this.baseOf(w);
       if (w.every !== 0 && !online()) { this.offline(w); return; }
       const got = await this.look(w, base);
+      if (!this.all.has(w.id)) return;
       if (got.stopped) { this.later(w, 30e3); return; }
       const why = this.whyNot(w, base, got);
       if (why) { await this.trouble(w, why, base); return; }
@@ -446,6 +449,7 @@ class Watcher extends EventEmitter {
       // Something is different. Again, from the start, before anything is said of it.
       await nap(pace(w.every === 0 ? 2500 : w.every === 1 ? 3500 : 7000));
       const again = await this.look(w, base);
+      if (!this.all.has(w.id)) return;
       if (again.stopped || this.whyNot(w, base, again)) { this.later(w, MIN); this.save(w); return; }
       const two = this.judge(w, base, again);
       if (!two.turn) { this.calm(w, base, again); this.quieten(w, one.hit, again); return; }
@@ -539,7 +543,7 @@ class Watcher extends EventEmitter {
     this.notify(w, W.tell(hit).join('\n'), id);
   }
 
-  offline(w) { w.state = 'offline'; this.later(w, 45e3); this.save(w); }
+  offline(w) { w.state = 'offline'; this.later(w, 45e3); }
   async trouble(w, why, base) {
     const now = Date.now();
     if (why === 'closed') { if (w.state !== 'closed') { w.state = 'closed'; w.since = now; } w.next = now + pace(15e3); this.save(w); return; }
@@ -590,6 +594,7 @@ class Watcher extends EventEmitter {
     n.watch = w.id;
     const key = `${w.id}:${changeId}`;
     this.shown.set(key, n);
+    if (this.shown.size > 60) this.shown.delete(this.shown.keys().next().value);
     n.on('click', () => { this.shown.delete(key); this.open(w.id, changeId).catch(() => {}); });
     n.on('close', () => this.shown.delete(key));
     n.on('failed', (_e, err) => { this.shown.delete(key); console.warn('[watch] a notification didn’t show:', err); toast(); });
@@ -611,15 +616,18 @@ class Watcher extends EventEmitter {
     const again = () => ctl.request('open-watched', { url: w.url, reload: true }, 20000).catch(() => null);
     if (w.kind === 'file') { if (got.there) await again(); return true; }
     let c = null;
-    const row = changeId ? this.q.change.get(Number(changeId)) : this.q.changes.all(w.id, 1)[0];
+    const row = changeId ? this.q.change.get(Number(changeId)) : null;
     try { c = row ? JSON.parse(row.data) : null; } catch { c = null; }
     const lines = c ? [...(c.pairs || []).map((p) => p.to), ...(c.added || []).map((l) => l.text), ...(c.line ? [c.line] : []), ...(c.type === 'top' ? [c.text] : c.type === 'number' ? [c.to] : [])].slice(0, 40) : [];
     const theme = require('../shared/themes').resolve(ctx.settings.get('appearance'), { systemDark: require('electron').nativeTheme.shouldUseDarkColors });
     const look = { color: theme.accent || theme.mauve, glow: ctx.settings.get('appearance.glow') !== 'off', moves: ctx.settings.get('animations.enabled') !== false };
-    // (its tab has been open all along: what you've done in it is kept when it says so already, or changes by itself)
+    // (its tab has been open all along: what you've done in it is kept when it's from after what changed, says so already, or
+    // changes by itself. Not when it's one Bifrost can't read any more: you're to see what it says now)
     if (got.there) {
-      if (w.every === 0) { await L.ask(guest, 'show', w.pick, lines, look).catch(() => null); return true; }
-      if (lines.length && await L.ask(guest, 'show', w.pick, lines, Object.assign({ only: true }, look)).catch(() => null)) return true;
+      const light = (o) => L.within(L.ask(guest, 'show', w.pick, lines, Object.assign({}, look, o)), 4000);
+      const current = w.every === 0 || (['ok', 'restless', 'offline'].includes(w.state) && (w.changed || 0) < (await L.within(L.ask(guest, 'since'), 4000) || 0));
+      if (current) { await light(); return true; }
+      if (lines.length && await light({ only: true })) return true;
       await again();
     }
     // (there's nothing to light up when it's all gone, nor on a page that draws its words as a picture)

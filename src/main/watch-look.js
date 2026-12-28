@@ -3,7 +3,7 @@
 // sign-ins, your ad blocker and your styles, so what's read is what you'd see. It makes no sound, opens nothing, asks
 // nothing, saves nothing, isn't in your history, and is gone as soon as it's been read. The hard part is knowing when it's
 // all there: pages put themselves together over seconds, and half of one read too soon looks like news.
-const { WebContentsView } = require('electron');
+const { WebContentsView, webContents } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -13,8 +13,10 @@ const ctx = require('./context');
 const PRELOAD_TAB = path.join(__dirname, '..', 'preload', 'tab.js');
 const WORLD = 1015;
 const TEST = process.env.BIFROST_TEST === '1';
-const POLL = 400, MOST = 45000;
+const POLL = 400;
 const nap = (ms) => new Promise((r) => setTimeout(r, ms));
+// (a page that's stuck answers nothing, ever: it's not waited for)
+const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), nap(ms).then(() => null)]);
 
 // The part of it that runs in the page (preload/watch.js), there and in the tab you pick in.
 let script = null;
@@ -68,29 +70,33 @@ function close(wc) {
   const id = wc.id;
   try { wc.debugger.detach(); } catch { /* gone */ }
   try { wc.close(); } catch { /* gone */ }
+  setTimeout(() => { try { if (!wc.isDestroyed()) { if (ownProcess(wc)) wc.forcefullyCrashRenderer(); wc.close(); } } catch { /* gone */ } }, 3000).unref();
   if (ctx.adblock) ctx.adblock.forget(id);
   require('./predictor').finish(id);
   setTimeout(() => out.delete(id), 5000).unref();
 }
 
-// Behind whatever you're doing: its process gives way to all others (unless it's one a tab of yours is in too).
+// Its process, when no tab of yours is in it too.
+function ownProcess(wc) {
+  const pid = wc.getOSProcessId();
+  return pid && !webContents.getAllWebContents().some((o) => o !== wc && !o.isDestroyed() && o.getOSProcessId() === pid) ? pid : 0;
+}
+// Behind whatever you're doing: it gives way to all others.
 function giveWay(wc) {
-  try {
-    const pid = wc.getOSProcessId(), { webContents } = require('electron');
-    if (pid && !webContents.getAllWebContents().some((o) => o !== wc && !o.isDestroyed() && o.getOSProcessId() === pid)) os.setPriority(pid, os.constants.priority.PRIORITY_BELOW_NORMAL);
-  } catch { /* as it is */ }
+  try { const pid = ownProcess(wc); if (pid) os.setPriority(pid, os.constants.priority.PRIORITY_BELOW_NORMAL); } catch { /* as it is */ }
 }
 
 // picks: the parts to read ([null]: all of the page). was: how each was last time (hashes: watch-text.js), so one that's the
 // same needs no waiting, and one that isn't gets time to become what it was. size: about how much there was on the page.
+// most: how long it may take.
 // Answers { status, url, title, password, page, reads: [{ part, gone, near, top }] }, or { error }, or { file }.
-async function look(url, { picks = [null], was = [], size = 0, width = 1280, height = 900, stopped = () => false } = {}) {
+async function look(url, { picks = [null], was = [], size = 0, width = 1280, height = 900, most = 45000, stopped = () => false } = {}) {
   hook();
   const began = Date.now(), whole = !picks[0];
   const st = { there: false, status: 0, error: 0, ready: 0, loaded: 0, file: null };
   let wc = null;
   try {
-    wc = await open(width, height, (x) => { wc = x; });
+    if (!await within(open(width, height, (x) => { wc = x; }), 15000)) return { error: -1000, url };
     const ua = require('./useragent');
     wc.on('did-start-navigation', (e) => { if (e.isMainFrame && !e.isSameDocument) { ua.applyForUrl(wc, e.url); st.ready = 0; st.loaded = 0; } });
     wc.on('did-navigate', (_e, _u, code) => { st.there = true; st.status = code || 0; st.error = 0; giveWay(wc); });
@@ -109,9 +115,9 @@ async function look(url, { picks = [null], was = [], size = 0, width = 1280, hei
       if (st.file) return { file: st.file };
       if (st.error || wc.isDestroyed()) { if (TEST) console.warn('[watch] look: error', st.error, st.why, url); return { error: st.error || -1000, url }; }
       const now = Date.now();
-      if (now - began > MOST) { if (!st.ready) return { error: -118, url }; break; }
+      if (now - began > most) { if (!st.ready) return { error: -118, url }; break; }
       if (!st.ready) continue;
-      const r = await ask(wc, 'ready', whole ? null : picks);
+      const r = await within(ask(wc, 'ready', whole ? null : picks), 6000);
       if (!r) continue;
       const sig = whole ? String(r.sig) : r.parts.join();
       same = sig === last ? same + 1 : 0;
@@ -128,7 +134,7 @@ async function look(url, { picks = [null], was = [], size = 0, width = 1280, hei
       if (!there && same >= 3 && since > (whole ? 7000 : 6000)) break;
       if (!there && age > 22000) break;
     }
-    const got = await ask(wc, 'look', whole ? null : picks);
+    const got = await within(ask(wc, 'look', whole ? null : picks), 10000);
     if (!got) return { error: st.error || -118, url };
     if (whole) await frames(wc, got.page);
     return Object.assign(got, { status: st.status, took: Date.now() - began });
@@ -158,7 +164,7 @@ async function frames(wc, page) {
 // A file (a PDF, a picture, a spreadsheet): what's in it isn't read, only whether it's the same one.
 async function lookAtFile(url) {
   try {
-    const res = await ctx.mainSession.fetch(url, { cache: 'no-cache', signal: AbortSignal.timeout(60000) });
+    const res = await ctx.mainSession.fetch(url, { cache: 'no-cache', credentials: 'include', signal: AbortSignal.timeout(60000) });
     if (!res.ok) return { status: res.status, url: res.url, title: '' };
     const type = (res.headers.get('content-type') || '').split(';')[0].trim();
     const sum = crypto.createHash('sha256');
@@ -171,4 +177,4 @@ async function lookAtFile(url) {
   }
 }
 
-module.exports = { look, lookAtFile, ask, WORLD };
+module.exports = { look, lookAtFile, ask, within, WORLD };

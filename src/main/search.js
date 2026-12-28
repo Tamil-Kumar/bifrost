@@ -17,9 +17,10 @@ class SearchService {
     this.visitIndex = new Map();
     this.bookmarks = null;
     this.cache = {};
-    this.commands = COMMANDS.filter((c) => !/^(tab[1-8]|workspace[1-9])$/.test(c.id)).map((c) => E.prep({ id: c.id, title: c.title, category: c.category, url: '', keys: c.keys }));
-    // Commands match on their names; in the palette (after ">") their category counts too ("tabs", "page").
-    for (const c of this.commands) { c.tl = c.title.toLowerCase(); c.palette = Object.assign({}, c, { tl: (c.title + ' ' + c.category).toLowerCase() }); }
+    this.commands = COMMANDS.filter((c) => !/^(tab[1-8]|workspace[1-9])$/.test(c.id)).map((c) => E.prep({ id: c.id, title: c.title, words: c.words, category: c.category, url: '', keys: c.keys }));
+    // Commands match on their names (and a few on other words for them); in the palette (after ">") their category counts too
+    // ("tabs", "page").
+    for (const c of this.commands) { c.tl = `${c.title} ${c.words}`.trim().toLowerCase(); c.palette = Object.assign({}, c, { tl: `${c.tl} ${c.category.toLowerCase()}` }); }
     this.withMacros = null;   // (the commands and your macros, made ready again when those change)
     this.historySize = 0;
     // Bookmarks whose address sends you on somewhere else (mail.example.com → its inbox, a sign-in page and

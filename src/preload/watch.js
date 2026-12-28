@@ -554,6 +554,7 @@
       return state();
     },
     size: () => [innerWidth, innerHeight],
+    since: () => performance.timeOrigin,
     type: () => document.contentType || 'text/html',
     page: () => { const r = whole(); return Object.assign(out(r), { url: location.href, title: document.title }); },
     // Whether it's ready to be read: how much there is so far, and each of the parts (0: not there). What ticks on by itself

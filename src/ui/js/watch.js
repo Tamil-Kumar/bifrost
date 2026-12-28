@@ -161,7 +161,7 @@ async function lookNow(w) {
 }
 async function remove(w) {
   if (!await wb.invoke('watch:remove', w.id).catch(() => null)) return;
-  toast({ text: `Stopped watching ${W.clip(w.title, 40)}`, iconName: 'bell', timeout: 7000, actions: [{ label: 'Undo', action: () => wb.invoke('watch:undo').catch(() => {}) }] });
+  toast({ text: `Stopped watching ${W.clip(w.title, 40)}`, iconName: 'bell', timeout: 7000, actions: [{ label: 'Undo', action: () => wb.invoke('watch:undo', w.id).catch(() => {}) }] });
 }
 // (its page first, in front, then the part of it)
 export async function again(id) {

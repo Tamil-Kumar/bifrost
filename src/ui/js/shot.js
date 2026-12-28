@@ -373,7 +373,7 @@ async function finish(c, { copy = false, save = false }) {
 }
 // Says what became of it, with the way to its file.
 export function kept(r, copy = true) {
-  const text = !copy ? 'Screenshot saved' : r.copied ? (r.file ? 'Screenshot copied and saved' : 'Screenshot copied') : r.file ? 'Screenshot saved (it couldn’t be copied)' : 'The screenshot couldn’t be copied';
+  const text = r.failed ? 'Screenshot copied, but it couldn’t be saved in Pictures' : !copy ? 'Screenshot saved' : r.copied ? (r.file ? 'Screenshot copied and saved' : 'Screenshot copied') : r.file ? 'Screenshot saved (it couldn’t be copied)' : 'The screenshot couldn’t be copied';
   toast({ text, iconName: 'camera', timeout: 6000, actions: r.file ? [{ label: 'Open', action: () => wb.invoke('screenshot:open', r.file, false) }, { label: 'Show', action: () => wb.invoke('screenshot:open', r.file, true) }] : [] });
 }
 

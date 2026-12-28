@@ -29,7 +29,7 @@ async function lookAll() {
 }
 async function stop(w) {
   if (!await call('remove', w.id)) return;
-  toast({ text: `Stopped watching ${W.clip(w.title, 50)}`, iconName: 'bell', timeout: 8000, actions: [{ label: 'Undo', action: () => call('undo') }] });
+  toast({ text: `Stopped watching ${W.clip(w.title, 50)}`, iconName: 'bell', timeout: 8000, actions: [{ label: 'Undo', action: () => call('undo', w.id) }] });
 }
 async function rename(w) {
   const name = await promptDialog({ title: 'What to call it', value: w.title, ok: 'Save' });

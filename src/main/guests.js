@@ -1152,19 +1152,28 @@ async function keepShot(guest, { png, copy = true, save = true } = {}) {
     } catch (e) { console.warn('[screenshot] not copied:', e.message); }
   }
   if (save || !copied) {
-    const dir = screenshotDir();
-    fs.mkdirSync(dir, { recursive: true });
-    let host = 'page';
-    try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
-    const name = `${host.replace(/[^\w.-]+/g, '_')} ${stamp}`;
-    file = path.join(dir, name + '.png');
-    for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${name} (${i}).png`);   // (two in a second)
-    await fs.promises.writeFile(file, bytes);
+    try { file = await saveShot(guest, bytes); } catch (e) {
+      // (no room for it, or a folder that can't be written to: the copy is still good)
+      if (!copied) throw e;
+      console.warn('[screenshot] not saved:', e.message);
+      return { file: null, copied, failed: true };
+    }
   }
   return { file, copied };
+}
+async function saveShot(guest, bytes) {
+  const dir = screenshotDir();
+  fs.mkdirSync(dir, { recursive: true });
+  let host = 'page';
+  try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
+  const name = `${host.replace(/[^\w.-]+/g, '_')} ${stamp}`;
+  let file = path.join(dir, name + '.png');
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${name} (${i}).png`);   // (two in a second)
+  await fs.promises.writeFile(file, bytes);
+  return file;
 }
 // All at once, with nothing asked (a macro's step).
 async function screenshot(guest, { full = false, bg = null } = {}) {

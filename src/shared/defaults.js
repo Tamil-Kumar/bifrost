@@ -618,7 +618,7 @@
     ['screenshotPage', 'Take a screenshot of the whole page', 'Page', []],
     ['pictureInPicture', 'Picture-in-picture', 'Page', []],
     ['zap', 'Zap something: take it out of this site for good', 'Page', ['Alt+Shift+Z']],
-    ['watchPage', 'Watch this page: tell me when it changes', 'Page', ['Alt+Shift+W']],
+    ['watchPage', 'Watch this page: tell me when it changes', 'Page', ['Alt+Shift+W'], 'notify alert monitor track'],
     ['mediaPlayPause', 'Play or pause what’s playing', 'Media', []],
     ['mediaNext', 'Skip to the next one (or 10 seconds on)', 'Media', []],
     ['mediaPrev', 'Back to the previous one (or 10 seconds back)', 'Media', []],
@@ -659,7 +659,7 @@
     ['openTabHistory', 'Your tabs as they were', 'Pages', []],
     ['openBookmarks', 'Bookmark manager', 'Pages', []],
     ['openDownloads', 'Downloads page', 'Pages', []],
-    ['openWatching', 'Pages you’re watching', 'Pages', []],
+    ['openWatching', 'Pages you’re watching', 'Pages', [], 'watched alerts'],
     ['openExtensions', 'Extensions', 'Pages', []],
     ['taskManager', 'Task manager', 'Tools', ['Shift+Escape']],
     ['clearData', 'Clear browsing data', 'Tools', ['Ctrl+Shift+Delete']],
@@ -670,7 +670,7 @@
     ['toggleAnimations', 'Turn animations on or off', 'Tools', []],
     ['toggleGlow', 'Turn glow on or off', 'Tools', []],
     ['cycleTheme', 'Next theme', 'Tools', []],
-  ].map(([id, title, category, keys]) => ({ id, title, category, keys }));
+  ].map(([id, title, category, keys, words = '']) => ({ id, title, category, keys, words }));   // (words: others the launcher finds it by)
 
   // Vim actions inside pages (handled by the tab preload) with default key sequences.
   const VIM_KEYS = {
