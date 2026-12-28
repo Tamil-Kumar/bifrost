@@ -249,6 +249,21 @@ function register() {
   ipc.handle('history:top', 'internal', (event, n) => ctx.db.topSites(n || 12));
   ipc.handle('history:recent', 'internal', (event, n) => ctx.db.recentHistory(n || 50));
 
+  // Your tabs as they were (tab-history.js): the History page's.
+  ipc.handle('tabs-then:list', ['history'], (event, text) => { ctx.tabHistory.init(); return ctx.tabHistory.list(text); });
+  ipc.handle('tabs-then:read', ['history'], (event, id) => ctx.tabHistory.read(id));
+  ipc.handle('tabs-then:remove', ['history'], (event, id) => ctx.tabHistory.remove(id));
+  // Back again: all of one of them, one window of it, or one space; missing in this window, where they were, or as a window
+  // of its own.
+  ipc.handle('tabs-then:bring', ['history'], async (event, { id, window: wi = null, space: si = null, to = 'here' } = {}) => {
+    const state = ctx.tabHistory.read(id);
+    if (!state) return null;
+    const wins = state.windows.filter((_, i) => wi == null || i === wi).map((w) => ({ spaces: w.spaces.filter((_, i) => si == null || i === si) }));
+    if (to === 'window') { for (const w of wins) windows.create({ restoreState: ctx.tabHistory.windowState(w) }); return { windows: wins.length }; }
+    const own = ctlOf(event), ctl = own && !own.isPrivate ? own : ctx.registry.lastFocused({ private: false });
+    return ctl ? ctl.request('bring-tabs', { spaces: wins.flatMap((w) => w.spaces) }, 15000) : null;
+  });
+
   // ---------------------------------------------------------------- bookmarks
   ipc.handle('bookmarks:tree', 'internal', () => ctx.db.bookmarkTree());
   ipc.handle('bookmarks:children', 'internal', (event, id) => ctx.db.children(Number(id)));

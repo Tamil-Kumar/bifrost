@@ -124,6 +124,8 @@ jobs:
           suite light '' || bad=1
           # (Peek, the media player, the small window, zapping, macros, searching what pages said, skipping sponsors)
           suite extras '' || bad=1
+          # (video speed, screenshots, tabs as they were, links without their tracking)
+          suite tools '' || bad=1
           exit $bad
 
       - uses: actions/upload-artifact@v4

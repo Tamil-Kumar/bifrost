@@ -897,13 +897,14 @@ function sitesWidget() {
   const draw = async () => {
     const all = await wb.invoke('site:all').catch(() => ({}));
     const hosts = Object.keys(all).sort();
-    if (!hosts.length) { box.replaceChildren(h('p.status-line', null, 'Sites you give permissions, zoom levels or styles show up here.')); return; }
+    if (!hosts.length) { box.replaceChildren(h('p.status-line', null, 'Sites you give permissions, zoom levels, speeds or styles show up here.')); return; }
     box.replaceChildren(...hosts.map((host) => {
       const s = all[host];
       const tags = [];
       for (const [k, v] of Object.entries(s)) {
         if (k.startsWith('perm:')) tags.push(h('span.chip' + (v === 'allow' ? '.ok' : '.bad'), null, k.slice(5) + ': ' + v));
         else if (k === 'zoom') tags.push(h('span.chip', null, 'zoom ' + Math.round(Math.pow(1.2, v) * 100) + '%'));
+        else if (k === 'speed') tags.push(h('span.chip', null, 'speed ' + D.speedText(v)));
         else if (k === 'css') tags.push(h('span.chip.accent', null, 'custom style'));
         else if (k === 'httpAllowed') tags.push(h('span.chip', null, 'plain HTTP allowed'));
       }
@@ -998,6 +999,67 @@ function sponsorKinds() {
   };
   draw();
   return { el: box, update: draw };
+}
+
+// ------------------------------------------------------------ video speed
+const SPEED_KEYS = { slower: 'Slower', faster: 'Faster', normal: 'Normal speed', hold: 'Much faster while it’s held', back: 'Back a few seconds', forward: 'On a few seconds', frameBack: 'A frame back', frameForward: 'A frame on',
+  mark: 'Mark this spot', toMark: 'Back to the mark', loop: 'Repeat from the mark to here (or stop)', fullscreen: 'Full screen' };
+function speedKeys() {
+  const box = h('div');
+  let recording = null;
+  const label = (a) => { const p = a && D.parseAccelerator(a); return p ? D.chordToString(p) : ''; };
+  const defs = D.DEFAULTS.media.speed.map;
+  const draw = () => {
+    if (recording) return;
+    const map = get('media.speed.map') || {};
+    box.replaceChildren(...Object.keys(SPEED_KEYS).map((act) => {
+      const k = label(map[act]), same = k && Object.keys(SPEED_KEYS).find((x) => x !== act && label(map[x]) === k);
+      const chip = k ? h('span.kb-chip' + (same ? '.conflict' : ''), { title: same ? `Also “${SPEED_KEYS[same]}”` : '', dataset: { key: k } }, k, h('button', { type: 'button', title: 'No key', onclick: () => save('media.speed.map.' + act, '') }, icon('close'))) : h('span.kb-none', null, 'No key');
+      const add = h('button.kb-add', { type: 'button', dataset: { act } }, 'Change');
+      add.addEventListener('click', () => record(act, add));
+      const reset = map[act] !== defs[act] ? h('button.icon-btn.kb-reset', { type: 'button', title: 'Back to ' + label(defs[act]), onclick: () => save('media.speed.map.' + act, defs[act]) }, icon('rotate')) : null;
+      return h('div.kb-row', { dataset: { act } }, h('span.kb-title' + (reset ? '.changed' : ''), null, SPEED_KEYS[act]), h('div.kb-keys', null, chip, add, reset));
+    }));
+  };
+  // The next key, alone or with others, is the one. (Bifrost's own shortcuts are paused meanwhile.)
+  function record(act, btn) {
+    if (recording) recording.stop();
+    btn.classList.add('recording');
+    btn.textContent = 'Press a key…';
+    wb.send('kbd:capture', true);
+    const onKey = (e) => {
+      e.preventDefault(); e.stopPropagation();
+      if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return;
+      const c = D.eventToChord(e);
+      if (!c.code) return;
+      if (c.code === 'Escape') { stop(); return; }
+      const acc = [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', c.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
+      const other = boundTo(label(acc), '');
+      if (other) { toast({ text: `${label(acc)} is “${other.title}”: pick another`, iconName: 'warn', timeout: 4000 }); return; }
+      stop();
+      save('media.speed.map.' + act, acc);
+    };
+    function stop() { window.removeEventListener('keydown', onKey, true); window.removeEventListener('blur', stop); wb.send('kbd:capture', false); recording = null; draw(); }
+    window.addEventListener('keydown', onKey, true);
+    window.addEventListener('blur', stop);
+    recording = { stop };
+  }
+  draw();
+  return { el: box, update: draw };
+}
+// The speeds in the box, as one line of numbers.
+function speedPresets() {
+  const input = h('input.field.grow.mono', { type: 'text', spellcheck: 'false', 'aria-label': 'Speeds in the box' });
+  const show = () => { input.value = (get('media.speed.presets') || []).join(', '); };
+  const commit = () => {
+    const list = [...new Set(input.value.split(/[\s,;]+/).map(D.speedOf).filter(Boolean))].slice(0, 24).sort((a, b) => a - b);
+    if (list.length && list.join() !== (get('media.speed.presets') || []).join()) save('media.speed.presets', list);
+    show();
+  };
+  input.addEventListener('change', commit);
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') input.blur(); });
+  show();
+  return { el: h('div.erow', null, input), update: () => { if (document.activeElement !== input) show(); } };
 }
 
 // ------------------------------------------------------------ keyboard
@@ -2078,6 +2140,20 @@ function sections() {
         I.toggle('media.sponsors.enabled', 'Skip sponsors in YouTube videos', 'Where they are comes from SponsorBlock (sponsor.ajay.app), whose community marks them. Its server isn’t told which video you’re watching: only the first four characters of a scrambled form of its id, which many videos share.', { keywords: 'sponsorblock sponsor skip segments youtube ads promotion' }),
         I.custom('What to skip', '', sponsorKinds, { stack: true, when: (st) => st.media.sponsors.enabled, keywords: 'sponsorblock categories intro outro subscribe reminder self promotion recap' }),
       ] },
+      { title: 'Video speed', id: 'speed', items: [
+        I.toggle('media.speed.enabled', 'Set how fast videos and sounds play', 'On any site: with the speed button in the address bar, or the keys below. While an extension that does the same is on, like Global Speed, it’s left to that.', { keywords: 'playback rate faster slower 2x 1.5x global speed video speed controller extension' }),
+        I.seg('media.speed.scope', 'Keep a speed for', 'The speed box can also keep one for a single tab.', [['site', 'The site you’re on'], ['all', 'Every site']], { when: (st) => st.media.speed.enabled, keywords: 'remember per site everywhere' }),
+        I.number('media.speed.rate', 'Speed on sites without their own', '', { min: 0.07, max: 16, step: 0.05, when: (st) => st.media.speed.enabled, keywords: 'default playback rate everywhere' }),
+        I.custom('Speeds in the box', '', speedPresets, { when: (st) => st.media.speed.enabled, keywords: 'presets' }),
+        I.toggle('media.speed.show', 'Show the speed over the video as you change it', '', { when: (st) => st.media.speed.enabled, keywords: 'indicator overlay' }),
+        I.toggle('media.speed.keepPitch', 'Keep voices at their own pitch', 'Off, everything sounds higher as it plays faster, like a tape.', { when: (st) => st.media.speed.enabled, keywords: 'preserve pitch chipmunk' }),
+        I.toggle('media.speed.keys', 'Use the keys below on pages with a video', 'While a video’s on screen, and never while you’re typing. With Vim keys on, only on sites they’re off for.', { when: (st) => st.media.speed.enabled, keywords: 'keyboard shortcuts hotkeys a s d g z x' }),
+        I.custom('Keys', '', speedKeys, { when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'keyboard shortcuts hotkeys slower faster rewind forward frame loop mark full screen' }),
+        I.range('media.speed.step', 'Slower and faster go by', '', { min: 0.05, max: 0.5, step: 0.05, fmt: (v) => v.toFixed(2).replace(/0$/, '') + '×', when: (st) => st.media.speed.enabled && st.media.speed.keys }),
+        I.range('media.speed.seek', 'Back and on go by', '', { min: 1, max: 30, step: 1, fmt: (v) => v + ' s', when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'rewind skip seconds' }),
+        I.range('media.speed.hold', 'Held, it plays', '', { min: 1.5, max: 8, step: 0.5, fmt: (v) => v + '× as fast', when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'hold fast forward temporary' }),
+        I.list('media.speed.skipSites', 'Not on these sites', 'They have keys, games or writing of their own. The speed button still works there.', { placeholder: 'example.com', when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'exclude blocklist keys' }),
+      ] },
       { title: 'Startup', items: [
         I.seg('tabs.restoreOnStartup', 'When Bifrost starts', '', [['last', 'Continue where I left off'], ['newtab', 'Open a new tab'], ['urls', 'Open specific pages']]),
         I.list('tabs.startupUrls', 'Pages to open', '', { placeholder: 'https://…', when: (st) => st.tabs.restoreOnStartup === 'urls' }),
@@ -2240,11 +2316,14 @@ function sections() {
         I.toggle('privacy.httpsOnly', 'HTTPS-only mode', 'Upgrades plain HTTP pages to HTTPS (local addresses excepted).'),
         I.toggle('privacy.globalPrivacyControl', 'Ask sites not to sell or share my data', 'Sends the Global Privacy Control signal.'),
         I.toggle('privacy.doNotTrack', 'Send “Do Not Track”', 'Most sites ignore it.'),
+        I.toggle('privacy.cleanLinks', 'Copy links without their tracking', 'The parts that say where you found a link or who shared it (utm_source, fbclid, YouTube’s si…) are left out when you copy one, from Bifrost or with a site’s own Copy link button. The rest of it stays as it is.', { keywords: 'clean url utm fbclid gclid parameters share strip' }),
         I.toggle('privacy.sendReferrer', 'Tell sites which page I came from', 'The Referer header.'),
       ] },
       { title: 'Clear browsing data', id: 'clear', items: [
         I.toggle('privacy.pageText.enabled', 'Remember what pages say', 'The words of pages you’ve had open for a few seconds, kept on this computer only, so the launcher finds a page by something it said (start with “"” for just those). Never from private windows or a page that asks for a password or a card. They go when you clear your history, or when you turn this off.', { keywords: 'page text full search history content words said find index' }),
         I.list('privacy.pageText.excluded', 'Sites whose words aren’t kept', 'A site covers its subdomains. Mail and messages are left out to begin with, and banks always.', { placeholder: 'example.com', when: (st) => st.privacy.pageText.enabled }),
+        I.toggle('privacy.tabHistory.enabled', 'Remember the tabs you had open', 'Every ten minutes while they change, and as Bifrost closes, on this computer only: History → Tabs brings them back as they were yesterday or last week. They go with your history when you clear it, and turning this off forgets them now.', { keywords: 'tab history session snapshot restore yesterday time machine' }),
+        I.select('privacy.tabHistory.days', 'For how long', '', [[7, 'A week'], [30, 'A month'], [60, '2 months'], [180, '6 months'], [365, 'A year']], { number: true, when: (st) => st.privacy.tabHistory.enabled, keywords: 'tab history keep' }),
         I.custom('Clear browsing data', '', clearDataWidget, { keywords: 'delete history cookies cache' }),
         I.toggle('privacy.clearOnExit.history', 'Clear history when Bifrost closes', ''),
         I.toggle('privacy.clearOnExit.cookies', 'Clear cookies and site data when Bifrost closes', 'You’ll be signed out of sites.'),
@@ -2252,7 +2331,7 @@ function sections() {
         I.toggle('privacy.clearOnExit.downloads', 'Clear download history when Bifrost closes', ''),
       ] },
       { title: 'Site settings', id: 'sites', items: [
-        I.custom('Sites', 'Permissions, zoom levels and custom styles you’ve set for sites.', sitesWidget, { keywords: 'permissions camera microphone location notifications zoom css' }),
+        I.custom('Sites', 'Permissions, zoom levels, video speeds and custom styles you’ve set for sites.', sitesWidget, { keywords: 'permissions camera microphone location notifications zoom speed css' }),
       ] },
     ] },
     { id: 'accounts', title: 'Accounts', icon: 'user', desc: 'Which of your Google accounts Google’s sites open with.', groups: () => [

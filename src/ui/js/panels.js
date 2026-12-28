@@ -2,7 +2,8 @@
 // WhatsApp…) and extensions. The side bar has a button for each, as in Firefox: a column at the window's
 // edge with horizontal tabs, a row at the bottom of the sidebar with vertical tabs.
 import { S, on, emit, activeTab, setting, accelFor } from './state.js';
-import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo, copyText } from './util.js';
+import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo } from './util.js';
+import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { showMenu, popover } from './menus.js';
 import { dialog, toast, setPanelPrompts, refreshPrompts, forgetOwner } from './prompts.js';
@@ -174,7 +175,7 @@ function entryMenu(e, pos) {
       { label: 'Open in a new tab', icon: 'external', action: () => T.openUrl(pageUrl(e.w), { where: 'newtab' }) },
       { label: 'Reload', icon: 'reload', disabled: !rec, action: () => rec.el.reload() },
       { label: 'Back to the start', icon: 'home', disabled: !rec || urlKey(rec.url) === urlKey(e.w.url), action: () => rec.el.loadURL(e.w.url) },
-      { label: 'Copy address', icon: 'link', action: () => copyText(pageUrl(e.w)) },
+      { label: 'Copy address', icon: 'link', action: () => copyLink(pageUrl(e.w), 'Address copied') },
       '-',
       { label: 'Edit…', icon: 'edit', action: () => editWeb(e.w) },
       { label: 'Move up', icon: 'arrowUp', disabled: i <= 0, action: () => moveWeb(e.w.id, -1) },
@@ -526,7 +527,7 @@ function wireWeb(rec) {
     if (shown()) renderHead();
   });
   el.addEventListener('page-favicon-updated', (e) => { rec.favicon = (e.favicons || [])[0] || rec.favicon; });
-  el.addEventListener('ipc-message', (e) => onPageMessage(rec, e.channel, e.args || []));
+  el.addEventListener('ipc-message', (e) => onPageMessage(rec, e.channel, e.args || [], e.frameId));
   // Its page crashed or was ended (Task manager): it starts again the next time it's shown.
   el.addEventListener('render-process-gone', () => { rec.gone = true; if (shown()) setTimeout(() => { if (rec.gone) { rec.gone = false; el.reload(); } }, 400); });
 }
@@ -561,7 +562,7 @@ function denyPrompts(rec) {
 // keys, links it opens, pop-ups it was stopped from opening. Going back, reloading and the like are for this
 // page; what's about the page in a tab (find, zoom, print…) isn't for it.
 const OWN = { back: (el) => el.goBack(), forward: (el) => el.goForward(), reload: (el) => el.reload(), hardReload: (el) => el.reloadIgnoringCache(), stop: (el) => el.stop(), devtools: (el) => el.openDevTools() };
-function onPageMessage(rec, channel, args) {
+function onPageMessage(rec, channel, args, frame) {
   // (the pointer leaving a side panel's page or coming back: flyouts.js)
   if (channel === 'wb-pointer-edge') { emit('pointer-edge', rec.el, args[0]); return; }
   if (channel === 'wb-command') {
@@ -578,7 +579,12 @@ function onPageMessage(rec, channel, args) {
     if (o.split) T.openUrl(url, { where: 'split' });
     else T.openTab({ url, active: !o.background });
   } else if (channel === 'wb-copy') {
-    copyText(String(args[0] || '')).catch(() => {});
+    copyLink(String(args[0] || ''), '');
+  } else if (channel === 'wb-speed-set') {
+    // (a video here, faster or slower with its keys: kept for its site, as in a tab)
+    let id = null;
+    try { id = rec.el.getWebContentsId(); } catch { /* not attached */ }
+    if (id != null && Array.isArray(frame)) window.wb.invoke('guest:action', id, 'speedSet', { rate: args[0], scope: 'auto', from: { pid: frame[0], rid: frame[1], n: args[1] } }).catch(() => {});
   } else if (channel === 'wb-popup-blocked') {
     const url = String(args[0] || ''), from = String(args[1] || rec.url);
     if (!/^(https?|ftp):/i.test(url) && url !== '') return;
@@ -711,7 +717,7 @@ function linkRow(url, title, favicon, extra = {}) {
       { label: 'Open in split view', icon: 'split', action: () => T.openUrl(url, { where: 'split' }) },
       /^https?:/i.test(url) ? { label: 'Add to the side panel', icon: 'sidebar', action: () => addWeb(url, title) } : null,
       '-',
-      { label: 'Copy link', icon: 'link', action: () => navigator.clipboard.writeText(url).catch(() => {}) },
+      { label: 'Copy link', icon: 'link', action: () => copyLink(url) },
       ...(extra.menu || []),
     ], { x: e.clientX, y: e.clientY });
   });

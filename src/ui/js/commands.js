@@ -1,6 +1,7 @@
 // Bifrost browser UI — every command (keyboard shortcuts, menus, the command palette, Vim keys).
 import { S, on, emit, activeTab, wsTabs, setting, removeFromGroup, peekTab } from './state.js';
-import { h, hostOf, isInternal, isNewTab, copyText } from './util.js';
+import { h, hostOf, isInternal, isNewTab } from './util.js';
+import { copyLink } from './links.js';
 import { dialog, toast } from './prompts.js';
 import * as T from './tabs.js';
 import * as TabSwitch from './tabswitch.js';
@@ -9,6 +10,7 @@ import * as Omni from './omnibox.js';
 import * as Panels from './panels.js';
 import * as Peek from './peek.js';
 import * as Media from './media.js';
+import * as Speed from './speed.js';
 import { startZap } from './zap.js';
 import { runMacro, macroFromSpace } from './macros.js';
 import { openLauncher, closeLauncher, isOpen as launcherOpen, editAddress } from './launcher.js';
@@ -45,15 +47,12 @@ async function openClipboard(where) {
   T.openUrl(E.looksLikeUrl(text) ? E.toUrl(text) : E.fillTemplate(eng.url, text), { where });
 }
 
-async function screenshot(t, full = false) {
+// (what it takes is read the first time it's used)
+const shot = () => import('./shot.js');
+// One with nothing asked: a macro's step. (Any other is a part you pick, and mark up: shot.js.)
+async function screenshot(t, full) {
   if (!t || !t.wv) return;
-  try {
-    const r = await V.guest(t, 'screenshot', { full });
-    toast({
-      text: r && r.copied === false ? 'Screenshot saved (it couldn’t be copied)' : 'Screenshot copied to the clipboard and saved', iconName: 'camera', timeout: 6000,
-      actions: r && r.file ? [{ label: 'Open', action: () => wb.invoke('screenshot:open', r.file, false) }, { label: 'Show', action: () => wb.invoke('screenshot:open', r.file, true) }] : [],
-    });
-  } catch (e) { toast({ text: 'Couldn’t take a screenshot: ' + e.message, iconName: 'warn' }); }
+  try { const Shot = await shot(); Shot.kept(await V.guest(t, 'screenshot', { full, bg: Shot.behind(t) })); } catch (e) { toast({ text: 'Couldn’t take a screenshot: ' + e.message, iconName: 'warn' }); }
 }
 
 // Translate the page into your language (or `to`), or, on a translated page, go back to the original.
@@ -171,7 +170,7 @@ function runVim(a) {
 // a panel, the find bar, a dialog…), which the page would cover: the page leaves full screen first, as in
 // Chrome.
 // (Switching tabs takes the page out of full screen by itself, see views.js.)
-const OVER_FULLSCREEN = new Set(['mediaPlayPause', 'mediaNext', 'mediaPrev', 'muteTab', 'zoomIn', 'zoomOut', 'zoomReset', 'pictureInPicture', 'toggleAnimations', 'toggleVim', 'copyUrl', 'cycleTheme', 'sleepBackgroundTabs', 'nextTab', 'prevTab', 'lastTab']);
+const OVER_FULLSCREEN = new Set(['speedUp', 'speedDown', 'speedNormal', 'mediaPlayPause', 'mediaNext', 'mediaPrev', 'muteTab', 'zoomIn', 'zoomOut', 'zoomReset', 'pictureInPicture', 'toggleAnimations', 'toggleVim', 'copyUrl', 'cycleTheme', 'sleepBackgroundTabs', 'nextTab', 'prevTab', 'lastTab']);
 
 // One press of the mouse's Back or Forward button (or a keyboard's Back key) can reach Bifrost several times:
 // as the system's "browser back/forward" command, sometimes twice (Windows sends it on when a window doesn't say
@@ -196,7 +195,7 @@ function duplicateNav(id, args) {
 }
 
 // What works on the page you're at works on the one you're peeking at, while there is one.
-const ON_PEEK = new Set(['closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
+const ON_PEEK = new Set(['screenshotPage', 'speed', 'speedUp', 'speedDown', 'speedNormal', 'closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
 function closeFront(t) { if (t && t === peekTab()) Peek.close(); else if (t) T.requestClose(t); }
 
 export function run(id, args = {}) {
@@ -273,13 +272,13 @@ export function run(id, args = {}) {
     case 'bookmarkPage': emit('bookmark-page', t); return;
     case 'readerMode': reader(t); return;
     case 'translatePage': translate(args.wcId != null ? (S.tabs.find((x) => x.wcId === args.wcId) || t) : t, args.to); return;
-    case 'screenshot': screenshot(t, !!args.full); return;
+    case 'screenshot': case 'screenshotPage': { const whole = id === 'screenshotPage' || !!args.full; if (args.source === 'macro') screenshot(t, whole); else shot().then((s) => s.start(t, whole ? 'whole' : 'pick')); return; }
     case 'pictureInPicture': if (t) V.guest(t, 'pip').then((r) => { if (r === 'no-video') toast({ text: 'There’s no video on this page', iconName: 'pip', timeout: 2000 }); }).catch(() => {}); return;
     case 'print': if (t) V.call(t, 'print'); return;
     case 'savePage': if (t) V.guest(t, 'savePage').catch(() => {}); return;
     case 'viewSource': if (t && /^https?:/i.test(t.url)) T.openTab({ url: 'view-source:' + t.url, opener: t }); return;
     case 'devtools': if (t && t.wv) { if (V.call(t, 'isDevToolsOpened')) V.call(t, 'closeDevTools'); else V.call(t, 'openDevTools'); } return;
-    case 'copyUrl': if (t) { copyText(t.url); toast({ text: 'Address copied', iconName: 'link', timeout: 1500 }); } return;
+    case 'copyUrl': if (t) copyLink(t.url, 'Address copied'); return;
     case 'toggleAdblockSite': {
       const host = t && hostOf(t.url);
       if (!host || isInternal(t.url)) return;
@@ -307,6 +306,10 @@ export function run(id, args = {}) {
     case 'mediaNext': Media.act('next'); return;
     case 'mediaPrev': Media.act('prev'); return;
     case 'mediaTab': if (!Media.act('tab')) toast({ text: 'Nothing is playing', iconName: 'volume', timeout: 1600 }); return;
+    case 'speed': Speed.open(t); return;
+    case 'speedUp': Speed.step(t, 1); return;
+    case 'speedDown': Speed.step(t, -1); return;
+    case 'speedNormal': Speed.step(t, 0); return;
     // ---- window
     case 'newWindow': wb.send('window:control', 'newWindow'); return;
     case 'newPrivateWindow': wb.send('window:control', 'newPrivateWindow'); return;
@@ -331,6 +334,7 @@ export function run(id, args = {}) {
     case 'customizeLayout': openInternal('settings', '#customize'); return;
     case 'openSettings': openInternal('settings', args.section ? '#' + args.section + (args.host ? '/' + encodeURIComponent(args.host) : '') : ''); return;
     case 'openHistory': openInternal('history'); return;
+    case 'openTabHistory': openInternal('history', '#tabs'); return;
     case 'openBookmarks': openInternal('bookmarks'); return;
     case 'openDownloads': openInternal('downloads'); return;
     case 'openExtensions': openInternal('extensions'); return;

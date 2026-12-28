@@ -1,6 +1,6 @@
 // Bifrost — shared runtime for the internal pages (bifrost://settings, history, bookmarks…):
 // theme and animation settings, settings access, and the components shared with the window UI.
-import { h, setAnimConfig, setupRipples } from './util.js';
+import { h, setAnimConfig, setupRipples, copyText, linkCleaner } from './util.js';
 import { glowClasses, glide, follow } from './light.js';
 
 export * from './util.js';
@@ -75,6 +75,11 @@ export async function boot({ title, onSettings, lit = '.card' } = {}) {
   return page.settings;
 }
 
+// An address, copied (without what follows you in it, unless that's off).
+export async function copyLink(url) {
+  const L = get('privacy.cleanLinks') !== false ? await linkCleaner().catch(() => null) : null;
+  return copyText(L ? L.clean(url) : url);
+}
 export const get = (path) => window.WBDefaults.getPath(page.settings, path);
 export const set = (path, value) => wb.invoke('settings:set', path, value);
 export async function defaults() {

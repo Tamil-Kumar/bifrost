@@ -2,7 +2,7 @@
 // in state.js and the pages in views.js).
 import {
   S, on, emit, makeTab, insertTab, removeTab, moveTab, setPinned, normalize, tabById, tabByWc, wsTabs, wsById, curWs,
-  activeTab, visibleTabs, splitOf, groupById, createSplit, leaveSplit, dissolveSplit, setting, createWorkspace,
+  activeTab, visibleTabs, splitOf, groupById, createSplit, leaveSplit, dissolveSplit, setting, createWorkspace, createGroup, addToGroup, groupTabs,
 } from './state.js';
 import * as V from './views.js';
 import { NEWTAB_URL, isNewTab, fixupUrl, displayUrl, isInternal, hostOf } from './util.js';
@@ -23,7 +23,7 @@ export function openTab(opts = {}) {
   const opener = tabIn(opts.opener);
   const tab = makeTab({
     url: opts.url || newTabUrl(), workspaceId, pinned: !!opts.pinned, history: opts.history || null,
-    title: opts.title || '', favicon: opts.favicon || '', openerId: opener ? opener.id : null, muted: !!opts.muted,
+    title: opts.title || '', favicon: opts.favicon || '', openerId: opener ? opener.id : null, muted: !!opts.muted, speed: opts.speed || null,
   });
   placeTab(tab, Object.assign({}, opts, { opener }));
   if (opts.lazy) tab.sleeping = true;
@@ -247,6 +247,44 @@ export async function reopenClosed(data, { active = true } = {}) {
   if (!data || !data.url) return null;
   const wsId = wsById(data.workspaceId) ? data.workspaceId : S.activeWorkspaceId;
   return openTab({ url: data.url, title: data.title, favicon: data.favicon, history: data.history, workspaceId: wsId, pinned: data.pinned, index: data.index, active });
+}
+
+// Tabs from another time (main/tab-history.js) put back where they were: in their space (made again if it's gone), pinned, and
+// in their groups. The ones still there are left alone, and nothing's closed. They load when you go to them.
+export function bringBack(spaces) {
+  const plain = (url) => String(url || '').split('#')[0], added = [], made = [];
+  for (const s of spaces) {
+    const name = String(s.name || '').trim();
+    let w = wsById(s.id) || S.workspaces.find((x) => x.name.trim().toLowerCase() === name.toLowerCase());
+    const have = new Set(w ? wsTabs(w.id).map((t) => plain(t.url)) : []);
+    const list = (s.tabs || []).filter((t) => t && t.url && !have.has(plain(t.url)));
+    if (!list.length) continue;
+    if (!w) { w = createWorkspace({ name, icon: s.icon, color: s.color }); made.push(w); }
+    const groups = new Map();
+    for (const t of list) {
+      const tab = openTab({ url: t.url, title: t.title, favicon: t.favicon, workspaceId: w.id, pinned: !!t.pinned, active: false, lazy: true, position: 'end', groupId: null });
+      added.push(tab);
+      if (t.group && !t.pinned) { if (!groups.has(t.group.n)) groups.set(t.group.n, { of: t.group, tabs: [] }); groups.get(t.group.n).tabs.push(tab); }
+      if (t.active && !w.activeTabId) w.activeTabId = tab.id;
+    }
+    for (const { of, tabs } of groups.values()) {
+      const g = S.groups.find((x) => x.workspaceId === w.id && (x.title || '') === (of.title || '') && x.color === of.color && groupTabs(x).length);
+      if (g) for (const t of tabs) addToGroup(t, g);
+      else { const n = createGroup(tabs, { title: of.title, color: of.color }); if (n) n.collapsed = !!of.collapsed; }
+    }
+  }
+  emit('structure');
+  V.layout();
+  if (added.length) {
+    const n = added.length, only = new Set(added.map((t) => t.workspaceId)).size === 1 ? wsById(added[0].workspaceId) : null;
+    emit('toast', { text: `${n} tab${n === 1 ? ' is' : 's are'} back${only && S.workspaces.length > 1 ? ' in ' + only.name : ''}`, iconName: 'rotate', timeout: 8000, actions: [
+      only && only.id !== S.activeWorkspaceId ? { label: 'Go there', action: () => { if (wsById(only.id)) switchWorkspace(only.id); } } : null,
+      { label: 'Undo', action: () => {
+        for (const t of added) if (S.tabs.includes(t) && wsTabs(t.workspaceId).length > 1) closeTab(t, { remember: false });
+        for (const w of made) if (wsById(w.id) && wsTabs(w.id).every((t) => added.includes(t))) removeWorkspace(w.id);
+      } }].filter(Boolean) });
+  }
+  return { added: added.length };
 }
 
 export function privateClosedList() { return privateClosed.slice().reverse(); }
@@ -481,7 +519,7 @@ export function focusPane(delta) {
 // ------------------------------------------------------------ other windows
 export async function moveTabToWindow(tab, windowId) {
   await V.refreshNav(tab, 0);
-  const data = { url: tab.url, title: tab.title, favicon: tab.favicon, history: tab.history, pinned: tab.pinned, muted: tab.muted };
+  const data = { url: tab.url, title: tab.title, favicon: tab.favicon, history: tab.history, pinned: tab.pinned, muted: tab.muted, speed: tab.speed };
   try {
     await wb.invoke('window:move-tab', { windowId, tab: data });
     closeTab(tab, { remember: false });
@@ -490,7 +528,7 @@ export async function moveTabToWindow(tab, windowId) {
 
 export function adopt(data) {
   if (!data || !data.url) return null;
-  return openTab({ url: data.url, title: data.title, favicon: data.favicon, history: data.history, pinned: data.pinned, muted: data.muted, active: true, position: 'end' });
+  return openTab({ url: data.url, title: data.title, favicon: data.favicon, history: data.history, pinned: data.pinned, muted: data.muted, speed: data.speed, active: true, position: 'end' });
 }
 
 // ------------------------------------------------------------------- init

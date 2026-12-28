@@ -21,6 +21,16 @@
     'mail.google.com', 'docs.google.com', 'drive.google.com', 'calendar.google.com', 'meet.google.com', 'figma.com', 'notion.so',
     'app.slack.com', 'discord.com', 'outlook.live.com', 'outlook.office.com', 'lichess.org', 'chess.com'];
 
+  // The speeds in the speed box, and sites with keys (or games, or writing) of their own.
+  const SPEEDS = [0.25, 0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 16];
+  const SPEED_SKIP = ['x.com', 'twitter.com', 'reddit.com', 'facebook.com', 'github.com', 'github.dev', 'mail.google.com', 'docs.google.com', 'drive.google.com', 'calendar.google.com',
+    'meet.google.com', 'gemini.google.com', 'chatgpt.com', 'claude.ai', 'notion.so', 'app.slack.com', 'discord.com', 'figma.com', 'canva.com', 'photopea.com', 'excalidraw.com',
+    'play.geforcenow.com', 'xbox.com', 'remotedesktop.google.com'];
+  const SPEED_MIN = 0.07, SPEED_MAX = 16;
+  // A speed as it's kept (two decimals, within what Chromium plays), and as it's shown ("1.5×").
+  const speedOf = (r) => (Number(r) > 0 ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, Math.round(Number(r) * 100) / 100)) : null);
+  const speedText = (r) => String(Math.round(r * 100) / 100) + '×';
+
   const DEFAULTS = {
     appearance: {
       theme: 'mocha',            // a theme key, 'auto' (follow system) or 'custom'
@@ -168,6 +178,21 @@
       autoPip: true,             // a video goes on in a small window when you switch tabs, and back when you return
       // Sponsors in YouTube's videos, skipped (main/sponsors.js): which kinds of what SponsorBlock marks.
       sponsors: { enabled: true, categories: ['sponsor'] },
+      // How fast videos and sounds play (main/speed.js, preload/tab.js setupSpeed, ui/js/speed.js).
+      speed: {
+        enabled: true,
+        rate: 1,                 // on every site without a speed of its own
+        scope: 'site',           // what a change is kept for: 'site' (the one you're on) | 'all'
+        keys: true,              // the keys below, on a page with a video you can see
+        map: { slower: 'A', normal: 'S', faster: 'D', hold: 'G', back: 'Z', forward: 'X', frameBack: 'Shift+Z', frameForward: 'Shift+X', mark: 'Shift+W', toMark: 'W', loop: 'R', fullscreen: 'Shift+F' },
+        step: 0.1,               // what faster and slower add
+        seek: 5,                 // seconds back and forward
+        hold: 3,                 // times as fast, while that key is held
+        presets: SPEEDS.slice(),
+        show: true,              // the speed over the video as it changes
+        keepPitch: true,         // voices keep their pitch
+        skipSites: SPEED_SKIP.slice(),   // sites whose own keys these would be in the way of
+      },
     },
     tabs: {
       newTabPosition: 'afterActive', // afterActive | end
@@ -319,6 +344,8 @@
       globalPrivacyControl: true,
       clearOnExit: { history: false, cookies: false, cache: false, downloads: false },
       sendReferrer: true,
+      tabHistory: { enabled: true, days: 60 },   // your tabs as they were, from time to time (main/tab-history.js)
+      cleanLinks: true,              // addresses you copy leave out what follows you in them (shared/links.js)
     },
     downloads: {
       folder: '',                    // '' = the system Downloads folder
@@ -583,12 +610,17 @@
     ['readerMode', 'Reader view', 'Page', ['F9']],
     ['translatePage', 'Translate page (or show the original)', 'Page', []],
     ['screenshot', 'Take a screenshot', 'Page', ['Ctrl+Shift+S']],
+    ['screenshotPage', 'Take a screenshot of the whole page', 'Page', []],
     ['pictureInPicture', 'Picture-in-picture', 'Page', []],
     ['zap', 'Zap something: take it out of this site for good', 'Page', ['Alt+Shift+Z']],
     ['mediaPlayPause', 'Play or pause what’s playing', 'Media', []],
     ['mediaNext', 'Skip to the next one (or 10 seconds on)', 'Media', []],
     ['mediaPrev', 'Back to the previous one (or 10 seconds back)', 'Media', []],
     ['mediaTab', 'Go to the tab that’s playing', 'Media', []],
+    ['speed', 'Video speed…', 'Media', []],
+    ['speedUp', 'Play faster', 'Media', []],
+    ['speedDown', 'Play slower', 'Media', []],
+    ['speedNormal', 'Play at normal speed', 'Media', []],
     ['print', 'Print', 'Page', ['Ctrl+P']],
     ['savePage', 'Save page as', 'Page', ['Ctrl+S']],
     ['viewSource', 'View page source', 'Page', ['Ctrl+U']],
@@ -618,6 +650,7 @@
     ['panelAddPage', 'Add this page to the side panel', 'Panels', []],
     ['openSettings', 'Settings', 'Pages', ['Ctrl+Comma']],
     ['openHistory', 'History page', 'Pages', []],
+    ['openTabHistory', 'Your tabs as they were', 'Pages', []],
     ['openBookmarks', 'Bookmark manager', 'Pages', []],
     ['openDownloads', 'Downloads page', 'Pages', []],
     ['openExtensions', 'Extensions', 'Pages', []],
@@ -765,7 +798,7 @@
   }
 
   return {
-    DEFAULTS, COMMANDS, VIM_KEYS, VIM_EXCLUDED, DEFAULT_ENGINES, LAYOUT_ITEMS, layoutItem, SIDE_BAR_ITEMS, sideBarOrder, sideBarKeys, PERF_PRESETS, perf, ANIM_STYLES, animStyle, NTP_MODULES, NTP_PLACES,
+    DEFAULTS, SPEEDS, SPEED_MIN, SPEED_MAX, speedOf, speedText, COMMANDS, VIM_KEYS, VIM_EXCLUDED, DEFAULT_ENGINES, LAYOUT_ITEMS, layoutItem, SIDE_BAR_ITEMS, sideBarOrder, sideBarKeys, PERF_PRESETS, perf, ANIM_STYLES, animStyle, NTP_MODULES, NTP_PLACES,
     clone, deepMerge, getPath, setPath,
     parseAccelerator, eventToChord, chordMatches, chordToString, chordFromEventString, shortcutMap, compileShortcuts, findCommand, keyToCode,
   };

@@ -80,11 +80,11 @@ if (isTop && /^https?:$/.test(location.protocol)) {
 // Chrome. One it tries to open by itself is blocked, and the window says so, with a way to open it anyway
 // (or to allow them on that site).
 // (And, in the same trip into the page's own world, what the media player in the sidebar needs from there: see setupMedia.)
-const mediaHooks = { run: null, changed: () => {} };
+const mediaHooks = { run: null, changed: () => {}, found: 'wb-m' + Math.random().toString(36).slice(2) };
 if (/^(https?|file):$/.test(location.protocol)) {
   try {
     contextBridge.executeInMainWorld({
-      func: (blocked, ad, media, mediaChanged) => {
+      func: (blocked, ad, media, mediaChanged, found, link) => {
         // The buttons a site gives the system's media keys (next, previous), and what it plays in an element that isn't in
         // the page (new Audio(), as music sites do), which nothing outside the page can get at.
         try {
@@ -97,7 +97,11 @@ if (/^(https?|file):$/.test(location.protocol)) {
             proto[name] = new Proxy(native, { apply(target, self, args) { const r = Reflect.apply(target, self, args); try { after(self, args); } catch { /* not ours to break */ } return r; } });
           };
           wrap(window.MediaSession && MediaSession.prototype, 'setActionHandler', (_s, [name, fn]) => { if (typeof fn === 'function') acts.set(String(name), fn); else acts.delete(String(name)); changed(); });
+          // (what plays where nothing outside hears of it, in an element of its own or inside a web component, is handed out:
+          // an event carries it from one world into the other. See setupSpeed.)
+          const tellOf = EventTarget.prototype.dispatchEvent, Carry = MouseEvent, Plain = CustomEvent, rootOf = Node.prototype.getRootNode, told = new WeakSet();
           wrap(HTMLMediaElement.prototype, 'play', (el) => {
+            if (!told.has(el) && rootOf.call(el) !== document) { told.add(el); if (el.isConnected) tellOf.call(el, new Plain(found, { composed: true })); else tellOf.call(window, new Carry(found, { relatedTarget: el })); }
             if (el.isConnected) return;
             const on = () => { if (el.paused || el.muted || !el.volume || el.duration < 8) { if (loose === el) changed(); return; } loose = el; changed(); };
             if (!heard.has(el)) { heard.add(el); for (const type of ['playing', 'pause', 'ended', 'volumechange', 'durationchange', 'seeked', 'emptied']) el.addEventListener(type, on); }
@@ -120,10 +124,37 @@ if (/^(https?|file):$/.test(location.protocol)) {
               // (YouTube keeps a volume of its own, which it'd go back to with the next video)
               case 'volume': if (player && typeof player.setVolume === 'function') { player.setVolume(Math.round(arg * 100)); return true; } if (loose) { loose.volume = arg; return true; } return false;
               case 'getVolume': return player && typeof player.getVolume === 'function' ? player.getVolume() / 100 : null;
+              // (and a speed of its own, which its menu shows and its captions keep time by: up to the most it knows)
+              case 'speed': {
+                if (!player || typeof player.setPlaybackRate !== 'function') return false;
+                const all = typeof player.getAvailablePlaybackRates === 'function' ? player.getAvailablePlaybackRates() : [], to = Math.min(arg, Math.max(2, ...all));
+                if (player.getPlaybackRate() !== to) player.setPlaybackRate(to);
+                return true;
+              }
+              // Netflix stops with an error when its video is moved from outside: its own player does it.
+              case 'goTo': {
+                const n = window.netflix, api = n && n.appContext && n.appContext.state.playerApp.getAPI().videoPlayer;
+                if (!api) return false;
+                const ids = api.getAllPlayerSessionIds(), p = api.getVideoPlayerBySessionId(ids.find((x) => /^watch/.test(x)) || ids[0]);
+                if (!p) return false;
+                p.seek(Math.round(arg * 1000));
+                return true;
+              }
               default: return null;
             }
           });
         } catch { /* a page without them */ }
+        // (a site's own "Copy link": the address without what follows you in it, shared/links.js)
+        try {
+          const C = window.Clipboard && Clipboard.prototype, write = C && C.writeText;
+          if (typeof write === 'function') {
+            C.writeText = new Proxy(write, { apply(target, self, args) {
+              const s = args[0];
+              if (typeof s !== 'string' || s.length > 8000 || !/^\s*https?:\/\/\S+[?#/]\S*\s*$/i.test(s)) return Reflect.apply(target, self, args);
+              return link(s).then((to) => Reflect.apply(target, self, [typeof to === 'string' && to ? to : s]), () => Reflect.apply(target, self, args));
+            } });
+          }
+        } catch { /* a page without one */ }
         const native = window.open;
         if (typeof native !== 'function') return;
         const wrapped = new Proxy(native, {
@@ -152,7 +183,7 @@ if (/^(https?|file):$/.test(location.protocol)) {
         try { isAd = !!ipcRenderer.sendSync('tab:popup-ad', url); } catch { isAd = false; }
         if (isAd) { try { ipcRenderer.sendToHost('wb-popup-blocked', url, location.href, 'ad'); } catch { /* host gone */ } }
         return isAd;
-      }, (run) => { mediaHooks.run = run; }, () => mediaHooks.changed()],
+      }, (run) => { mediaHooks.run = run; }, () => mediaHooks.changed(), mediaHooks.found, (s) => ipcRenderer.invoke('tab:clean-link', s)],
     });
   } catch { /* old Electron */ }
 }
@@ -672,7 +703,7 @@ function setupMedia() {
   mediaHooks.changed = () => { if (!watching && !run('loose')) return; watch(); soon(); lookAgain(); };
   ipcRenderer.on('tab-media', (_e, d) => {
     if (!d) return;
-    const seek = (to) => { if (el) el.currentTime = to; else run('seek', to); };
+    const seek = (to) => { if (/(^|\.)netflix\.com$/.test(location.hostname) && run('goTo', to)) return; if (el) el.currentTime = to; else run('seek', to); };
     switch (d.do) {
       case 'toggle':
         // (the site's own way first: one that hands you back the page's state with it, as YouTube does)
@@ -767,6 +798,389 @@ function setupSponsors() {
   });
 }
 if (/(^|\.)youtube(-nocookie)?\.com$/i.test(location.hostname) || (isWeb && /^\/(watch|embed\/[\w-]{11})$/.test(location.pathname) && location.hostname === '127.0.0.1')) setupSponsors();
+
+// The older way a site's "Copy link" button does it: it selects the address in a box and copies that (in answer to your
+// click: what you select and copy yourself is copied as it is).
+if (isWeb) {
+  let clicked = -1e9;
+  addEventListener('click', (e) => { if (e.isTrusted) clicked = performance.now(); }, { capture: true, passive: true });
+  addEventListener('copy', (e) => {
+    if (!e.isTrusted || e.defaultPrevented || !e.clipboardData || performance.now() - clicked > 400) return;
+    const a = document.activeElement, field = a && /^(INPUT|TEXTAREA)$/.test(a.tagName) ? a : null;
+    let text = '';
+    try { text = field && field.selectionStart !== field.selectionEnd ? field.value.slice(field.selectionStart, field.selectionEnd) : String(getSelection()); } catch { return; }
+    if (text.length > 8000 || !/^\s*https?:\/\/\S+[?#/]\S*\s*$/i.test(text)) return;
+    let to = '';
+    try { to = ipcRenderer.sendSync('tab:clean-link', text); } catch { return; }
+    if (to && to !== text) { e.preventDefault(); e.clipboardData.setData('text/plain', to); }
+  });
+}
+
+// How fast videos and sounds here play (main/speed.js), and the keys for it: slower, faster, normal, much faster while a
+// key is held, back and forward, a frame at a time, a mark to go back to or to repeat from, full screen. A page is asked
+// nothing, and nothing's asked about it, before something in it has a video or a sound.
+function setupSpeed() {
+  const YT = /(^|\.)youtube(-nocookie)?\.com$/.test(location.hostname);
+  const AGAIN = new Set(['faster', 'slower', 'back', 'forward', 'frameBack', 'frameForward']);   // (go on while the key's held)
+  const known = new WeakMap();   // element -> what's known of it
+  let refs = [], cfg = null, asked = false, listening = false, framed = false;
+  let held = null, eaten = new Set(), touched = -1e9, pressed = false, turn = 0, waiting = 0, sendTimer = 0, liveTimer = 0, sayTimer = 0, said = '';
+  const toHost = (ch, ...a) => { try { ipcRenderer.sendToHost(ch, ...a); } catch { /* host gone */ } };
+  const page = (what, arg) => { try { return mediaHooks.run ? mediaHooks.run(what, arg) : null; } catch { return null; } };
+  const same = (a, b) => Math.abs(a - b) < 0.001;
+  const speed = (r) => Math.max(0.07, Math.min(16, Math.round(r * 100) / 100));
+  const each = (fn) => { refs = refs.filter((r) => { const m = r.deref(); if (m) fn(m); return !!m; }); };
+
+  const player = (m) => (YT ? m.closest('.html5-video-player') : null);
+  const inAd = (m) => { const p = player(m); return !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')); };
+  const call = (m) => m.srcObject instanceof MediaStream;
+  // (a silent picture that goes round and round isn't something you're watching)
+  const gif = (m) => m.localName === 'video' && m.loop && m.muted && !m.controls && (m.autoplay || !(m.webkitAudioDecodedByteCount > 0));
+  // Something live can't be played faster than it happens: only as far as it's behind.
+  const live = (m) => m.duration > 1e8 || (YT && !!m.closest('#movie_player') && !!document.querySelector('#movie_player .ytp-time-display.ytp-live'));
+  const behind = (m) => { try { return m.seekable.length ? m.seekable.end(m.seekable.length - 1) - m.currentTime : 0; } catch { return 0; } };
+
+  function put(m, k, r) {
+    k.mine = r;
+    // (YouTube is told, so its own menu and captions go with it)
+    if (YT && held !== m && m.closest('#movie_player')) page('speed', r);
+    try {
+      if (!same(m.playbackRate, r)) m.playbackRate = r;
+      if (held !== m && !same(m.defaultPlaybackRate, r)) m.defaultPlaybackRate = r;
+      if (m.preservesPitch !== !!cfg.keepPitch && (k.pitch || !cfg.keepPitch)) { m.preservesPitch = !!cfg.keepPitch; k.pitch = !cfg.keepPitch; }
+    } catch { /* faster than it can play */ }
+  }
+  function fit(m) {
+    const k = known.get(m);
+    if (!cfg || !k || call(m) || inAd(m) || k.leave > Date.now() || (gif(m) && held !== m)) return;
+    let r = cfg.on ? cfg.rate : null;
+    if (held === m) r = speed((r || k.was || 1) * cfg.hold);
+    if (r == null) {
+      if (k.mine == null) return;
+      const back = k.was || 1;
+      put(m, k, back);
+      k.mine = null; k.was = 0;
+      return;
+    }
+    if (r > 1 && live(m)) {
+      if (behind(m) < 10) r = 1;
+      if (!liveTimer) liveTimer = setInterval(() => { let any = false; each((x) => { if (!x.paused && live(x)) { any = true; fit(x); } }); if (!any) { clearInterval(liveTimer); liveTimer = 0; } }, 2000);
+    }
+    put(m, k, r);
+  }
+
+  function meet(m) {
+    let k = known.get(m);
+    if (!k) { known.set(m, k = { mine: null, was: 0, pitch: false, fresh: 0, times: [], leave: 0, mark: null, loop: null, shield: false, fps: 0 }); refs.push(new WeakRef(m)); }
+    return k;
+  }
+  function ask() {
+    if (asked) return;
+    asked = true;
+    listen();
+    ipcRenderer.invoke('tab:speed').then((c) => { if (c) take(c); }).catch(() => {});
+  }
+  function take(c) {
+    // (what you've just changed here is on its way there: an older answer isn't news)
+    if (waiting && c.n !== waiting) c.rate = cfg ? cfg.rate : c.rate; else waiting = 0;
+    cfg = c;
+    if (held && !cfg.on) letGo();
+    each(fit);
+    say();
+  }
+  function onMedia(e) {
+    const m = e.target;
+    if (!(m instanceof HTMLMediaElement)) return;
+    const k = meet(m);
+    ask();
+    if (e.type === 'loadstart' || e.type === 'emptied') { k.fresh = Date.now(); k.mark = k.loop = null; k.fps = 0; k.shown = 0; }
+    if (e.type === 'ratechange') changed(m, k); else fit(m);
+    if (e.type === 'playing') measure(m, k);
+    say();
+  }
+  // Its speed isn't what it was made: you chose another in the site's own menu (or with its keys), which is then yours; or
+  // the site put its own back, and it's made yours again.
+  function changed(m, k) {
+    const r = m.playbackRate, now = Date.now();
+    if ((k.mine != null && same(r, k.mine)) || !cfg || inAd(m) || call(m)) return;
+    if (held !== m && (!cfg.on || cfg.rate == null)) { k.mine = null; k.was = 0; return; }
+    // (with the button still down: a slider of the site's, or its own "hold to go faster". What's left once it's up is what counts)
+    if (k.leave > now || (pressed && now - touched > 300 && held !== m)) { k.during = !!pressed; return; }
+    if (held !== m && now - touched < 400 && now - k.fresh > 2000 && (YT || !same(r, 1)) && m === main().m) { change(m, speed(r), false); return; }
+    k.times = k.times.filter((t) => now - t < 3000).concat(now);
+    if (k.times.length > 12) { k.leave = now + 15000; return; }
+    if (k.times.length > 3 && !k.shield) { k.shield = true; shield(m); }
+    fit(m);
+  }
+  // A site that won't have it any other way than its own is told it got it: its page reads and sets a speed of its own.
+  function shield(m) {
+    const name = 'wb-s' + Math.random().toString(36).slice(2);
+    try {
+      contextBridge.executeInMainWorld({
+        func: (name) => {
+          addEventListener(name, (e) => {
+            e.stopImmediatePropagation();
+            const at = e.composedPath()[0], el = at instanceof HTMLMediaElement ? at : e.relatedTarget;
+            if (!(el instanceof HTMLMediaElement)) return;
+            for (const p of ['playbackRate', 'defaultPlaybackRate']) { let v = 1; Object.defineProperty(el, p, { configurable: true, enumerable: true, get: () => v, set: (x) => { x = Number(x); if (x >= 0) v = x; } }); }
+          }, { capture: true, once: true });
+        },
+        args: [name],
+      });
+      if (m.isConnected) m.dispatchEvent(new CustomEvent(name, { composed: true })); else dispatchEvent(new MouseEvent(name, { relatedTarget: m }));
+    } catch { /* it keeps its own */ }
+  }
+
+  // What the keys and the speed box are for: the video you're watching (the biggest one in sight, one that plays before one
+  // that doesn't), or else what you hear. keys: whether it's one the keys are for.
+  function seen(m) {
+    const r = m.getBoundingClientRect(), w = Math.min(r.right, innerWidth) - Math.max(r.left, 0), h = Math.min(r.bottom, innerHeight) - Math.max(r.top, 0);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function main() {
+    let best = null, top = 0, keys = false;
+    each((m) => {
+      if (call(m) || !m.readyState || gif(m)) return;
+      let score = 0, k = false;
+      if (m.localName === 'video' && (m === document.pictureInPictureElement || (seen(m) >= 200 * 110 && known.get(m).out !== true))) {
+        const a = m === document.pictureInPictureElement ? 1e9 : seen(m);
+        k = !m.paused || m.played.length > 0 || a > innerWidth * innerHeight * 0.3;
+        score = a + (m.paused ? 0 : 2e9) + (m.muted ? 0 : 1e9);
+      } else if (!m.paused && !m.muted && m.volume > 0 && !(m.duration < 8)) score = 2;
+      if (score > top) { best = m; top = score; keys = k; }
+    });
+    return { m: best, keys };
+  }
+  // (in a frame, whether you can see it is for the page around it to say)
+  let watcher = null;
+  function mind(m) {
+    if (isTop || !m || known.get(m).minded) return;
+    known.get(m).minded = true;
+    watcher = watcher || new IntersectionObserver((list) => { for (const e of list) { const k = known.get(e.target); if (k) k.out = !(e.intersectionRatio > 0.2); } say(); }, { threshold: [0, 0.2, 0.6] });
+    watcher.observe(m);
+  }
+  function say() {
+    clearTimeout(sayTimer);
+    const now = () => {
+      const t = main();
+      mind(t.m);
+      const o = t.m ? { rate: held === t.m || inAd(t.m) ? (cfg && cfg.on && cfg.rate) || known.get(t.m).was || 1 : Math.round(t.m.playbackRate * 100) / 100, video: t.m.localName === 'video', keys: !!(t.keys && cfg && cfg.keys), sub: !isTop } : null;
+      const s = JSON.stringify(o);
+      if (s !== said) { said = s; toHost('wb-speed', o); }
+    };
+    sayTimer = setTimeout(now, 60);
+  }
+
+  // ------------------------------------------------------------ what the keys do
+  function change(m, r, telling = true) {
+    r = speed(r);
+    if (!cfg) return;
+    cfg.rate = r;
+    waiting = ++turn;
+    each(fit);
+    if (telling) show(m, text(r));
+    // (told at once, and then no more than ten times a second while a key's held)
+    unsent = [r, waiting];
+    if (!sendTimer) { send(); sendTimer = setTimeout(() => { sendTimer = 0; send(); }, 100); }
+    setTimeout((n) => { if (waiting === n) waiting = 0; }, 2000, waiting);
+    say();
+  }
+  let unsent = null;
+  function send() { if (unsent) { const u = unsent; unsent = null; toHost('wb-speed-set', ...u); } }
+  addEventListener('pagehide', () => { send(); if (said && said !== 'null') { said = ''; toHost('wb-speed', null); } });
+  const text = (r) => String(Math.round(r * 100) / 100) + '×';
+  const clock = (s) => { s = Math.max(0, s); const t = Math.floor(s), hr = Math.floor(t / 3600), two = (n) => String(n).padStart(2, '0'); return (hr ? hr + ':' + two(Math.floor(t / 60) % 60) : Math.floor(t / 60)) + ':' + two(t % 60); };
+  const goTo = (m, to) => {
+    to = Math.max(0, Number.isFinite(m.duration) ? Math.min(to, m.duration - 0.05) : to);
+    if (/(^|\.)netflix\.com$/.test(location.hostname) && page('goTo', to)) return;
+    m.currentTime = to;
+  };
+  // How many pictures a second a video has, from its first few as it plays (for going one at a time).
+  function measure(m, k) {
+    if (k.fps || !m.requestVideoFrameCallback || !cfg || !cfg.keys) return;
+    const at = [];
+    const next = (_n, d) => { at.push(d.mediaTime); if (at.length < 14 && !m.paused) { m.requestVideoFrameCallback(next); return; } const gaps = at.slice(1).map((t, i) => t - at[i]).filter((g) => g > 0.004).sort((a, b) => a - b); if (gaps.length > 5) k.fps = 1 / gaps[Math.floor(gaps.length / 3)]; };
+    m.requestVideoFrameCallback(next);
+  }
+  let run = { by: 0, at: 0, m: null };
+  function act(a, m, code) {
+    const k = known.get(m), name = (x) => (cfg.names && cfg.names[x]) || '';
+    const now = cfg.rate || (k.mine == null ? m.playbackRate : k.mine) || 1;
+    switch (a) {
+      case 'faster': change(m, now + cfg.step); break;
+      case 'slower': change(m, now - cfg.step); break;
+      case 'normal': change(m, 1); break;
+      case 'hold':
+        if (held) break;
+        if (k.mine == null) k.was = m.playbackRate;
+        held = m; k.code = code;
+        fit(m);
+        show(m, text(m.playbackRate), true);
+        break;
+      case 'back': case 'forward': {
+        const by = a === 'back' ? -cfg.seek : cfg.seek, t = Date.now();
+        run = { by: run.m === m && t - run.at < 900 && (run.by < 0) === (by < 0) ? run.by + by : by, at: t, m };
+        goTo(m, m.currentTime + by);
+        show(m, (run.by < 0 ? '−' : '+') + Math.abs(run.by) + ' s');
+        break;
+      }
+      case 'frameBack': case 'frameForward':
+        if (!m.paused) m.pause();
+        goTo(m, m.currentTime + (a === 'frameBack' ? -1 : 1) / (k.fps || 30));
+        show(m, a === 'frameBack' ? 'A frame back' : 'A frame on');
+        break;
+      case 'mark': k.mark = m.currentTime; show(m, 'Marked ' + clock(k.mark)); break;
+      case 'toMark':
+        if (k.mark == null) { show(m, name('mark') ? `${name('mark')} marks a spot first` : 'No spot marked'); break; }
+        goTo(m, k.mark); show(m, 'Back to ' + clock(k.mark));
+        break;
+      case 'loop': {
+        if (k.loop) { k.loop = null; show(m, 'Goes on'); break; }
+        if (k.mark == null || Math.abs(m.currentTime - k.mark) < 0.2) { show(m, name('mark') ? `${name('mark')} marks where it starts` : 'No spot marked'); break; }
+        k.loop = [Math.min(k.mark, m.currentTime), Math.max(k.mark, m.currentTime)];
+        if (!k.loops) { k.loops = true; m.addEventListener('timeupdate', () => round(m, k)); }
+        goTo(m, k.loop[0]);
+        show(m, `Repeats ${clock(k.loop[0])} to ${clock(k.loop[1])}`);
+        break;
+      }
+      case 'fullscreen': {
+        const b = YT && document.querySelector('.ytp-fullscreen-button');
+        if (b) b.click();
+        else if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+        else if (m.localName === 'video' && m.requestFullscreen) m.requestFullscreen().catch(() => {});
+        break;
+      }
+      default:
+    }
+  }
+  // (to the end of the part, on the dot: a video says where it is only a few times a second)
+  function round(m, k) {
+    if (!k.loop) return;
+    const left = (k.loop[1] - m.currentTime) / (m.playbackRate || 1);
+    clearTimeout(k.turn);
+    if (left <= 0.02) goTo(m, k.loop[0]);
+    else if (left < 0.4) k.turn = setTimeout(() => { if (k.loop && !m.paused && m.currentTime >= k.loop[1] - 0.1) goTo(m, k.loop[0]); }, left * 1000);
+  }
+  function letGo() {
+    const m = held;
+    if (!m) return;
+    held = null;
+    fit(m);
+    show(m, text(m.playbackRate));
+    say();
+  }
+
+  // ------------------------------------------------------------ the keys
+  const editable = (el) => !!el && (el.isContentEditable || /^(TEXTAREA|SELECT)$/.test(el.tagName) || (el.tagName === 'INPUT' && !/^(button|checkbox|file|image|radio|range|reset|submit)$/i.test(el.type || 'text')) || /^(textbox|searchbox|combobox|spinbutton|application)$/.test((el.getAttribute && el.getAttribute('role')) || ''));
+  const active = () => { let a = document.activeElement; while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; return a; };
+  function onKey(e) {
+    if (!e.isTrusted || e.isComposing || !cfg || !cfg.keys) return;
+    const a = cfg.keys[[e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.shiftKey && 'Shift', e.metaKey && 'Meta', e.code].filter(Boolean).join('+')];
+    if (!a) return;
+    const at = e.composedPath()[0], on = active();
+    if (editable(at) || editable(on) || document.designMode === 'on' || document.pointerLockElement || (at && at.localName === 'canvas') || (on && on.localName === 'canvas')) return;
+    const t = main();
+    if (!t.keys && !framed) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    eaten.add(e.code);
+    if (e.repeat && !AGAIN.has(a)) return;
+    // (the video's in a frame of the page: it's told there)
+    if (!t.keys) { toHost('wb-speed-key', a, e.code); return; }
+    act(a, t.m, e.code);
+  }
+  function onKeyUp(e) {
+    if (held && known.get(held).code === e.code) letGo();
+    if (!eaten.delete(e.code)) return;
+    if (framed && cfg && cfg.keys) toHost('wb-speed-key', 'up', e.code);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  function listen() {
+    if (listening) return;
+    listening = true;
+    const quiet = { capture: true, passive: true };
+    const touch = (e) => { if (e.isTrusted) touched = Date.now(); };
+    for (const type of ['pointerdown', 'pointerup', 'click', 'keydown']) addEventListener(type, touch, quiet);
+    addEventListener('pointerdown', (e) => { if (e.isTrusted && e.button === 0) pressed = true; }, quiet);
+    const up = (e) => {
+      if (!e.isTrusted || !pressed) return;
+      pressed = false;
+      setTimeout(() => each((m) => {
+        const k = known.get(m);
+        if (!k.during || pressed) return;
+        k.during = false;
+        if (cfg && cfg.on && cfg.rate != null && k.mine != null && !same(m.playbackRate, k.mine) && !inAd(m) && m === main().m) change(m, m.playbackRate, false); else fit(m);
+      }), 400);
+    };
+    for (const type of ['pointerup', 'pointercancel']) addEventListener(type, up, quiet);
+    addEventListener('keydown', onKey, true);
+    addEventListener('keypress', (e) => { if (eaten.has(e.code)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    addEventListener('keyup', onKeyUp, true);
+    addEventListener('blur', () => { letGo(); eaten.clear(); });
+    // (paused as you go on to another part of the site: a moment later it's gone, or it isn't)
+    for (const type of ['pause', 'ended']) addEventListener(type, () => setTimeout(say, 600), quiet);
+    let still = 0;
+    addEventListener('scroll', () => { clearTimeout(still); still = setTimeout(say, 200); }, quiet);
+  }
+
+  // ------------------------------------------------------------ what it says, over the video
+  let face = null, faceTimer = 0;
+  function show(m, what, stay) {
+    if (!cfg || !cfg.show) return;
+    if (!face) {
+      const host = document.createElement('div');
+      host.popover = 'manual';
+      const box = document.createElement('div'), sheet = new CSSStyleSheet();
+      sheet.replaceSync(':host{all:initial;position:fixed;inset:auto;margin:0;padding:0;border:0;background:none;overflow:visible;pointer-events:none;color-scheme:only light}div{padding:.28em .55em .32em;border-radius:.4em;background:rgb(13 13 20/.86);color:#fff;font:650 26px/1.15 "Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}');
+      const root = host.attachShadow({ mode: 'closed' });
+      root.adoptedStyleSheets = [sheet];
+      root.append(box);
+      face = { host, box, fade: null };
+    }
+    const { host, box } = face, r = m.localName === 'video' && m.isConnected ? m.getBoundingClientRect() : { left: 0, top: 0, width: innerWidth };
+    if (face.fade) { face.fade.cancel(); face.fade = null; }
+    clearTimeout(faceTimer);
+    box.textContent = what;
+    box.style.fontSize = r.width < 420 ? '17px' : '26px';
+    const inset = r.width < 420 ? 10 : 24;
+    host.style.left = Math.max(8, Math.max(0, r.left) + inset) + 'px';
+    host.style.top = Math.max(8, Math.max(0, r.top) + inset) + 'px';
+    try {
+      // (put up again each time: over a video that has taken the whole screen since)
+      if (host.isConnected && host.matches(':popover-open')) host.hidePopover();
+      if (!host.isConnected) (document.body || document.documentElement).append(host);
+      host.showPopover();
+    } catch { return; }
+    if (stay) return;
+    const gone = () => { host.remove(); };
+    if (!cfg.fade || matchMedia('(prefers-reduced-motion: reduce)').matches) { faceTimer = setTimeout(gone, 1000); return; }
+    const f = face.fade = box.animate([{ opacity: 1 }, { opacity: 1, offset: 0.7 }, { opacity: 0 }], { duration: 1100, easing: 'ease-out', fill: 'forwards' });
+    f.finished.then(() => { if (face.fade === f) { gone(); f.cancel(); face.fade = null; } }, () => {});
+  }
+
+  const heard = { capture: true, passive: true }, KINDS = ['loadstart', 'loadedmetadata', 'play', 'playing', 'emptied', 'ratechange', 'volumechange'];
+  for (const type of KINDS) addEventListener(type, onMedia, heard);
+  // (one that isn't in the page itself: see mediaHooks)
+  addEventListener(mediaHooks.found, (e) => {
+    e.stopImmediatePropagation();
+    const at = e.composedPath()[0], m = at instanceof HTMLMediaElement ? at : e.relatedTarget;
+    if (!(m instanceof HTMLMediaElement) || known.has(m)) return;
+    for (const type of KINDS) m.addEventListener(type, onMedia, heard);
+    onMedia({ target: m, type: 'play' });
+  }, true);
+  ipcRenderer.on('tab-speed', (_e, c) => { if (c) take(c); });
+  ipcRenderer.on('tab-speed-do', (_e, a, code) => {
+    if (a === 'up') { if (held && known.get(held).code === code) letGo(); return; }
+    const t = main();
+    if (t.m && cfg && cfg.on) act(a, t.m, code);
+  });
+  // (a video in a frame of this page: its keys work with the keyboard in the page around it too)
+  if (isTop) ipcRenderer.on('tab-speed-frames', (_e, on) => { framed = !!on; if (framed) ask(); });
+  // (back on it with Back: what's kept can have changed since)
+  addEventListener('pageshow', (e) => { if (e.persisted && asked) { said = ''; asked = false; setTimeout(ask, 50); } });
+}
+if (isWeb) setupSpeed();
 
 function setupKeys() {
   let cfg = null;           // { shortcuts: [{id, chord}], vim: {...}, keys: {action: seq}, pass: null|true|[keys] }

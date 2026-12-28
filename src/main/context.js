@@ -6,6 +6,7 @@ module.exports = {
   db: null,          // Database
   registry: null,    // Registry
   search: null,      // SearchService
+  tabHistory: null,  // TabHistory (your tabs as they were)
   adblock: null,     // AdBlock
   safety: null,      // Safety (dangerous-site warnings)
   googleAccounts: null, // GoogleAccounts (which Google account Google's sites open with)

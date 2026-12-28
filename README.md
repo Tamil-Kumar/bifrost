@@ -78,7 +78,9 @@ ONLY='the window draws nothing|task manager' xvfb-run -a -s '-screen 0 1920x1080
 what earlier ones left can't run alone.
 
 Suites: `extras` (Peek, the media player, the small window, zapping, macros, finding a page by what it said, skipping
-sponsors, with the real pointer and keyboard), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
+sponsors, with the real pointer and keyboard), `tools` (video speed: its keys, its box, sites that put their own back, frames, an extension that
+sets speeds itself; screenshots of a part and of a whole page, marked up; tabs as they were, also after a crash; links copied without their
+tracking), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
 task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
 page) moving only while a page loads, the launcher's glow moving only while it's
@@ -349,6 +351,46 @@ into yourself plays. Where they are is what [SponsorBlock](https://sponsor.ajay.
 the first four characters of the SHA-256 of its id, and answers for the hundred or so marked videos that share them. Settings → Tabs →
 Sound and video has all three, and what else to skip (self-promotion, reminders to subscribe, intros, end cards, recaps, the
 parts of music videos without music).
+
+### Video speed
+
+How fast videos and sounds play, on any site: the gauge in the address bar (it says the speed when it isn't the usual), in the
+sidebar's player and in a video's right-click menu opens the box (`ui/js/speed.js`) with speeds to pick, small steps and a
+number to type. A speed is kept for the site you're on, for this tab, or for every site; the narrowest one there is counts. On a
+page with a video in sight: D and A faster and slower, S normal, G held three times as fast, Z and X five seconds back and on
+(with Shift, a frame), Shift+W marks a spot, W goes back to it and R repeats from it, Shift+F full screen. The keys (all of them
+can be changed in Settings → Tabs → Video speed) are never taken while you're typing, on sites with keys of their own
+(`media.speed.skipSites`), or where Vim keys are on.
+
+The page's part is `preload/tab.js` setupSpeed: it asks `main/speed.js` once something has a video or a sound, before it starts,
+and nothing before that. A speed you pick in the site's own menu becomes yours; one the site puts back by itself is undone, and a
+site that keeps at it is shown its own number while yours plays. YouTube's player is told, so its menu and captions go along.
+Something live isn't played faster than it happens, only until it has caught up. Silent pictures that go round are left alone.
+Extensions that set every video's speed themselves, again and again (Global Speed, Video Speed Controller), have it to themselves
+while they're on: the box says so, and turns one off for you if you'd rather have Bifrost's.
+
+### Screenshots
+
+Ctrl+Shift+S puts a still of the page over it (`ui/js/shot.js`): drag over the part you want, move it or pull its edges, and draw on
+it: arrows, boxes, a pen, words, and blurring. Enter takes all that's visible, and Enter again copies it and keeps it in
+Pictures/Bifrost Screenshots; Ctrl+C only copies. What's blurred is replaced by a few big averages of what was there, in the
+picture too: nothing of it can be worked out again. "Whole page" is taken a screenful at a time, each from its place on the page
+without going there (`main/guests.js` fullPageCapture), and can be marked up the same way. A macro's screenshot step asks nothing.
+
+### Your tabs as they were
+
+History → Tabs shows what you had open, by day (`main/tab-history.js`, `pages/history/tabs.js`), and brings any of it back: what
+isn't open any more to where it was, one space of it, or all of it as a window of its own with its groups and splits. It's noted
+every ten minutes while it changes, just before three or more tabs go at once, and as Bifrost closes: all of the last day is kept, then
+an hour's worth for a week and a day's for two months (Settings → Privacy & security). It's on this computer only, without private
+windows, and part of your history: what you delete there leaves it too.
+
+### Links without their tracking
+
+An address you copy, from the address bar, a menu, the launcher or a site's own "Copy link" button, leaves out what's in it only to
+follow you (`shared/links.js`): campaign tags, click ids, who shared it, and the hop through another site's counter. The rest stays as
+it was, to the letter; an address signed as a whole isn't touched, nor is an affiliate's tag. A link that had some offers "Copy whole
+link address" too. Text you select and copy yourself is copied as it is. Off in Settings → Privacy & security.
 
 ### Zap
 

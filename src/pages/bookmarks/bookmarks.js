@@ -1,5 +1,5 @@
 // Bifrost — the bookmark manager: folders on the left, contents on the right, drag to reorganize.
-import { boot, wb, h, icon, get, faviconEl, displayUrl, debounce, showMenu, dialog, confirmDialog, promptDialog, toast, openUrl } from '/_/common/page.js';
+import { boot, wb, h, icon, get, faviconEl, displayUrl, debounce, showMenu, dialog, confirmDialog, promptDialog, toast, openUrl, copyLink } from '/_/common/page.js';
 
 const BAR = 2;
 let tree = null;
@@ -164,7 +164,7 @@ function itemMenu(b, pos) {
     link ? { label: 'Open', icon: 'globe', action: () => openUrl(b.url, {}) } : { label: 'Open folder', icon: 'folderOpen', action: () => { current = b.id; render(); } },
     link ? { label: 'Open in new tab', icon: 'plus', action: () => openUrl(b.url, { background: true }) } : { label: 'Open all in tabs', icon: 'layers', action: () => openAll(b) },
     link ? { label: 'Open in new window', icon: 'window', action: () => openUrl(b.url, { newWindow: true }) } : null,
-    link ? { label: 'Copy link', icon: 'link', action: () => navigator.clipboard.writeText(b.url) } : null,
+    link ? { label: 'Copy link', icon: 'link', action: () => copyLink(b.url) } : null,
     '-',
     !b.role ? { label: 'Edit…', icon: 'edit', action: () => edit(b) } : null,
     !b.role ? { label: 'Delete', icon: 'trash', danger: true, action: () => remove(b) } : null,

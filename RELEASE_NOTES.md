@@ -1,15 +1,9 @@
-## Bifrost 0.56.1
+## Bifrost 0.57.0
 
-A second, slower look at everything 0.56.0 added. What wasn't right is fixed:
+- **Video speed on any site.** A speed button in the address bar on pages with a video or music, with the same speeds, small steps and keys as Global Speed: D faster, A slower, S normal, hold G for 3×, Z and X to go back and on 5 seconds, Shift+Z and Shift+X a frame at a time, Shift+W to mark a spot, W to go back to it, R to repeat from it, Shift+F for full screen. A speed is kept for the site you're on, just this tab, or every site. The keys can all be changed in Settings → Tabs → Video speed, and they're never taken while you type. If Global Speed is on, Bifrost leaves speeds to it, and the button offers to switch.
+- **Better screenshots.** Ctrl+Shift+S: drag over the part you want, move it or pull its edges, then add arrows, boxes, a pen, words or blur. Enter copies it and saves it, Ctrl+C only copies. Enter right away takes everything you can see.
+- **Whole-page screenshots are right now.** On long pages they repeated the top of the page instead of going down it. They also keep the page's background, which used to come out see-through.
+- **Your tabs as they were.** History → Tabs shows what you had open today, yesterday or last week, and brings back what's missing, one space, or all of it in a new window with its groups and splits. It stays on this computer, leaves private windows out, and goes when you clear your history. It starts with the tabs you had when you last closed Bifrost.
+- **Clean links.** Addresses you copy leave out tracking (`utm_source`, `fbclid`, YouTube's `si`…), from the address bar, menus, the launcher and sites' own Copy link buttons. Right-click a link for "Copy whole link address". Off in Settings → Privacy & security.
 
-- **Closing a tab that's still loading is instant.** It took almost a second.
-- **Peek.** Shift+click on a file downloads it without leaving an empty window behind, and Esc closes a page that's still loading at once. Ctrl+D, Reader view and the like are for the page you see in it, not the one underneath. If you've written something in a peek, closing the tab under it asks first. A question its page asked (your location, say) goes away with it, and sound in it shows in the sidebar's player.
-- **Zap** opens right away on a page that's still loading. "Bring back" has an Undo and leaves other sites' filters alone, and filters you wrote yourself for `::before` and `::after` work again.
-- **The small window** takes over from a video in full screen too, and its button works on a paused one. Calls in a page no longer show up in the player, where Pause would have cut off the sound.
-- **What pages said.** Clearing your history now removes the words from the file on disk, not only from the search. Leaving a site out removes what was kept of it. Search results aren't kept any more, so they don't crowd out the real pages. Pages open while another computer syncs its history are kept again.
-- **Importing history** from another browser no longer ends in an error.
-- **Private windows** leave no site icons or song covers in the cache on this computer. (Site icons did in earlier versions too.)
-- A page closed while it's in full screen gives the window its bars back.
-- Going to a page by its words doesn't leave `#:~:text=…` in the address bar, or a second entry in your history.
-
-**Install:** Windows: `Bifrost-Setup-0.56.1-x64.exe` for most PCs, `Bifrost-Setup-0.56.1-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.56.1.zip`: unzip it over your BifrostPortable folder (its Data folder stays). **Linux:** `Bifrost-0.56.1-x86_64.AppImage` (`chmod +x` it, then run it), or `Bifrost-0.56.1-linux-x64.tar.gz`; `aarch64`/`arm64` for ARM. Bifrost 0.24.0 and later update themselves.
+**Install:** Windows: `Bifrost-Setup-0.57.0-x64.exe` for most PCs, `Bifrost-Setup-0.57.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.57.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). **Linux:** `Bifrost-0.57.0-x86_64.AppImage` (`chmod +x` it, then run it), or `Bifrost-0.57.0-linux-x64.tar.gz`; `aarch64`/`arm64` for ARM. Bifrost 0.24.0 and later update themselves.

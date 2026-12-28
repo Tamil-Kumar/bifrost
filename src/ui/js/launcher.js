@@ -3,6 +3,7 @@
 // Settings → Launcher, which has every setting of the Waypoint extension it grew out of.
 import { S, on, emit, activeTab, setting, curWs, tabById } from './state.js';
 import { h, animate, anim, dur, isNewTab, copyText, keycaps } from './util.js';
+import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { ring, rests } from '/_/common/light.js';
 import { ResultList, SearchBox, makeSearcher, openResult } from './results.js';
@@ -281,8 +282,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
       // (a download: where its file is; a sum: its answer)
       const text = it.type === 'download' ? it.path : it.type === 'answer' ? it.copy : it.page || it.url;
       if (!text) return;
-      copyText(text);
-      toast({ text: it.type === 'download' ? 'File location copied' : it.type === 'answer' ? 'Copied ' + it.title : 'Address copied', iconName: it.type === 'answer' ? 'copy' : 'link', timeout: 1500 });
+      if (it.type === 'download' || it.type === 'answer') { copyText(text); toast({ text: it.type === 'download' ? 'File location copied' : 'Copied ' + it.title, iconName: it.type === 'answer' ? 'copy' : 'link', timeout: 1500 }); } else copyLink(text, 'Address copied');
       close();
       return;
     }

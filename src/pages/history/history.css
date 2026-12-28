@@ -34,3 +34,33 @@ a.li-main:hover .li-title { color: var(--accent); }
 .rd-head, .rd-toggle { transition: color var(--t-fast), text-shadow var(--t-fast), background var(--t-fast); }
 :root.glow .rd-toggle:is(:hover, :focus-visible), :root.glow .rd-all:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }
 :root.glow .rd-toggle .li-sub { text-shadow: none; }
+
+/* Your tabs as they were (tabs.js): the times down the side, and what was open at one of them. */
+.pg-head .seg { flex: none; }
+.pg-body[hidden] { display: none; }
+.then-body { grid-template-columns: 206px minmax(0, 1fr); margin-top: 14px; }
+.then-body.single { grid-template-columns: minmax(0, 1fr); }
+.then-day { margin: 14px 0 4px 12px; color: var(--overlay); font-size: .86rem; font-weight: 700; }
+.then-day:first-child { margin-top: 4px; }
+.then-item { justify-content: space-between; height: 32px; font-variant-numeric: tabular-nums; }
+.then-n { color: var(--overlay); font-size: .86rem; font-weight: 500; }
+.then-item.on .then-n { color: inherit; }
+.then-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; margin-bottom: 18px; }
+.then-head h2 { margin: 0; font-size: 1.24rem; font-weight: 700; }
+.then-head p { margin: 2px 0 0; color: var(--subtext); }
+.then-do { display: flex; align-items: center; gap: 8px; }
+.then-space { display: flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px 4px; border-bottom: 1px solid var(--s0); margin-bottom: 4px; }
+.then-space .li-sub { flex: 1; }
+.then-ico { --c: var(--accent); display: grid; color: var(--c); }
+.then-ico svg.i { width: 17px; height: 17px; }
+.then-more { margin-top: 22px; }
+.then-group { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px 12px; color: var(--c); font-size: .86rem; font-weight: 700; }
+.then-group::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+.then-tab { min-height: 42px; position: relative; }
+.then-tab.grouped { margin-left: 14px; }
+.then-tab.grouped::before { content: ""; position: absolute; left: -6px; top: 5px; bottom: 5px; width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--c) 60%, transparent); }
+.then-tab.miss { opacity: .45; }
+.then-pin { flex: none; color: var(--overlay); }
+.then-pin svg.i { width: 14px; height: 14px; }
+.then-tab .chip { flex: none; }
+@media (max-width: 760px) { .then-body { grid-template-columns: minmax(0, 1fr); } .then-rail { max-height: 180px !important; overflow: auto !important; flex-direction: column !important; flex-wrap: nowrap !important; } }
