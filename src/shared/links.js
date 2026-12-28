@@ -96,5 +96,16 @@
     return /^https?:\/\/\S+$/i.test(t) && t.length < 20000 ? s.replace(t, () => clean(t)) : s;
   }
 
-  return { clean, cleanText };
+  // Whether a link is one of a site's own: to the same site, or its short address. (A page that makes campaign links has a
+  // button that copies one for somebody else's site, tags and all, and that's what it's for.)
+  const KIN = [['youtube.com', 'youtu.be'], ['x.com', 'twitter.com', 't.co'], ['facebook.com', 'fb.watch', 'fb.com', 'fb.me'], ['instagram.com', 'instagr.am'], ['reddit.com', 'redd.it'], ['spotify.com', 'spotify.link'], ['pinterest.com', 'pin.it'], ['linkedin.com', 'lnkd.in'], ['twitch.tv', 'twitch.com'], ['bilibili.com', 'b23.tv']];
+  const base = (host) => { const p = String(host).toLowerCase().replace(/\.$/, '').split('.'); if (/^[\d.]+$|:/.test(host)) return host; return p.slice(p.length > 2 && p[p.length - 1].length === 2 && p[p.length - 2].length <= 3 ? -3 : -2).join('.'); };
+  function own(pageUrl, link) {
+    let a, b;
+    try { a = base(new URL(pageUrl).hostname); b = base(new URL(String(link).trim()).hostname); } catch { return false; }
+    if (a === b || KIN.some((k) => k.includes(a) && k.includes(b))) return true;
+    return /^amazon\./.test(a) && (/^amazon\./.test(b) || b === 'a.co' || b === 'amzn.to');
+  }
+
+  return { clean, cleanText, own };
 });

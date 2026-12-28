@@ -475,7 +475,7 @@ class Extensions {
   setCommandShortcut(id, name, acc) { return this.commands.set(id, name, acc); }
 
   broadcast() {
-    require('../speed').pushAll();   // (one that sets every video's speed itself, on or off now)
+    require('../speed').extensionsChanged();   // (one that sets every video's speed itself, on or off now)
     for (const ctl of ctx.registry.list()) ctl.send('extensions-changed');
     for (const wc of WC.getAllWebContents()) {
       if (wc.getType() === 'webview' && /^bifrost:\/\/(extensions|settings)/.test(wc.getURL())) wc.send('extensions-changed');

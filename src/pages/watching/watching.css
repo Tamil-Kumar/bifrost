@@ -1,0 +1,41 @@
+/* Bifrost — the pages you watch. */
+.was { display: flex; flex-direction: column; gap: 10px; }
+.wa { padding: 14px 16px; border-radius: 14px; background: var(--mantle); border: 1px solid color-mix(in srgb, var(--s0) 70%, transparent); transition: border-color var(--t-fast), box-shadow var(--t-fast); }
+.wa-top { display: flex; align-items: flex-start; gap: 14px; }
+.wa-top > .fav { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.wa-main { flex: 1; min-width: 0; }
+.wa-title { display: block; color: var(--subtext); text-decoration: none; overflow: clip; overflow-clip-margin: 16px; text-overflow: ellipsis; white-space: nowrap; transition: color var(--t-fast), text-shadow var(--t-fast); }
+.wa-title:hover { color: var(--text); }
+.wa.whole .wa-title { color: var(--text); font-size: 1.12rem; font-weight: 650; line-height: 1.35; }
+.wa-now { margin: 1px 0 3px; font-size: 1.12rem; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.wa-now.none { font-weight: 500; font-size: 1rem; color: var(--overlay); }
+.wa-sub { color: var(--subtext); font-size: .9rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.wa.bad .wa-doing { color: color-mix(in srgb, var(--peach) 62%, var(--text)); }
+.wa.paused .wa-main { opacity: .6; }
+.wa-do { flex: none; display: flex; align-items: center; gap: 6px; }
+.wa-past { margin: 11px 0 -4px 36px; padding-top: 7px; border-top: 1px solid color-mix(in srgb, var(--s0) 70%, transparent); }
+.wa-change { position: relative; display: flex; align-items: baseline; gap: 16px; margin: 0 -8px; padding: 5px 8px; border-radius: 8px; cursor: pointer; }
+.wa-change:hover { background: var(--hover); }
+.wa-change .wl-news { flex: 1; min-width: 0; font-weight: 500; color: var(--subtext); }
+.wa-change.new .wl-news { font-weight: 600; color: var(--text); }
+.wa-change.new::before { content: ""; position: absolute; left: -5px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--accent); }
+.wa-change time { flex: none; color: var(--subtext); font-size: .88rem; font-variant-numeric: tabular-nums; }
+.wa-change .icon-btn { position: absolute; right: 4px; top: 2px; opacity: 0; background: var(--s0); }
+.wa-change:is(:hover, :focus-within) .icon-btn { opacity: 1; }
+.wa-change:has(.icon-btn):is(:hover, :focus-within) time { visibility: hidden; }
+.wa-more { margin: 2px 0 4px -8px; }
+.wa-low { margin: 2px 0 4px; color: var(--subtext); font-size: .9rem; }
+.wa-how { max-width: 460px; margin: 10px auto 0; line-height: 1.55; color: var(--subtext); }
+.wa-off { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; padding: 10px 10px 10px 16px; border-radius: 12px; background: color-mix(in srgb, var(--peach) 13%, transparent); }
+.wa-off[hidden] { display: none; }
+.wa-off svg.i { flex: none; width: 17px; height: 17px; color: var(--peach); }
+.wa-off span { flex: 1; }
+@media (max-width: 700px) {
+  .wa-top { flex-wrap: wrap; }
+  .wa-main { flex-basis: 60%; }
+  .wa-do { width: 100%; padding-left: 36px; flex-wrap: wrap; }
+  .wa-change { flex-direction: column; gap: 1px; }
+}
+
+:root.glow .wa:is(:hover, :focus-within) { border-color: --edge(var(--accent), 58%, var(--s0)); box-shadow: 0 0 26px -8px --glow(var(--accent), 66%), inset 0 0 26px -18px --glow(var(--accent), 80%); }
+:root.glow .wa-title:is(:hover, :focus-visible) { color: --lit-ink(var(--accent)); text-shadow: --lit-text(var(--accent)); }

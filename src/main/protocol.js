@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const SCHEME = 'bifrost';
 const ROOT = path.join(__dirname, '..');           // src/
 const ASSETS = path.join(ROOT, '..', 'assets');
-const PAGES = new Set(['newtab', 'settings', 'history', 'bookmarks', 'downloads', 'extensions', 'about', 'reader', 'tasks', 'welcome', 'blank']);
+const PAGES = new Set(['newtab', 'settings', 'history', 'watching', 'bookmarks', 'downloads', 'extensions', 'about', 'reader', 'tasks', 'welcome', 'blank']);
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',

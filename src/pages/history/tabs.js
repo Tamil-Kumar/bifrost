@@ -16,7 +16,7 @@ const tabsOf = (n) => `${n} tab${n === 1 ? '' : 's'}`;
 
 export function build() {
   rail = h('nav.pg-nav.then-rail', { 'aria-label': 'Times' });
-  detail = h('div.then', { 'aria-live': 'polite' });
+  detail = h('div.then');
   // Up and down the times with the arrow keys.
   rail.addEventListener('keydown', (e) => {
     const go = { ArrowDown: 1, ArrowUp: -1 }[e.key], b = go && document.activeElement.closest('.then-item');

@@ -17,16 +17,23 @@ const S = () => ctx.settings.get('media.speed');
 
 function other(ctl) {
   if (!ctx.extensions || !ctx.mainSession || (ctl && ctl.isPrivate)) return null;   // (extensions aren't in private windows)
-  const o = OTHERS.find(([id]) => { try { return !!ctx.mainSession.extensions.getExtension(id); } catch { return false; } });
-  return o ? { id: o[0], name: o[1] } : null;
+  if (found !== undefined) return found;
+  // (by its id; or by its name, for one that came another way than from a store)
+  let all = [];
+  try { all = ctx.mainSession.extensions.getAllExtensions(); } catch { /* not yet */ }
+  const known = all.map((e) => { const o = OTHERS.find(([id]) => id === e.id), m = /^(Global Speed|Video Speed Controller)\b/i.exec(nameOf(e)); return o || m ? { id: e.id, name: o ? o[1] : m[1] } : null; }).filter(Boolean);
+  return (found = known[0] || null);
 }
+const nameOf = (e) => { try { return String(ctx.extensions.localizeString(e, e.name) || ''); } catch { return String(e.name || ''); } };
+let found;   // (undefined: to be looked for again)
+function extensionsChanged() { const was = found; found = undefined; const now = other(null); if ((was && was.id) !== (now && now.id)) pushAll(); }
 
 // What a tab plays at, and why. (A private window's own changes are gone with it.)
 function info(guest) {
-  const s = S(), found = ctx.registry.find(guest.id), ctl = found && found.ctl, host = site(guest.getURL());
+  const s = S(), at = ctx.registry.find(guest.id), ctl = at && at.ctl, host = site(guest.getURL());
   const kept = ctl && ctl.isPrivate && ctl.speeds ? ctl.speeds.get(host) : undefined;
   const own = !host ? null : kept !== undefined ? kept : speedOf(ctx.db.siteSettings(host).speed);
-  const tab = found && found.tab.speed ? speedOf(found.tab.speed) : null;
+  const tab = at && at.tab.speed ? speedOf(at.tab.speed) : null;
   const all = speedOf(s.rate) || 1;
   const by = other(ctl);
   // (rate: null is the site's own business)
@@ -81,7 +88,7 @@ function pushAll(host, but) {
 // scope: 'site', 'all', 'tab', or 'auto' (whatever it's from now). from: the frame whose keys it was ({ pid, rid, n }), which
 // has done it already.
 function set(guest, rate, scope, from) {
-  const i = info(guest), found = ctx.registry.find(guest.id), ctl = found && found.ctl;
+  const i = info(guest), at = ctx.registry.find(guest.id), ctl = at && at.ctl;
   if (scope === 'auto') scope = i.scope;
   const r = speedOf(rate);
   if (r == null) return info(guest);
@@ -127,7 +134,8 @@ function init() {
     keyMap = null;
     if (!quiet) pushAll();
   });
+  for (const ev of ['extension-loaded', 'extension-unloaded']) ctx.mainSession.extensions.on(ev, () => setImmediate(extensionsChanged));
   ctx.db.on('site-settings-changed', (e) => { if (!quiet && (!e || !e.key || e.key === 'speed')) pushAll(e && e.host); });
 }
 
-module.exports = { init, info, set, pushAll, OTHERS, _site: site };
+module.exports = { init, info, set, extensionsChanged, OTHERS, _site: site };

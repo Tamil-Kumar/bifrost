@@ -7,6 +7,7 @@ module.exports = {
   registry: null,    // Registry
   search: null,      // SearchService
   tabHistory: null,  // TabHistory (your tabs as they were)
+  watcher: null,     // Watcher (pages you watch)
   adblock: null,     // AdBlock
   safety: null,      // Safety (dangerous-site warnings)
   googleAccounts: null, // GoogleAccounts (which Google account Google's sites open with)

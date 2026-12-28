@@ -57,6 +57,8 @@ const ITEMS = {
     return b;
   },
   extensions: () => h('div#ext-actions.no-drag'),
+  // (on the toolbar by itself while a page you watch has changed: updateWatching)
+  watching: () => { const b = tbButton('watching', 'bell', 'Pages you’re watching', (e, el) => emit('watching-popover', el)); b.append(h('span.tb-badge')); return b; },
   downloads: () => tbButton('downloads', 'download', tip('Downloads', 'panelDownloads'), (e, el) => emit('downloads-popover', el)),
   menu: () => tbButton('menu', 'menu', 'Menu', (e, el) => emit('app-menu', el)),
   spacer: () => h('div.tb-spacer'),
@@ -72,15 +74,17 @@ const ITEMS = {
     // On pages with a video or sound: how fast it plays (speed.js), said when it isn't the usual.
     const speedB = h('button.addr-btn.speedb', { type: 'button', hidden: true, 'aria-haspopup': 'dialog', onclick: (e) => Speed.open(activeTab(), e.currentTarget), oncontextmenu: (e) => { e.preventDefault(); Speed.step(activeTab(), 0); } }, icon('gauge'), h('span'));
     const translateB = h('button.addr-btn.translateb', { type: 'button', hidden: true, onclick: () => emit('command', 'translatePage'), oncontextmenu: (e) => { e.preventDefault(); translateMenu(e.currentTarget); } }, icon('translate'));
+    // On a page you watch (watch.js).
+    const watchB = h('button.addr-btn.watchb', { type: 'button', hidden: true, 'aria-haspopup': 'dialog', onclick: (e) => emit('watching-page', e.currentTarget) }, icon('bell'));
     // The site's permissions (notifications, camera, location…): what it may do, changed right here. A
     // shield at the start of the address bar (as in Firefox), and of the title pill with the compact
     // toolbar; it stands out when the page was just refused something.
     const shield = (cls) => h('button.' + cls + '.permsb', { type: 'button', title: 'Site permissions', 'aria-label': 'Site permissions', hidden: true, onclick: (e) => emit('site-permissions', e.currentTarget) }, icon('shield'));
     const permsB = shield('addr-btn');
-    for (const b of [zoom, star, splitB, readerB, translateB, speedB, permsB]) b.addEventListener('mousedown', (e) => e.preventDefault());
-    actions.append(translateB, readerB, zoom, splitB, speedB, star);
+    for (const b of [zoom, star, splitB, readerB, translateB, speedB, watchB, permsB]) b.addEventListener('mousedown', (e) => e.preventDefault());
+    actions.append(translateB, readerB, zoom, splitB, speedB, watchB, star);
     root.prepend(permsB);
-    btn.zoom = zoom; btn.star = star; btn.readerB = readerB; btn.translateB = translateB; btn.speedB = speedB; btn.permsB = permsB;
+    btn.zoom = zoom; btn.star = star; btn.readerB = readerB; btn.translateB = translateB; btn.speedB = speedB; btn.watchB = watchB; btn.permsB = permsB;
     // The compact toolbar's title pill: the shield, and the page (click to edit the address).
     const pillPerms = shield('pill-perms');
     pillMain = h('button.pill-main', { type: 'button', title: tip('Edit the address', 'focusAddress'), onclick: () => emit('command', 'focusAddress') });
@@ -169,6 +173,13 @@ export function build() {
     if (id === 'address') { past = true; nodes.push(ITEMS.address()); continue; }
     const el = makeItem(id, 'toolbar');
     if (el) (past ? right : left).append(el);
+  }
+  // (the bell for pages you watch, wherever you've put it; nowhere, and it's here while there's something to tell)
+  if (!seen.has('watching') && ![...(setting('appearance.sidebarTop') || []), ...(setting('appearance.sidebarBottom') || [])].includes('watching')) {
+    const b = ITEMS.watching();
+    b.dataset.auto = '1';
+    b.hidden = true;
+    right.insertBefore(b, right.querySelector('[data-tb="downloads"], [data-tb="menu"]'));
   }
   toolbarEl.replaceChildren(left, ...nodes, right);
   watchCenter();
@@ -370,6 +381,7 @@ export function update() {
   }
   if (btn.readerB) btn.readerB.hidden = !t || !/^https?:/i.test(url);
   updateSpeed(t);
+  updateWatching(t);
   updatePermsButton(t, url);
   if (btn.translateB) {
     const translated = !!t && Tr.isTranslated(url);
@@ -399,6 +411,34 @@ function updateSpeed(t = activeTab()) {
   b.classList.toggle('on', !!said);
   b.title = said ? `Playing at ${said}. Right-click for normal speed` : tip('Speed', 'speed');
   b.setAttribute('aria-label', said ? `Speed: ${said}` : 'Speed');
+}
+
+// The bells for pages you watch: in the address bar on such a page, and on the toolbar (S.watches: watch.js).
+const bare = window.WBDefaults.pageOf;
+const troubled = (w) => !w.paused && w.state !== 'ok' && w.state !== 'offline' && w.state !== 'closed' && w.state !== 'down' && w.state !== 'busy' && w.state !== 'empty';
+function updateWatching(t = activeTab()) {
+  const list = S.watches || [], url = t ? bare(t.url) : '', b = btn.watchB;
+  if (b) {
+    const mine = list.length && url ? list.filter((w) => bare(w.url) === url) : [];
+    b.hidden = !mine.length;
+    if (mine.length) {
+      const off = mine.every((w) => w.paused || troubled(w)), name = off ? 'bellOff' : 'bell';
+      if (b.dataset.icon !== name) { b.dataset.icon = name; b.replaceChildren(icon(name)); }
+      b.classList.toggle('on', !off);
+      b.title = off ? (mine.every((w) => w.paused) ? 'Watching this page is paused' : 'Bifrost can’t watch this page now') : 'You’ll be told when this page changes';
+      b.setAttribute('aria-label', b.title);
+    }
+  }
+  const n = list.filter((w) => w.unseen).length, bad = list.filter(troubled).length;
+  for (const el of all('watching')) {
+    const was = el.hidden;
+    el.hidden = !!el.dataset.auto && !n && !bad;
+    el.classList.toggle('lit', n > 0);
+    el.querySelector('.tb-badge').textContent = n ? String(n) : bad ? '!' : '';
+    el.title = n ? `${n} page${n === 1 ? '' : 's'} you’re watching changed` : bad ? `Bifrost can’t watch ${bad === 1 ? 'one of your pages' : `${bad} of your pages`}` : 'Pages you’re watching';
+    el.setAttribute('aria-label', el.title);
+    if (was !== el.hidden) scheduleCenter();
+  }
 }
 
 // The permissions shield (address bar and title pill): on web pages. When the page was just refused
@@ -468,6 +508,7 @@ export function init() {
   build();
   on('active', () => update());
   on('speed', () => updateSpeed());
+  on('watches', () => updateWatching());
   on('workspace', () => update());
   on('tab', (t, patch) => {
     if (t !== activeTab()) return;

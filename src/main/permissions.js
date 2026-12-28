@@ -69,6 +69,7 @@ function tellWindow(wc, host, keys, allowed, asked) {
 function notifyState(event) {
   try {
     const wc = event.sender;
+    if (wc.__bifrostOut) return 'block';   // (a page out of sight, watch-look.js: the one in your tab shows them)
     const isPrivate = !!(wc.session && wc.session.__bifrostPrivate);
     // (the asking frame's own site: never another's)
     return decision(hostOf((event.senderFrame && event.senderFrame.url) || wc.getURL()), 'notifications', isPrivate) || null;
@@ -98,6 +99,13 @@ function ownerController(wc) {
   const host = wc.hostWebContents || wc;
   const win = BrowserWindow.fromWebContents(host);
   return win ? ctx.registry.get(win.id) : null;
+}
+
+// A page Bifrost loads out of sight, to see whether it's changed (watch-look.js), asks nothing of you, and can do little: know
+// where you are where you've let the site, use its cookies.
+function outOfSight(permission, details, host) {
+  if (permission === 'storage-access' || permission === 'top-level-storage-access') return true;
+  return permission === 'geolocation' && decision(host, 'geolocation', false) === 'allow';
 }
 
 const pending = new Map(); // dedupe identical concurrent prompts
@@ -132,6 +140,7 @@ function attach(ses, { isPrivate }) {
     try {
       const url = (details && (details.requestingUrl || details.securityOrigin)) || (wc && wc.getURL()) || '';
       const origin = originOf(url);
+      if (wc && wc.__bifrostOut) return callback(outOfSight(permission, details, hostOf(origin)));
       if (ALWAYS.has(permission)) return callback(true);
       if (origin.startsWith('bifrost://')) return callback(true);
       if (origin.startsWith('chrome-extension://')) return callback(['notifications', 'clipboard-read', 'clipboard-sanitized-write', 'media', 'fullscreen', 'openExternal'].includes(permission));
@@ -161,6 +170,7 @@ function attach(ses, { isPrivate }) {
   });
 
   ses.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+    if (wc && wc.__bifrostOut) return outOfSight(permission, details, hostOf(originOf(requestingOrigin || (details && details.requestingUrl) || '')));
     if (ALWAYS.has(permission)) return true;
     const origin = originOf(requestingOrigin || (details && details.requestingUrl) || '');
     if (origin.startsWith('bifrost://')) return true;

@@ -370,6 +370,7 @@ function sleepCheck(force = false) {
     if (!t.wv || vis.includes(t) || t.loading) continue;
     if (!p.sleepPinned && t.pinned) continue;
     if (!p.sleepAudible && t.audible) continue;
+    if (S.watches && S.watches.some((w) => w.every === 0 && !w.paused && window.WBDefaults.pageOf(w.url) === window.WBDefaults.pageOf(t.url))) continue;   // (watched in its tab: watch.js)
     if (!p.sleepOtherSpaces && t.workspaceId !== S.activeWorkspaceId) continue;
     if (t.devtools || isInternal(t.url) && /^bifrost:\/\/(downloads|tasks)/.test(t.url)) continue;
     if (force || now - (t.lastActive || t.created) > limit) { sleepTab(t); n++; }

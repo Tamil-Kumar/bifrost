@@ -12,7 +12,6 @@ import * as Peek from './peek.js';
 import * as Media from './media.js';
 import * as Speed from './speed.js';
 import { startZap } from './zap.js';
-import * as Shot from './shot.js';
 import { runMacro, macroFromSpace } from './macros.js';
 import { openLauncher, closeLauncher, isOpen as launcherOpen, editAddress } from './launcher.js';
 import { openFind, findNext } from './findbar.js';
@@ -48,10 +47,13 @@ async function openClipboard(where) {
   T.openUrl(E.looksLikeUrl(text) ? E.toUrl(text) : E.fillTemplate(eng.url, text), { where });
 }
 
+// (what it takes is read the first time it's used)
+const shot = () => import('./shot.js');
+export const watching = () => import('./watch.js');
 // One with nothing asked: a macro's step. (Any other is a part you pick, and mark up: shot.js.)
 async function screenshot(t, full) {
   if (!t || !t.wv) return;
-  try { Shot.kept(await V.guest(t, 'screenshot', { full, bg: Shot.behind(t) })); } catch (e) { toast({ text: 'Couldn’t take a screenshot: ' + e.message, iconName: 'warn' }); }
+  try { const Shot = await shot(); Shot.kept(await V.guest(t, 'screenshot', { full, bg: Shot.behind(t) })); } catch (e) { toast({ text: 'Couldn’t take a screenshot: ' + e.message, iconName: 'warn' }); }
 }
 
 // Translate the page into your language (or `to`), or, on a translated page, go back to the original.
@@ -194,7 +196,7 @@ function duplicateNav(id, args) {
 }
 
 // What works on the page you're at works on the one you're peeking at, while there is one.
-const ON_PEEK = new Set(['screenshotPage', 'speed', 'speedUp', 'speedDown', 'speedNormal', 'closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
+const ON_PEEK = new Set(['screenshotPage', 'watchPage', 'speed', 'speedUp', 'speedDown', 'speedNormal', 'closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
 function closeFront(t) { if (t && t === peekTab()) Peek.close(); else if (t) T.requestClose(t); }
 
 export function run(id, args = {}) {
@@ -271,7 +273,7 @@ export function run(id, args = {}) {
     case 'bookmarkPage': emit('bookmark-page', t); return;
     case 'readerMode': reader(t); return;
     case 'translatePage': translate(args.wcId != null ? (S.tabs.find((x) => x.wcId === args.wcId) || t) : t, args.to); return;
-    case 'screenshot': case 'screenshotPage': { const whole = id === 'screenshotPage' || !!args.full; if (args.source === 'macro') screenshot(t, whole); else Shot.start(t, whole ? 'whole' : 'pick'); return; }
+    case 'screenshot': case 'screenshotPage': { const whole = id === 'screenshotPage' || !!args.full; if (args.source === 'macro') screenshot(t, whole); else shot().then((s) => s.start(t, whole ? 'whole' : 'pick')); return; }
     case 'pictureInPicture': if (t) V.guest(t, 'pip').then((r) => { if (r === 'no-video') toast({ text: 'There’s no video on this page', iconName: 'pip', timeout: 2000 }); }).catch(() => {}); return;
     case 'print': if (t) V.call(t, 'print'); return;
     case 'savePage': if (t) V.guest(t, 'savePage').catch(() => {}); return;
@@ -301,6 +303,7 @@ export function run(id, args = {}) {
       return;
     }
     case 'zap': startZap(t, args); return;
+    case 'watchPage': watching().then((m) => (args && args.again ? m.again(args.again) : m.start(t, args))); return;
     case 'mediaPlayPause': if (!Media.act('toggle')) toast({ text: 'Nothing is playing', iconName: 'volume', timeout: 1600 }); return;
     case 'mediaNext': Media.act('next'); return;
     case 'mediaPrev': Media.act('prev'); return;
@@ -336,6 +339,7 @@ export function run(id, args = {}) {
     case 'openTabHistory': openInternal('history', '#tabs'); return;
     case 'openBookmarks': openInternal('bookmarks'); return;
     case 'openDownloads': openInternal('downloads'); return;
+    case 'openWatching': openInternal('watching'); return;
     case 'openExtensions': openInternal('extensions'); return;
     case 'openAbout': openInternal('about'); return;
     case 'taskManager': openInternal('tasks'); return;

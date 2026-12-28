@@ -42,7 +42,9 @@ class TabHistory {
 
   get on() { return ctx.settings.get('privacy.tabHistory.enabled') !== false; }
 
+  // A moment after Bifrost has started, or when the History page asks.
   init() {
+    if (this.q) return;
     const db = ctx.db.db;
     this.q = {
       page: db.prepare(`INSERT INTO tab_pages (url, title, favicon) VALUES (?, ?, ?) ON CONFLICT(url) DO UPDATE SET
@@ -60,6 +62,7 @@ class TabHistory {
     // (as it was when Bifrost last closed, or was closed for it: its own note of that can have been cut short)
     const before = ctx.sessionStore.before;
     if (this.on && before && before.length) this.write(stateOf(before, Math.max(...before.map((w) => w.savedAt || 0)) || Date.now()));
+    ctx.sessionStore.before = null;
     ctx.sessionStore.onSave = () => this.saw();
     ctx.db.on('history-changed', (e) => { if (e && (e.all || (e.urls && e.urls.length))) this.forget(e.all ? null : e.urls); });
     ctx.db.on('history-deleted', (e) => { if (e && e.kind === 'range') this.forgetRange(e.start, e.end); });

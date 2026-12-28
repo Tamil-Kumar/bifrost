@@ -245,7 +245,8 @@ export function showPageMenu(p) {
 
   if (/^https?:/i.test(tab.url) && !p.isEditable) {
     const r = tab.wv.getBoundingClientRect();
-    items.push('-', { label: 'Zap this…', icon: 'bolt', accel: accelFor('zap'), action: cmd('zap', { fx: (pos.x - r.left) / r.width, fy: (pos.y - r.top) / r.height }) });
+    const at = { fx: (pos.x - r.left) / r.width, fy: (pos.y - r.top) / r.height };
+    items.push('-', S.isPrivate ? null : { label: 'Tell me when this changes…', icon: 'bell', accel: accelFor('watchPage'), action: cmd('watchPage', { ...at, now: true, marked: !!sel }) }, { label: 'Zap this…', icon: 'bolt', accel: accelFor('zap'), action: cmd('zap', at) });
   }
   if (p.extensions && p.extensions.length) items.push('-', ...extensionItems(p.menuId, p.extensions));
   items.push('-', { label: 'Inspect', icon: 'wrench', accel: accelFor('devtools'), action: () => V.guest(tab, 'inspect', { x: p.x, y: p.y }) });

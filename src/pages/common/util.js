@@ -84,11 +84,11 @@ export function internalHost(url) { return isInternal(url) ? hostOf(url) : ''; }
 export function isNewTab(url) { return !url || url === 'about:blank' || /^bifrost:\/\/(newtab|blank)\/?/.test(url); }
 
 const PAGE_NAMES = {
-  newtab: 'New tab', settings: 'Settings', history: 'History', bookmarks: 'Bookmarks', downloads: 'Downloads',
+  newtab: 'New tab', settings: 'Settings', history: 'History', watching: 'Watching', bookmarks: 'Bookmarks', downloads: 'Downloads',
   extensions: 'Extensions', about: 'About Bifrost', reader: 'Reader view', tasks: 'Task manager', welcome: 'Welcome', blank: 'New tab',
 };
 const PAGE_ICONS = {
-  newtab: 'compass', settings: 'sliders', history: 'clock', bookmarks: 'star', downloads: 'download', extensions: 'puzzle',
+  newtab: 'compass', settings: 'sliders', history: 'clock', watching: 'bell', bookmarks: 'star', downloads: 'download', extensions: 'puzzle',
   about: 'info', reader: 'reader', tasks: 'cpu', welcome: 'sparkle', blank: 'compass',
 };
 export function pageName(url) { return PAGE_NAMES[internalHost(url)] || ''; }

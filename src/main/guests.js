@@ -135,7 +135,7 @@ function init() {
     try { out.css = cssFor(event, href); } catch { out.css = ''; }
     try { out.recolor = recolorFor(event, href); } catch { out.recolor = null; }
     try { out.darkMode = require('./web-theme').darkModeOn(event.sender); } catch { out.darkMode = false; }
-    try { out.styleCheck = ctx.webStyles ? ctx.webStyles.styleCheckFor(href) : null; } catch { out.styleCheck = null; }
+    try { out.styleCheck = ctx.webStyles && !event.sender.__bifrostOut ? ctx.webStyles.styleCheckFor(href) : null; } catch { out.styleCheck = null; }
     try { if (ctx.adblock && /^https?:/i.test(href)) out.adblock = ctx.adblock.startFor(event, href); } catch (e) { console.warn('[adblock] cosmetics', e.message); }
     if (process.env.BIFROST_TEST === '1') global.__tabStarts = (global.__tabStarts || 0) + 1;
     event.returnValue = out;
@@ -188,9 +188,12 @@ function init() {
   ipcMain.on('tab:style-missed', (event) => { try { if (ctx.webStyles) ctx.webStyles.styleMissed(event); } catch (e) { console.warn('[styles] missed', e.message); } });
 
   // An address a site's own "Copy link" button copies (preload/tab.js), without what follows you in it (shared/links.js).
-  const cleaned = (text) => (ctx.settings.get('privacy.cleanLinks') === false ? String(text || '') : require('../shared/links').cleanText(text));
-  ipcMain.handle('tab:clean-link', (_e, text) => cleaned(text));
-  ipcMain.on('tab:clean-link', (event, text) => { try { event.returnValue = cleaned(text); } catch { event.returnValue = ''; } });
+  const cleaned = (event, text) => {
+    const L = require('../shared/links'), f = event.senderFrame;
+    return ctx.settings.get('privacy.cleanLinks') === false || !f || !L.own(f.url, text) ? String(text || '') : L.cleanText(text);
+  };
+  ipcMain.handle('tab:clean-link', (event, text) => cleaned(event, text));
+  ipcMain.on('tab:clean-link', (event, text) => { try { event.returnValue = cleaned(event, text); } catch { event.returnValue = ''; } });
 
   // Where the sponsors are in the YouTube video a page is on (sponsors.js).
   ipcMain.handle('tab:sponsors', (event, id) => {
@@ -309,7 +312,7 @@ function init() {
 function uaFor(sender, url) {
   if (!/^https?:/i.test(url)) return null;
   const ty = sender.getType();
-  if (!(ty === 'webview' || (ty === 'window' && !protocol.isInternal(sender.getURL())))) return null;
+  if (!(ty === 'webview' || sender.__bifrostOut || (ty === 'window' && !protocol.isInternal(sender.getURL())))) return null;
   const want = ua.forUrl(url);
   return want ? { ua: want, hints: !ua.noHints(want), safari: /Version\/[\d.]+ Safari/.test(want), firefox: /Firefox\//.test(want) } : null;
 }
@@ -318,7 +321,7 @@ function uaFor(sender, url) {
 // dark mode's brightness): there as the page starts, before it draws anything; changes come after it
 // (tab-site-css).
 function cssFor(event, url) {
-  if (event.sender.getType() !== 'webview' || !ctx.webStyles) return '';
+  if ((event.sender.getType() !== 'webview' && !event.sender.__bifrostOut) || !ctx.webStyles) return '';
   const f = event.senderFrame;
   return ctx.webStyles.cssFor((f && f.url) || url, !f || !f.parent) || '';
 }
@@ -616,6 +619,7 @@ function setup(guest, ctl, src) {
     lastUrl = url;
     applyZoom(guest, url);
     if (ctx.adblock) ctx.adblock.resetCount(guest.id);
+    if (ctx.watcher && !isPrivate) ctx.watcher.visited(url);
   });
   guest.on('did-navigate-in-page', (e, url, isMainFrame) => {
     if (!isMainFrame) return;
@@ -853,11 +857,15 @@ function runNow(guest, world, code) {
   const f = guest.mainFrame;
   if (!f || !f.url) return Promise.resolve(null);
   if (!guest.isLoadingMainFrame()) return guest.executeJavaScriptInIsolatedWorld(world, [{ code }]);
+  return runIn(guest, f, world, code);
+}
+// …or in one of its frames.
+function runIn(guest, frame, world, code, ms = 2000) {
   return new Promise((resolve) => {
     const id = ++runs, done = (r) => { clearTimeout(late); running.delete(id); resolve(r); };
-    const late = setTimeout(() => done(null), 2000);   // (it went on to another page, or isn't one with a preload)
+    const late = setTimeout(() => done(null), ms);   // (it went on to another page, or isn't one with a preload)
     running.set(id, { wcId: guest.id, done });
-    f.send('tab-run', id, world, code);
+    try { frame.send('tab-run', id, world, code); } catch { done(null); }
   });
 }
 
@@ -911,6 +919,8 @@ function guestAction(wcId, action, args = {}) {
     case 'shotKeep': return keepShot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
     case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
+    case 'watch': return require('./watch').watcher().call(guest, ownerOf(guest), args);
+    case 'watchFile': return require('./watch').watcher().file(guest, ownerOf(guest));
     default: throw new Error('unknown action ' + action);
   }
 }
@@ -975,11 +985,12 @@ async function fullPageCapture(guest) {
     for (let y = 0; y < H; y += th) {
       for (let x = 0; x < W; x += tw) {
         const clip = { x, y, width: Math.min(tw, W - x), height: Math.min(th, H - y), scale: 1 };
-        const r = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip });
+        // (a page that's out of sight by now isn't drawn, and never answers)
+        const r = await Promise.race([dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip }), new Promise((_, no) => setTimeout(() => no(new Error('it took too long')), 8000))]);
         const img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64')), part = img.getSize(), px = img.toBitmap();
         if (!out) {
           k = part.width / clip.width;
-          H = Math.min(all, Math.floor(16000 / Math.max(1, k)) * 2, Math.floor(MOST / (W * W * k * k) * W));
+          H = Math.min(all, Math.floor(16000 / Math.max(1, k)) * 2, Math.floor(MOST / (W * k * k)));
           w = Math.round(W * k); h = Math.round(H * k);
           out = Buffer.alloc(w * h * 4, 255);
         }
@@ -1094,7 +1105,7 @@ function onto(data, bg) {
     const a = data[i];
     if (a === 255) continue;
     const k = 255 - a;
-    data[i - 3] += (b * k + 127) / 255; data[i - 2] += (g * k + 127) / 255; data[i - 1] += (r * k + 127) / 255; data[i] = 255;
+    data[i - 3] = Math.min(255, data[i - 3] + (b * k + 127) / 255); data[i - 2] = Math.min(255, data[i - 2] + (g * k + 127) / 255); data[i - 1] = Math.min(255, data[i - 1] + (r * k + 127) / 255); data[i] = 255;
   }
   return data;
 }
@@ -1102,6 +1113,8 @@ async function takeShot(guest, { full = false, bg = null } = {}) {
   if (full) {
     const r = await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
     if (r && r.data) { onto(r.data, bg); return r; }
+    const seen = await takeShot(guest, { bg });
+    return Object.assign(seen, { part: true });   // (only what's visible)
   }
   const img = await capture(guest);
   if (!img || img.isEmpty()) throw new Error('there was nothing to capture');
@@ -1176,4 +1189,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, runNow, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };

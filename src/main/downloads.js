@@ -83,6 +83,8 @@ function broadcastRemoved(id, isPrivate) {
 
 function attach(ses, { isPrivate }) {
   ses.on('will-download', (event, item, wc) => {
+    // (a page loaded out of sight saves nothing: watch-look.js)
+    if (wc && !wc.isDestroyed() && wc.__bifrostOut) { event.preventDefault(); if (wc.__bifrostFile) wc.__bifrostFile({ type: item.getMimeType(), name: item.getFilename() }); return; }
     // A file from an address on the dangerous-sites lists (most of URLhaus's are files) isn't saved.
     const chain = (() => { try { return item.getURLChain(); } catch { return [item.getURL()]; } })();
     const hit = ctx.safety ? chain.map((u) => ctx.safety.check(u, 'mainFrame')).find(Boolean) : null;

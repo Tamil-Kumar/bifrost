@@ -34,7 +34,7 @@ export async function start(tab, how = 'pick') {
     }
     const got = await V.guest(tab, 'shotTake', { full: how === 'whole', bg: behind(tab) });
     if (cur !== c) return;
-    c.short = !!got.short;
+    c.short = !!got.short; c.part = !!got.part;
     c.pic = got.png ? await fromPng(got.png) : fromBitmap(got);
     c.W = c.pic.width || c.pic.naturalWidth; c.H = c.pic.height || c.pic.naturalHeight;
   } catch (e) {
@@ -102,7 +102,7 @@ function build(c) {
   c.pane.addEventListener('pointerdown', (e) => { if (c.word && !c.word.el.contains(e.target) && !e.target.closest('.shot-colors')) { const had = c.word.el.value.trim(); endWord(c); if (had && c.sheet.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } } }, true);
   c.pane.focus({ preventScroll: true });
   const r = c.pane.getBoundingClientRect();
-  if (c.whole) { choose(c, { x: 0, y: 0, w: c.W, h: c.H }); if (c.short) toast({ text: 'The page is longer than a picture can be: this is the first part of it', iconName: 'info', timeout: 5000 }); } else lap(c.tip, { x: r.left + r.width / 2, y: r.top }, { area: 'menus', duration: 700, inside: true });
+  if (c.whole) { choose(c, { x: 0, y: 0, w: c.W, h: c.H }); if (c.part) toast({ text: 'Only the visible part of this page could be taken', iconName: 'info', timeout: 5000 }); if (c.short) toast({ text: 'The page is longer than a picture can be: this is the first part of it', iconName: 'info', timeout: 5000 }); } else lap(c.tip, { x: r.left + r.width / 2, y: r.top }, { area: 'menus', duration: 700, inside: true });
 }
 
 // The still lies exactly over the page it's of; a whole page is as wide as fits, and scrolls. (k: a pixel of it, on the screen.)
@@ -385,7 +385,7 @@ function end() {
   if (c.tab.wv && c.tab.wcId != null) V.focusView(c.tab);
 }
 
-export function init() {
+{
   // (it's of the page it was started on, as it was then: it stays while that page goes on, and goes with its tab)
   on('layout', () => { if (!cur) return; if (!cur.tab.wv || !(visibleTabs().includes(cur.tab) || cur.tab === peekTab()) || S.htmlFullscreenTab) end(); else place(); });
   window.addEventListener('resize', () => place());

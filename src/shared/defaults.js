@@ -30,6 +30,8 @@
   // A speed as it's kept (two decimals, within what Chromium plays), and as it's shown ("1.5×").
   const speedOf = (r) => (Number(r) > 0 ? Math.max(SPEED_MIN, Math.min(SPEED_MAX, Math.round(Number(r) * 100) / 100)) : null);
   const speedText = (r) => String(Math.round(r * 100) / 100) + '×';
+  // The address of the page, without where on it you are: "#reviews" is a place on it, "#/orders/5" or "#gid=2" another page.
+  const pageOf = (url) => { const s = String(url || ''), i = s.indexOf('#'), at = i < 0 ? '' : s.slice(i + 1).split(':~:')[0]; return i < 0 ? s : /^!|[/=?&]/.test(at) ? s.slice(0, i + 1) + at : s.slice(0, i); };
 
   const DEFAULTS = {
     appearance: {
@@ -347,6 +349,8 @@
       tabHistory: { enabled: true, days: 60 },   // your tabs as they were, from time to time (main/tab-history.js)
       cleanLinks: true,              // addresses you copy leave out what follows you in them (shared/links.js)
     },
+    // Pages you watch (main/watch.js). every: how often, in minutes, for the next one you watch (what you chose last).
+    watching: { enabled: true, every: 15, sound: true },
     downloads: {
       folder: '',                    // '' = the system Downloads folder
       askWhereToSave: false,
@@ -498,6 +502,7 @@
     { id: 'bookmarks', label: 'Bookmarks', icon: 'book', cmd: 'panelBookmarks', panel: true },
     { id: 'history', label: 'History', icon: 'clock', cmd: 'panelHistory', panel: true },
     { id: 'downloads', label: 'Downloads', icon: 'download' },
+    { id: 'watching', label: 'Pages you’re watching', icon: 'bell' },
     { id: 'reader', label: 'Reader view', icon: 'reader', cmd: 'readerMode' },
     { id: 'translate', label: 'Translate page', icon: 'translate', cmd: 'translatePage' },
     { id: 'screenshot', label: 'Screenshot', icon: 'camera', cmd: 'screenshot' },
@@ -613,6 +618,7 @@
     ['screenshotPage', 'Take a screenshot of the whole page', 'Page', []],
     ['pictureInPicture', 'Picture-in-picture', 'Page', []],
     ['zap', 'Zap something: take it out of this site for good', 'Page', ['Alt+Shift+Z']],
+    ['watchPage', 'Watch this page: tell me when it changes', 'Page', ['Alt+Shift+W']],
     ['mediaPlayPause', 'Play or pause what’s playing', 'Media', []],
     ['mediaNext', 'Skip to the next one (or 10 seconds on)', 'Media', []],
     ['mediaPrev', 'Back to the previous one (or 10 seconds back)', 'Media', []],
@@ -653,6 +659,7 @@
     ['openTabHistory', 'Your tabs as they were', 'Pages', []],
     ['openBookmarks', 'Bookmark manager', 'Pages', []],
     ['openDownloads', 'Downloads page', 'Pages', []],
+    ['openWatching', 'Pages you’re watching', 'Pages', []],
     ['openExtensions', 'Extensions', 'Pages', []],
     ['taskManager', 'Task manager', 'Tools', ['Shift+Escape']],
     ['clearData', 'Clear browsing data', 'Tools', ['Ctrl+Shift+Delete']],
@@ -798,7 +805,7 @@
   }
 
   return {
-    DEFAULTS, SPEEDS, SPEED_MIN, SPEED_MAX, speedOf, speedText, COMMANDS, VIM_KEYS, VIM_EXCLUDED, DEFAULT_ENGINES, LAYOUT_ITEMS, layoutItem, SIDE_BAR_ITEMS, sideBarOrder, sideBarKeys, PERF_PRESETS, perf, ANIM_STYLES, animStyle, NTP_MODULES, NTP_PLACES,
+    DEFAULTS, SPEEDS, SPEED_MIN, SPEED_MAX, speedOf, speedText, pageOf, COMMANDS, VIM_KEYS, VIM_EXCLUDED, DEFAULT_ENGINES, LAYOUT_ITEMS, layoutItem, SIDE_BAR_ITEMS, sideBarOrder, sideBarKeys, PERF_PRESETS, perf, ANIM_STYLES, animStyle, NTP_MODULES, NTP_PLACES,
     clone, deepMerge, getPath, setPath,
     parseAccelerator, eventToChord, chordMatches, chordToString, chordFromEventString, shortcutMap, compileShortcuts, findCommand, keyToCode,
   };
