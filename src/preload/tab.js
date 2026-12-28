@@ -37,8 +37,8 @@ function frameStartOnce() {
 }
 const frameStart = !isTop && isWeb ? frameStartOnce() : null;
 
-// What the main process runs in a page that's still loading (main/guests.js runNow).
-if (isTop) ipcRenderer.on('tab-run', (_e, id, world, code) => { webFrame.executeJavaScriptInIsolatedWorld(world, [{ code }]).catch(() => null).then((r) => ipcRenderer.send('tab:ran', id, r)); });
+// What the main process runs in a page that's still loading, or in a frame of one (main/guests.js runNow).
+if (isTop || isWeb) ipcRenderer.on('tab-run', (_e, id, world, code) => { webFrame.executeJavaScriptInIsolatedWorld(world, [{ code }]).catch(() => null).then((r) => ipcRenderer.send('tab:ran', id, r)); });
 
 if (isInternal && isTop) {
   contextBridge.exposeInMainWorld('wb', {

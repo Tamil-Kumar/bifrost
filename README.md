@@ -27,15 +27,18 @@ src/main        main process: windows, tabs (guests.js), settings, history/bookm
                 Catppuccin's in your theme, which pages get Catppuccin's colors and the other sites' stylesheets
                 read for them; readings.js: what was read of big stylesheets, kept for the next page;
                 less-builder.js: userstyles written in LESS, built in a worker, less-worker.js, and the files they import; web-theme.js: their color scheme, and Chromium's dark mode, per tab, and the
-                sites whose own dark theme is partly white), timing.js (when each part of starting up happened,
+                sites whose own dark theme is partly white), pages you watch (watch.js: when each is looked at, what
+                counts as a change, telling you; watch-look.js: loading a page out of sight and knowing when it's all
+                there), timing.js (when each part of starting up happened,
                 for tests/bench)
 src/preload     tab.js (every web page: shortcuts, Vim keys, swipes, dialogs, pop-up blocker, site styles),
                 sw.js (websites' service workers: their notifications), ui.js (the browser window),
                 adblock.js (cosmetic filtering, scriptlets, YouTube's ads), recolor.js (Catppuccin for every
-                site: a page's colors turned into Catppuccin's as it loads; see "Catppuccin for every site")
+                site: a page's colors turned into Catppuccin's as it loads; see "Catppuccin for every site"),
+                watch.js (what a page says, as lines, and finding a part of it again; see "Pages you watch")
 src/ui          the browser window (bifrost://ui): browser.html, browser.css, js/ (typing.js: the bars fading while
                 you type; loading.js: the lights round the address bar as a page loads)
-src/pages       internal pages (bifrost://settings, history, downloads, bookmarks, extensions, tasks,
+src/pages       internal pages (bifrost://settings, history, watching, downloads, bookmarks, extensions, tasks,
                 newtab, reader, about, welcome) and their shared files (common/; light.js: Glow, and how what opens
                 or is gone to moves, for the window too)
 src/shared      defaults.js (every setting and command), themes.js (the themes, and the sidebar's and
@@ -44,7 +47,8 @@ src/shared      defaults.js (every setting and command), themes.js (the themes, 
                 launcher-settings.js (the launcher's settings files, Waypoint's included, and its keys),
                 google-accounts.js (which pages get which Google account, and Google's list of your accounts),
                 usercss.js (userstyles: their header and variables, which pages each part is for, Stylus backups),
-                less.js (Bifrost's LESS compiler, for userstyles written in LESS), catppuccin.js (a theme as
+                less.js (Bifrost's LESS compiler, for userstyles written in LESS), watch-text.js (whether two looks at a
+                page differ in a way you'd want to know of, and saying how), catppuccin.js (a theme as
                 Catppuccin's colors, and the filters that turn icons those colors)
 src/vendor      electron-chrome-extensions, electron-chrome-web-store, Ghostery's adblocker, Readability
 assets          icons, bundled filter lists (adblock/: domains.txt.gz is HaGeZi's, domains-keep.txt Bifrost's
@@ -80,7 +84,8 @@ what earlier ones left can't run alone.
 Suites: `extras` (Peek, the media player, the small window, zapping, macros, finding a page by what it said, skipping
 sponsors, with the real pointer and keyboard), `tools` (video speed: its keys, its box, sites that put their own back, frames, an extension that
 sets speeds itself; screenshots of a part and of a whole page, marked up; tabs as they were, also after a crash; links copied without their
-tracking), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
+tracking), `watch` (pages you watch: pointing at a price, right-clicking "Sold out", a whole page; what's told and, as much, what
+isn't: ads, ages, counts, signed out, "are you human", down; the notification and a click on it; the page of them; started again), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
 task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
 page) moving only while a page loads, the launcher's glow moving only while it's
@@ -375,7 +380,9 @@ Ctrl+Shift+S puts a still of the page over it (`ui/js/shot.js`): drag over the p
 it: arrows, boxes, a pen, words, and blurring. Enter takes all that's visible, and Enter again copies it and keeps it in
 Pictures/Bifrost Screenshots; Ctrl+C only copies. What's blurred is replaced by a few big averages of what was there, in the
 picture too: nothing of it can be worked out again. "Whole page" is taken a screenful at a time, each from its place on the page
-without going there (`main/guests.js` fullPageCapture), and can be marked up the same way. A macro's screenshot step asks nothing.
+without going there (`main/guests.js` fullPageCapture), and can be marked up the same way. Before that it's gone through once,
+behind its still, so what a page leaves out till you're near it (pictures that load then, parts that fade in) is there; after,
+it's where it was. A macro's screenshot step asks nothing.
 
 ### Your tabs as they were
 
@@ -392,11 +399,30 @@ follow you (`shared/links.js`): campaign tags, click ids, who shared it, and the
 it was, to the letter; an address signed as a whole isn't touched, nor is an affiliate's tag. A link that had some offers "Copy whole
 link address" too. Text you select and copy yourself is copied as it is. Off in Settings → Privacy & security.
 
+### Pages you watch
+
+Alt+Shift+W, or right-click something on a page and "Tell me when this changes…": a price, a grade, "Sold out", the newest of a list;
+or all of the page. You're asked what to tell you of (anything in it, a price going below something, words turning up or going)
+and how often to look, from every minute to once a day; while that's on screen, Bifrost has already had its first look, so what it
+can't see by itself (the results of a search, a site that wants to know you're human) is said then, and watched in its own tab
+instead. When something changes there's a notification, a bell on the toolbar until you've seen it, and a click on either opens the
+page with what's new lit up. bifrost://watching has them all, with what changed and when. It works while Bifrost is open; what
+changed while it was closed is told soon after it starts. Private windows have none of it. Settings → Tabs → Pages you watch.
+
+Each look (`main/watch-look.js`) loads the page in a view that's in no window, with your sign-ins and your ad blocker, behind
+everything else; it makes no sound, opens and saves nothing, answers no question and isn't in your history. It's read
+(`preload/watch.js`) as you'd see it: its lines, without what's hidden or beside it ("Customers also bought"), once it has
+stopped changing. A part is found again by several names for it, by what its row or card is called, by its label. Whether that's
+news is for `shared/watch-text.js`: ages, counts, clocks and another order aren't, a price that moved is. Something different is
+only told once a second look, seconds later, says so too; what came and went between the two is that page's own noise, and is
+learned. A page that asks you to sign in, or is down, is never taken for a change: you're told if it stays that way. Nothing runs, and
+none of it is read, while nothing's watched.
+
 ### Zap
 
 Alt+Shift+Z, or "Zap this…" in a page's menu: point at anything, click, and it's gone from that site for good. ↑ and ↓ take
 more or less of it, A all like it, the wheel scrolls the page, and Esc is done. The pointer, the keys and the light are the
-window's (`ui/js/zap.js`), over the page, which hears nothing of them; what's under a place, and a selector that finds it
+window's (`ui/js/zap.js`, on `ui/js/point.js`, which watching a page uses too), over the page, which hears nothing of them; what's under a place, and a selector that finds it
 again, comes from a script run in the page meanwhile (`preload/zap.js`): an id, a kind of element, a class the site named
 itself rather than one its tools made up, else its place in the nearest thing that has a name. A box that covers the page and
 stops it scrolling leaves it scrolling again.

@@ -256,8 +256,12 @@ void notify_notification_set_hint_string(NotifyNotification *n, const char *key,
   notify_notification_set_hint(n, key, g_variant_new_string(value ? value : ""));
 }
 
+// (with a file "<FAKE_NOTIFY_CTL>.none" there, nothing on the system shows notifications: every one fails, as it does then)
 gboolean notify_notification_show(NotifyNotification *n, GError **error) {
-  (void)error;
+  char *none = g_strconcat(g_getenv("FAKE_NOTIFY_CTL") ? g_getenv("FAKE_NOTIFY_CTL") : "", ".none", NULL);
+  gboolean fails = g_file_test(none, G_FILE_TEST_EXISTS);
+  g_free(none);
+  if (fails) { g_set_error_literal(error, g_quark_from_static_string("fake-notify"), 1, "The name org.freedesktop.Notifications was not provided by any .service files"); return FALSE; }
   if (!shown) notify_init("");
   if (n->n == 0) { g_ptr_array_add(shown, n); n->n = (int)shown->len; }
   n->closed = FALSE;

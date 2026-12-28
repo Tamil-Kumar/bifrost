@@ -726,6 +726,20 @@ try {
     await t.ui(() => window.__wbTest.command('zoomReset')); await sleep(300);
   });
 
+  await R.step('with the keyboard in a PDF, Bifrost’s keys work as on any page (they went nowhere), and Ctrl and + makes the paper bigger, not the page around it', async () => {
+    await open(site.url + '/notes.pdf');
+    const paper = (code) => t.main(async ({ webContents }, code) => { const g = webContents.getAllWebContents().find((w) => w.getURL().endsWith('/notes.pdf')); const f = g && g.mainFrame.frames[0]; return f && f.url.startsWith('chrome-extension://') ? f.executeJavaScript(code) : null; }, code);
+    const size = () => paper("(() => { const v = document.querySelector('pdf-viewer'); return v && v.viewport ? Math.round(v.viewport.getZoom() * 100) : 0; })()");
+    const was = await until(size, 8000, 'the viewer'); await sleep(500);
+    const v = await view(), press = async (key, mod) => { await x.keyDown(mod); await x.key(key); await x.keyUp(mod); };
+    await x.click(v.x + v.w * 0.6, v.y + v.h * 0.6); await sleep(250);
+    await press('equal', 'Control_L'); const bigger = await until(async () => { const z = await size(); return z > was && z; }, 3000, 'it to be bigger');
+    assert(await t.ui(() => document.querySelector('.addr-chip.zoom').hidden), 'the page was zoomed too');
+    await press('minus', 'Control_L'); await until(async () => await size() < bigger, 3000, 'it to be smaller');
+    await press('d', 'Control_L'); await until(() => t.ui(() => !!document.querySelector('.star-popover')), 3000, 'Ctrl+D');
+    await t.ui(() => [...document.querySelectorAll('.star-popover .btn')].find((b) => /Remove/.test(b.textContent)).click()); await sleep(300); await closeTabs('/notes.pdf');
+  });
+
   await R.step('a right-click on a page opens its menu right at the pointer', async () => {
     await open(site.url + '/a.html?ctxpos'); await sleep(1000);
     const v = await view();

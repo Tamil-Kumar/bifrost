@@ -112,6 +112,10 @@ export function appMenu(anchor) {
       item('Part of the page…', 'camera', 'screenshot'),
       item('Whole page…', 'file', 'screenshotPage'),
     ] },
+    S.isPrivate ? null : { label: 'Watch for changes', icon: 'bell', submenu: [
+      item('Tell me when this page changes…', 'bell', 'watchPage'),
+      item('Pages you’re watching', 'eye', 'openWatching'),
+    ] },
     item('Print…', 'print', 'print'),
     item('Save page as…', 'save', 'savePage'),
     { label: 'More tools', icon: 'wrench', submenu: [

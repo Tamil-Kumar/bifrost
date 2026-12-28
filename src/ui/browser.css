@@ -819,7 +819,9 @@ img.pa-fav { object-fit: contain; border-radius: 3px; }
 /* (how fast the page's video plays: its button grows to say it, when it isn't the usual) */
 .addr-btn.speedb { width: auto; min-width: calc(var(--addr-h) - 6px); grid-auto-flow: column; gap: 3px; padding: 0 6px; font-size: .8rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .addr-btn.speedb > span:empty { display: none; }
-.addr-btn.speedb.on { color: var(--accent); }
+.addr-btn.speedb.on, .addr-btn.watchb.on { color: var(--accent); }
+.addr-btn.watchb:not(.on) { color: var(--peach); }
+.tb-btn[data-tb="watching"].lit { color: var(--accent); }
 .addr-btn.star.on svg.i { fill: currentColor; }
 .address:not(:hover):not(.focused) .addr-btn.splitb, .address:not(:hover):not(.focused) .addr-btn.readerb { opacity: 0; }
 .address.is-empty .addr-btn { display: none; }
@@ -1888,6 +1890,7 @@ body { background: var(--chrome-bg); }
   text-shadow: --lit-text(var(--hc, var(--accent)));
 }
 :root.glow :is(:hover, :focus-visible):not(:disabled):is(.tb-btn, .ps-btn, .htab-new, .tab-close, .tab-audio, .bm-item, .bm-more, .addr-btn, .addr-site, .pill-perms, .cap-btn, .pane-btn, .peek-btn, .m-btn, .l-gear, .l-clear, .pa-chip, .dl-all, .icon-pick, .ext-pin) > svg.i,
+:root.glow .tb-btn[data-tb="watching"].lit > svg.i, :root.glow .addr-btn.watchb.on > svg.i,
 :root.glow .wsb:is(:hover, :focus-visible) > .wsb-chev > svg.i,
 :root.glow .newtab-row:hover > .tab-icon > svg.i,
 :root.glow :is(.wsb, .ws-dot):is(:hover, :focus-visible) .ws-ico > svg.i,

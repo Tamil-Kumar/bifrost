@@ -74,6 +74,8 @@ function register() {
       started: !!ctx.isStarted || !ctx.started,
       // (a graphics card draws the window: lights can keep moving)
       card: require('./perf').cardDraws(),
+      // (pages you watch, once they've been read in: later they're sent)
+      watches: ctx.watcher && ctx.watcher.all && !ctl.isPrivate ? ctx.watcher.list() : null,
     };
   });
   require('./perf').watchCard((on) => { for (const ctl of ctx.registry.list()) ctl.send('graphics-card', on); });
@@ -248,6 +250,23 @@ function register() {
   ipc.handle('history:delete-range', 'internal', (event, start, end) => ctx.db.deleteHistoryRange(Number(start), Number(end)));
   ipc.handle('history:top', 'internal', (event, n) => ctx.db.topSites(n || 12));
   ipc.handle('history:recent', 'internal', (event, n) => ctx.db.recentHistory(n || 50));
+
+  // Pages you watch (watch.js): the window's, and the Watching page's.
+  const watcher = () => { const w = require('./watch').watcher(); w.init(); return w; };
+  const W = ['watching'];
+  ipc.handle('watch:list', W, () => watcher().list());
+  ipc.handle('watch:changes', W, (event, id) => watcher().changes(id));
+  ipc.handle('watch:try', 'ui', (event, id) => watcher().tryOut(id));
+  ipc.handle('watch:add', 'ui', (event, id, o) => watcher().add(id, o || {}));
+  ipc.handle('watch:drop', 'ui', (event, id) => watcher().drop(id));
+  ipc.handle('watch:set', W, (event, id, patch) => watcher().set(id, patch || {}));
+  ipc.handle('watch:remove', W, (event, id) => watcher().remove(id));
+  ipc.handle('watch:undo', W, (event, id) => watcher().undoRemove(id));
+  // (from the Watching page: only while its window is the one in front)
+  ipc.handle('watch:seen', W, (event, id) => { const ctl = guests.ownerOf(event.sender); return ctl && !ctl.win.isFocused() ? false : watcher().seen(id); });
+  ipc.handle('watch:now', W, (event, id) => watcher().now(id));
+  ipc.handle('watch:ignore', W, (event, id, changeId) => watcher().ignore(id, changeId));
+  ipc.handle('watch:open', W, (event, id, changeId) => watcher().open(id, changeId));
 
   // Your tabs as they were (tab-history.js): the History page's.
   ipc.handle('tabs-then:list', ['history'], (event, text) => { ctx.tabHistory.init(); return ctx.tabHistory.list(text); });

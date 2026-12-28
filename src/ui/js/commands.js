@@ -49,6 +49,7 @@ async function openClipboard(where) {
 
 // (what it takes is read the first time it's used)
 const shot = () => import('./shot.js');
+export const watching = () => import('./watch.js');
 // One with nothing asked: a macro's step. (Any other is a part you pick, and mark up: shot.js.)
 async function screenshot(t, full) {
   if (!t || !t.wv) return;
@@ -195,7 +196,7 @@ function duplicateNav(id, args) {
 }
 
 // What works on the page you're at works on the one you're peeking at, while there is one.
-const ON_PEEK = new Set(['screenshotPage', 'speed', 'speedUp', 'speedDown', 'speedNormal', 'closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
+const ON_PEEK = new Set(['screenshotPage', 'watchPage', 'speed', 'speedUp', 'speedDown', 'speedNormal', 'closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
 function closeFront(t) { if (t && t === peekTab()) Peek.close(); else if (t) T.requestClose(t); }
 
 export function run(id, args = {}) {
@@ -302,6 +303,7 @@ export function run(id, args = {}) {
       return;
     }
     case 'zap': startZap(t, args); return;
+    case 'watchPage': watching().then((m) => (args && args.again ? m.again(args.again) : m.start(t, args))); return;
     case 'mediaPlayPause': if (!Media.act('toggle')) toast({ text: 'Nothing is playing', iconName: 'volume', timeout: 1600 }); return;
     case 'mediaNext': Media.act('next'); return;
     case 'mediaPrev': Media.act('prev'); return;
@@ -337,6 +339,7 @@ export function run(id, args = {}) {
     case 'openTabHistory': openInternal('history', '#tabs'); return;
     case 'openBookmarks': openInternal('bookmarks'); return;
     case 'openDownloads': openInternal('downloads'); return;
+    case 'openWatching': openInternal('watching'); return;
     case 'openExtensions': openInternal('extensions'); return;
     case 'openAbout': openInternal('about'); return;
     case 'taskManager': openInternal('tasks'); return;

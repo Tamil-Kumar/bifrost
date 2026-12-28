@@ -48,7 +48,8 @@ function metrics() {
     } else if (ext) {
       const what = type === 'backgroundPage' ? 'background page' : /popup/i.test(url) ? 'popup' : 'page';
       label = { kind: 'extension', title: `${ext.name} (${what})`, url, wcId: wc.id, favicon: extIcon(ext) };
-    } else if (type === 'window' && url.startsWith('bifrost://ui')) label = { kind: 'ui', title: 'Browser window', url, wcId: wc.id };
+    } else if (wc.__bifrostOut) label = { kind: 'window', title: 'Checking a page you watch: ' + (wc.getTitle() || url), url, wcId: wc.id };
+    else if (type === 'window' && url.startsWith('bifrost://ui')) label = { kind: 'ui', title: 'Browser window', url, wcId: wc.id };
     else label = { kind: 'window', title: wc.getTitle() || url || 'Window', url, wcId: wc.id };
     entry.items.push(label);
   }

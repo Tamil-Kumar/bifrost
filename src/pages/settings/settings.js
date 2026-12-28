@@ -2154,6 +2154,11 @@ function sections() {
         I.range('media.speed.hold', 'Held, it plays', '', { min: 1.5, max: 8, step: 0.5, fmt: (v) => v + '× as fast', when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'hold fast forward temporary' }),
         I.list('media.speed.skipSites', 'Not on these sites', 'They have keys, games or writing of their own. The speed button still works there.', { placeholder: 'example.com', when: (st) => st.media.speed.enabled && st.media.speed.keys, keywords: 'exclude blocklist keys' }),
       ] },
+      { title: 'Pages you watch', id: 'watching', items: [
+        I.button('Be told when a page changes', 'Right-click a price, a grade or “Sold out” on a page and choose “Tell me when this changes”. While it’s open, Bifrost looks at the page every so often, out of sight, and notifies you.', 'What’s watched…', () => openUrl('bifrost://watching/', {}), { iconName: 'bell', keywords: 'watch monitor track changes notify alert notification price drop stock restock grades pairings distill visualping' }),
+        I.toggle('watching.enabled', 'Look at them', 'Off, none of them is looked at until you turn it back on.', { keywords: 'watch pause monitor changes' }),
+        I.toggle('watching.sound', 'With a sound', '', { when: (st) => st.watching.enabled, keywords: 'watch notification silent mute' }),
+      ] },
       { title: 'Startup', items: [
         I.seg('tabs.restoreOnStartup', 'When Bifrost starts', '', [['last', 'Continue where I left off'], ['newtab', 'Open a new tab'], ['urls', 'Open specific pages']]),
         I.list('tabs.startupUrls', 'Pages to open', '', { placeholder: 'https://…', when: (st) => st.tabs.restoreOnStartup === 'urls' }),

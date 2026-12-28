@@ -15,7 +15,7 @@ process.emitWarning = function (w, ...rest) {
 };
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 const ROOT = 1, BAR = 2, OTHER = 3, MOBILE = 4;
 // A bookmark's lasting id, the same on every computer it syncs to (the fixed folders use their role).
 const newGuid = () => crypto.randomBytes(9).toString('base64url');
@@ -119,6 +119,12 @@ class Database extends EventEmitter {
       this.db.exec(`CREATE TABLE IF NOT EXISTS tab_pages (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '', favicon TEXT NOT NULL DEFAULT '');
         CREATE TABLE IF NOT EXISTS tab_states (id INTEGER PRIMARY KEY, time INTEGER NOT NULL, sig TEXT NOT NULL, tabs INTEGER NOT NULL, layout TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS tab_states_time ON tab_states(time DESC);`);
+    }
+    if (v < 7) {
+      // Pages you watch (watch.js): how each was at the last look (base), and what's changed on it.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS watches (id INTEGER PRIMARY KEY, created INTEGER NOT NULL, url TEXT NOT NULL, data TEXT NOT NULL, base TEXT);
+        CREATE TABLE IF NOT EXISTS watch_changes (id INTEGER PRIMARY KEY, watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE, time INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes(watch_id, time DESC);`);
     }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }

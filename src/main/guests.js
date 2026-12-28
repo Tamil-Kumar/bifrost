@@ -49,6 +49,10 @@ function compile() {
   compiledReserved = compiledAll.filter((c) => RESERVED.has(c.id));
 }
 
+// Whether the keyboard is in a PDF: in Chromium's viewer for them (an extension of its own), or the paper in it.
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+function inPdf(guest) { const f = guest.focusedFrame; return !!f && [f, f.parent].some((x) => !!x && x.url.startsWith(PDF_VIEWER)); }
+
 const capturing = new Set();   // guests recording a shortcut (settings page): no browser shortcuts
 const menuActions = new Map(); // context-menu id -> { items, guest }
 let menuSeq = 0;
@@ -135,7 +139,7 @@ function init() {
     try { out.css = cssFor(event, href); } catch { out.css = ''; }
     try { out.recolor = recolorFor(event, href); } catch { out.recolor = null; }
     try { out.darkMode = require('./web-theme').darkModeOn(event.sender); } catch { out.darkMode = false; }
-    try { out.styleCheck = ctx.webStyles ? ctx.webStyles.styleCheckFor(href) : null; } catch { out.styleCheck = null; }
+    try { out.styleCheck = ctx.webStyles && !event.sender.__bifrostOut ? ctx.webStyles.styleCheckFor(href) : null; } catch { out.styleCheck = null; }
     try { if (ctx.adblock && /^https?:/i.test(href)) out.adblock = ctx.adblock.startFor(event, href); } catch (e) { console.warn('[adblock] cosmetics', e.message); }
     if (process.env.BIFROST_TEST === '1') global.__tabStarts = (global.__tabStarts || 0) + 1;
     event.returnValue = out;
@@ -312,7 +316,7 @@ function init() {
 function uaFor(sender, url) {
   if (!/^https?:/i.test(url)) return null;
   const ty = sender.getType();
-  if (!(ty === 'webview' || (ty === 'window' && !protocol.isInternal(sender.getURL())))) return null;
+  if (!(ty === 'webview' || sender.__bifrostOut || (ty === 'window' && !protocol.isInternal(sender.getURL())))) return null;
   const want = ua.forUrl(url);
   return want ? { ua: want, hints: !ua.noHints(want), safari: /Version\/[\d.]+ Safari/.test(want), firefox: /Firefox\//.test(want) } : null;
 }
@@ -321,7 +325,7 @@ function uaFor(sender, url) {
 // dark mode's brightness): there as the page starts, before it draws anything; changes come after it
 // (tab-site-css).
 function cssFor(event, url) {
-  if (event.sender.getType() !== 'webview' || !ctx.webStyles) return '';
+  if ((event.sender.getType() !== 'webview' && !event.sender.__bifrostOut) || !ctx.webStyles) return '';
   const f = event.senderFrame;
   return ctx.webStyles.cssFor((f && f.url) || url, !f || !f.parent) || '';
 }
@@ -586,7 +590,8 @@ function setup(guest, ctl, src) {
     }
     if (input.type !== 'keyDown' || capturing.has(guest.id)) return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
-    const id = findCommand(compiledReserved, input);
+    // (the rest go to the page first, and come back from its preload when it has no use for them; a PDF's viewer has none)
+    const id = findCommand(inPdf(guest) ? compiledAll : compiledReserved, input);
     if (id) {
       e.preventDefault();
       ctl.send('command', id, { wcId: guest.id, ...keyInfo(input) });
@@ -619,6 +624,7 @@ function setup(guest, ctl, src) {
     lastUrl = url;
     applyZoom(guest, url);
     if (ctx.adblock) ctx.adblock.resetCount(guest.id);
+    if (ctx.watcher && !isPrivate) ctx.watcher.visited(url);
   });
   guest.on('did-navigate-in-page', (e, url, isMainFrame) => {
     if (!isMainFrame) return;
@@ -782,6 +788,13 @@ function setZoom(guest, level) {
   if (ctl) ctl.send('zoom-changed', { wcId: guest.id, level, factor: Math.pow(1.2, level) });
 }
 
+// A PDF is as big as its viewer makes it (which says how big): the page it's in has nothing to make bigger. by: 0 for its
+// real size. Answers the level that comes to.
+async function zoomPdf(frame, by) {
+  const z = await frame.executeJavaScript(`(() => { const v = document.querySelector('pdf-viewer').viewport; ${by > 0 ? 'v.zoomIn()' : by < 0 ? 'v.zoomOut()' : 'v.setZoom(1)'}; return v.getZoom(); })()`, true).catch(() => 1);
+  return Math.log(z || 1) / Math.log(1.2);
+}
+
 // ------------------------------------------------------------------ context menus
 function onContextMenu(guest, ctl, params) {
   // (a link it may open in a new tab: the page's own)
@@ -856,11 +869,15 @@ function runNow(guest, world, code) {
   const f = guest.mainFrame;
   if (!f || !f.url) return Promise.resolve(null);
   if (!guest.isLoadingMainFrame()) return guest.executeJavaScriptInIsolatedWorld(world, [{ code }]);
+  return runIn(guest, f, world, code);
+}
+// …or in one of its frames.
+function runIn(guest, frame, world, code, ms = 2000) {
   return new Promise((resolve) => {
     const id = ++runs, done = (r) => { clearTimeout(late); running.delete(id); resolve(r); };
-    const late = setTimeout(() => done(null), 2000);   // (it went on to another page, or isn't one with a preload)
+    const late = setTimeout(() => done(null), ms);   // (it went on to another page, or isn't one with a preload)
     running.set(id, { wcId: guest.id, done });
-    f.send('tab-run', id, world, code);
+    try { frame.send('tab-run', id, world, code); } catch { done(null); }
   });
 }
 
@@ -873,8 +890,12 @@ function guestAction(wcId, action, args = {}) {
     case 'inspect': guest.inspectElement(args.x, args.y); return true;
     case 'replaceMisspelling': guest.replaceMisspelling(String(args.word || '')); return true;
     case 'addToDictionary': guest.session.addWordToSpellCheckerDictionary(String(args.word || '')); return true;
-    case 'setZoom': setZoom(guest, Number(args.level) || 0); return guest.getZoomLevel();
-    case 'zoomBy': setZoom(guest, Math.max(-7.6, Math.min(9, guest.getZoomLevel() + Number(args.delta || 0)))); return guest.getZoomLevel();
+    case 'setZoom': case 'zoomBy': {
+      const paper = guest.mainFrame.frames.find((f) => f.url.startsWith(PDF_VIEWER));
+      if (paper) return zoomPdf(paper, action === 'setZoom' ? 0 : Number(args.delta) || 0);
+      setZoom(guest, action === 'setZoom' ? Number(args.level) || 0 : Math.max(-7.6, Math.min(9, guest.getZoomLevel() + Number(args.delta || 0))));
+      return guest.getZoomLevel();
+    }
     case 'getZoom': return guest.getZoomLevel();
     case 'typed': if (guest.__wbSetTyped) guest.__wbSetTyped(String(args.url || '')); return true;
     case 'savePage': return savePage(guest);
@@ -914,6 +935,8 @@ function guestAction(wcId, action, args = {}) {
     case 'shotKeep': return keepShot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
     case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
+    case 'watch': return require('./watch').watcher().call(guest, ownerOf(guest), args);
+    case 'watchFile': return require('./watch').watcher().file(guest, ownerOf(guest));
     default: throw new Error('unknown action ' + action);
   }
 }
@@ -960,14 +983,47 @@ function screenshotDir() {
 // place on the page without going there (so a bar that stays at the top is at the top once): asked for more than a
 // screenful at once, a page in a window like Bifrost's gives what's visible, again and again, all the way down.
 const MOST = 80e6;   // pixels: some 320 MB while it's worked on
-async function fullPageCapture(guest) {
+// First it's gone through once, top to bottom: pages leave out what you're not near yet (pictures that load as you scroll,
+// parts that are only drawn or fade in then), and their picture had holes there. Then it's at its top, where what's fixed in
+// place is as it is when you open the page. Answers whether it's a part of the page that scrolls, and not the page.
+const WAKE = `(async () => {
+  const H = innerHeight, own = document.scrollingElement || document.documentElement, tall = Math.min(own.scrollHeight, 32000), held = globalThis.__bifrostShot = { from: [scrollX, scrollY], parts: [] };
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), drawn = () => Promise.race([nap(150), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]);
+  const go = (y) => scrollTo({ left: 0, top: y, behavior: 'instant' });
+  for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).contentVisibility === 'auto') held.parts.push([e, e.style.getPropertyValue('content-visibility'), e.style.getPropertyPriority('content-visibility')]);
+  for (const [e] of held.parts) e.style.setProperty('content-visibility', 'visible', 'important');
+  for (const e of document.querySelectorAll('img[loading="lazy"], iframe[loading="lazy"]')) e.loading = 'eager';
+  if (tall > H * 1.1) for (let y = H * 0.9, end = performance.now() + 4000; y < tall && performance.now() < end; y += H * 0.9) { go(y); await drawn(); }
+  if (scrollX || scrollY) go(0);
+  await Promise.race([nap(2500), Promise.all([...document.images].filter((i) => !i.complete).map((i) => i.decode().catch(() => {})))]);
+  await Promise.race([nap(900), Promise.all(document.getAnimations().filter((a) => a.playState === 'running' && a.effect && Number.isFinite(a.effect.getComputedTiming().endTime)).map((a) => a.finished.catch(() => {})))]);
+  await drawn();
+  if (own.scrollHeight > H * 1.1) return { inner: false };
+  for (let e = document.elementFromPoint(innerWidth / 2, H / 2); e && e !== own && e !== document.body; e = e.parentElement) if (e.scrollHeight > e.clientHeight * 1.2 && e.clientHeight > H * 0.5 && e.clientWidth > innerWidth * 0.4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return { inner: true };
+  return { inner: false };
+})()`;
+// …and as it was, after.
+const BACK = `(() => {
+  const h = globalThis.__bifrostShot;
+  delete globalThis.__bifrostShot;
+  if (!h) return;
+  for (const [e, v, p] of h.parts) { if (v) e.style.setProperty('content-visibility', v, p); else { e.style.removeProperty('content-visibility'); if (!e.getAttribute('style')) e.removeAttribute('style'); } }
+  scrollTo({ left: h.from[0], top: h.from[1], behavior: 'instant' });
+})()`;
+// (one at a time in a page: another ends the one you gave up)
+const taking = new WeakMap();
+function fullPageCapture(guest) {
+  const was = taking.get(guest), me = { stop: false };
+  me.done = (async () => { if (was) { was.stop = true; await was.done.catch(() => {}); } return wholePage(guest, me); })();
+  taking.set(guest, me);
+  return me.done;
+}
+async function wholePage(guest, me) {
   const dbg = guest.debugger;
-  let attached = false, back = null;
+  let attached = false;
   if (!dbg.isAttached()) { dbg.attach('1.3'); attached = true; }
   try {
-    // (from its top: what's fixed in place is where it is when you open the page)
-    back = await guest.executeJavaScriptInIsolatedWorld(1013, [{ code: '(()=>{const p=[scrollX,scrollY];if(p[0]||p[1])scrollTo({left:0,top:0,behavior:"instant"});return p})()' }]).catch(() => null);
-    if (back && (back[0] || back[1])) await new Promise((r) => setTimeout(r, 150));
+    const woke = await Promise.race([Promise.resolve(guest.isLoadingMainFrame() ? runIn(guest, guest.mainFrame, 1013, WAKE, 9000) : guest.executeJavaScriptInIsolatedWorld(1013, [{ code: WAKE }])).catch(() => null), new Promise((r) => setTimeout(() => r(null), 9500))]);
     const m = await dbg.sendCommand('Page.getLayoutMetrics');
     // (in the window's pixels: the page's own, times its zoom)
     const zoom = guest.getZoomFactor() || 1, size = { width: m.cssContentSize.width * zoom, height: m.cssContentSize.height * zoom }, seen = { clientWidth: m.cssLayoutViewport.clientWidth * zoom, clientHeight: m.cssLayoutViewport.clientHeight * zoom };
@@ -977,6 +1033,7 @@ async function fullPageCapture(guest) {
     let H = all, k = 0, out = null, w = 0, h = 0;
     for (let y = 0; y < H; y += th) {
       for (let x = 0; x < W; x += tw) {
+        if (me.stop) throw new Error('given up');
         const clip = { x, y, width: Math.min(tw, W - x), height: Math.min(th, H - y), scale: 1 };
         // (a page that's out of sight by now isn't drawn, and never answers)
         const r = await Promise.race([dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip }), new Promise((_, no) => setTimeout(() => no(new Error('it took too long')), 8000))]);
@@ -991,9 +1048,9 @@ async function fullPageCapture(guest) {
         for (let i = 0; i < part.height && y0 + i < h; i++) px.copy(out, ((y0 + i) * w + x0) * 4, i * part.width * 4, i * part.width * 4 + n);
       }
     }
-    return { data: out, width: w, height: h, short: H < all };
+    return { data: out, width: w, height: h, short: H < all, part: !!(woke && woke.inner) };
   } finally {
-    if (back && (back[0] || back[1])) guest.executeJavaScriptInIsolatedWorld(1013, [{ code: `scrollTo({left:${Number(back[0]) || 0},top:${Number(back[1]) || 0},behavior:"instant"})` }]).catch(() => {});
+    Promise.resolve(runNow(guest, 1013, BACK)).catch(() => {});
     if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
   }
 }
@@ -1104,7 +1161,8 @@ function onto(data, bg) {
 }
 async function takeShot(guest, { full = false, bg = null } = {}) {
   if (full) {
-    const r = await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
+    // (a PDF's viewer shows a screenful of it: there's no whole page to take)
+    const r = guest.mainFrame.frames.some((f) => f.url.startsWith(PDF_VIEWER)) ? null : await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
     if (r && r.data) { onto(r.data, bg); return r; }
     const seen = await takeShot(guest, { bg });
     return Object.assign(seen, { part: true });   // (only what's visible)
@@ -1129,19 +1187,28 @@ async function keepShot(guest, { png, copy = true, save = true } = {}) {
     } catch (e) { console.warn('[screenshot] not copied:', e.message); }
   }
   if (save || !copied) {
-    const dir = screenshotDir();
-    fs.mkdirSync(dir, { recursive: true });
-    let host = 'page';
-    try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
-    const d = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
-    const name = `${host.replace(/[^\w.-]+/g, '_')} ${stamp}`;
-    file = path.join(dir, name + '.png');
-    for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${name} (${i}).png`);   // (two in a second)
-    await fs.promises.writeFile(file, bytes);
+    try { file = await saveShot(guest, bytes); } catch (e) {
+      // (no room for it, or a folder that can't be written to: the copy is still good)
+      if (!copied) throw e;
+      console.warn('[screenshot] not saved:', e.message);
+      return { file: null, copied, failed: true };
+    }
   }
   return { file, copied };
+}
+async function saveShot(guest, bytes) {
+  const dir = screenshotDir();
+  fs.mkdirSync(dir, { recursive: true });
+  let host = 'page';
+  try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
+  const name = `${host.replace(/[^\w.-]+/g, '_')} ${stamp}`;
+  let file = path.join(dir, name + '.png');
+  for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${name} (${i}).png`);   // (two in a second)
+  await fs.promises.writeFile(file, bytes);
+  return file;
 }
 // All at once, with nothing asked (a macro's step).
 async function screenshot(guest, { full = false, bg = null } = {}) {
@@ -1182,4 +1249,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, runNow, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };

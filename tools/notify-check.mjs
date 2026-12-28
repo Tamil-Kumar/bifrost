@@ -6,6 +6,8 @@
 // (src/main/default-browser.js). Before that, it checks what Windows does with a notification from an app
 // it doesn't know, and from one it knows from the registry alone, so a CI machine that can't show any
 // says so instead of failing. The release workflow runs it on the portable build.
+// Then the same for a page you watch (src/main/watch.js): the profile has one, whose price has dropped since it was last
+// looked at. Bifrost looks by itself, twice, with no window or tab for it, and tells Windows. ([watch-check] in the log.)
 //
 //   node tools/notify-check.mjs <BifrostPortable-<v>.zip | a folder with Bifrost.exe> [--timeout=120]
 //   node tools/notify-check.mjs --exe=<electron> --app=<checkout>     (a development copy, any system)
@@ -21,7 +23,7 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const opt = (name, fallback) => { const a = process.argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : fallback; };
 const timeout = Number(opt('timeout', '120')) * 1000;
-const log = (m) => console.log('[notify-check] ' + m);
+const log = (m) => console.log('[notify-check] ' + m), logW = (m) => console.log('[watch-check] ' + m);
 const WIN = process.platform === 'win32';
 const AUMID = 'Bifrost.Browser';
 
@@ -121,12 +123,18 @@ const PAGE = `<!doctype html><meta charset="utf-8"><title>Notification check</ti
   fetch('/result', { method: 'POST', body: JSON.stringify(r) });
 })();
 </script>`;
-let result = null;
+let result = null, watched = 0;
 const server = http.createServer((req, res) => {
   if (req.method === 'POST' && req.url === '/result') {
     let body = '';
     req.on('data', (d) => { body += d; });
     req.on('end', () => { try { result = JSON.parse(body); } catch { result = { error: 'unreadable result' }; } res.end('ok'); });
+    return;
+  }
+  if (req.url === '/watched.html') {
+    watched++;
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end('<!doctype html><title>Watched</title><h1>Headphones</h1><p>Price <b id="price">$99.99</b></p><p>Ships free</p>');
     return;
   }
   const sw = req.url === '/check-sw.js';
@@ -141,6 +149,12 @@ const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'bifrost-notify-profile-')
 fs.writeFileSync(path.join(profile, 'settings.json'), JSON.stringify({ onboarding: { done: true }, tabs: { restoreOnStartup: 'newtab' } }));
 const db = require(path.join(ROOT, 'src', 'main', 'db.js')).open(profile);
 db.setSiteSetting('127.0.0.1', 'perm:notifications', 'allow');
+{
+  const t = Date.now() - 20 * 60e3, at = url.replace('check.html', 'watched.html');
+  db.db.prepare('INSERT INTO watches (created, url, data, base) VALUES (?, ?, ?, ?)').run(t, at,
+    JSON.stringify({ title: 'Watched', kind: 'part', pick: { steps: [{ ways: ['#price'], kind: 'page' }], tag: 'b', label: 'Price', heading: 'Headphones', text: '$129.99', around: [] }, look: '', want: { type: 'any' }, every: 15, width: 1280, height: 900, state: 'ok', since: t, fails: 0, looked: t, next: t, noise: null, now: '$129.99' }),
+    JSON.stringify({ snap: { lines: ['$129.99'], at: [0], places: ['p>b#price'], plain: '$129.99', time: t }, url: at, password: false, size: 40, v: 129.99, s: '$129.99', had: false, page: { lines: ['Headphones', 'Price $129.99', 'Ships free'] }, near: [] }));
+}
 db.close();
 
 log(`starting ${exe} on ${url}`);
@@ -151,9 +165,16 @@ child.on('exit', (code) => log('Bifrost exited (' + code + ')'));
 const end = Date.now() + timeout;
 while (!result && Date.now() < end) await new Promise((r) => setTimeout(r, 500));
 log('the page: ' + JSON.stringify(result));
+// (it looks a quarter of a minute after it starts, and again before it says anything)
+const DROP = '$129.99 → $99.99 (down 23%)', dbFile = path.join(profile, 'bifrost.sqlite');
+const kept = () => { try { const { DatabaseSync } = require('node:sqlite'); const d = new DatabaseSync(dbFile, { readOnly: true }); const r = d.prepare('SELECT data FROM watch_changes').all().map((x) => JSON.parse(x.data)); d.close(); return r; } catch (e) { return String(e.message); } };
+const drop = Date.now() + 90000;
+while (Date.now() < drop && !(Array.isArray(kept()) && kept().length)) await new Promise((r) => setTimeout(r, 1000));
+const change = kept();
+logW(`the page was loaded ${watched} times; what changed: ${JSON.stringify(change)}`);
 // (a moment for the last one to reach Windows)
 await new Promise((r) => setTimeout(r, 3000));
-let found = -1;
+let found = -1, history = '';
 if (WIN) {
   const out = ps(WINRT + `
 "in the history: " + (Count '${AUMID}')
@@ -161,6 +182,7 @@ foreach ($t in @(Items '${AUMID}')) { "  " + (($t.Content.GetXml() -replace '<[^
 try { $p = Get-ItemProperty 'HKCU:\\Software\\Classes\\AppUserModelId\\${AUMID}'; "registered as: " + $p.DisplayName + ", picture " + $p.IconUri + " (there: " + (Test-Path $p.IconUri) + ")" } catch { "not registered" }
 `);
   for (const l of out.split(/\r?\n/)) log('windows: ' + l);
+  history = out;
   const m = out.match(/in the history: (\d+)/);
   found = m ? Number(m[1]) : -1;
 }
@@ -170,6 +192,11 @@ server.close();
 
 const pageOk = result && result.permission === 'granted' && result.viaPage === 'ok' && result.fromWorker === 'ok' && JSON.stringify((result.listed || []).sort()) === '["via-page","worker"]';
 if (!pageOk) { console.error('[notify-check] the page didn’t get its notifications out: ' + JSON.stringify(result)); process.exit(1); }
+const saw = Array.isArray(change) && change.length === 1 && change[0].pairs && change[0].pairs[0].to === '$99.99' && watched >= 2;
+if (!saw) { console.error('[watch-check] the page it watches changed, and that wasn’t noticed'); process.exit(1); }
+// (PowerShell may write the arrow another way)
+if (WIN && platform === 'works' && !/\$129\.99 .{1,3} \$99\.99 \(down 23%\)/.test(history)) { console.error('[watch-check] it was noticed, but Windows wasn’t told: ' + DROP); process.exit(1); }
+logW(`✓ a page you watch changed, and ${WIN && platform === 'works' ? 'Windows was told' : 'it was noticed'}: ${DROP}`);
 if (!WIN) { log('✓ the page’s notifications went out (Windows not asked: not on Windows)'); process.exit(0); }
 if (found >= 3) { log(`✓ Windows has Bifrost’s notifications (${found})`); process.exit(0); }
 if (platform !== 'works') { log(`(this machine shows no notifications at all, so Bifrost’s can’t be checked here: ${found} of 3)`); process.exit(0); }

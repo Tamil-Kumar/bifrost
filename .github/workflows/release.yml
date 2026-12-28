@@ -126,6 +126,8 @@ jobs:
           suite extras '' || bad=1
           # (video speed, screenshots, tabs as they were, links without their tracking)
           suite tools '' || bad=1
+          # (pages you watch: what's told when they change, and what isn't)
+          suite watch '' || bad=1
           exit $bad
 
       - uses: actions/upload-artifact@v4

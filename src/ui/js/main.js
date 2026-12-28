@@ -18,9 +18,10 @@ import * as Ambient from './ambient.js';
 import * as Swipe from './swipe.js';
 import * as Peek from './peek.js';
 import * as Media from './media.js';
-import { init as initZap } from './zap.js';
+import { init as initPoint } from './point.js';
 import * as Speed from './speed.js';
 import { copyLink } from './links.js';
+import { watching } from './commands.js';
 import * as BM from './bookmarks.js';
 import * as DL from './downloads.js';
 import * as EXT from './extensions.js';
@@ -56,6 +57,10 @@ function listen() {
     emit('settings', path || '');
   });
   wb.on('bookmarks-changed', (e) => emit('bookmarks-changed', e));
+  // Pages you watch (watch.js, read in once there are any).
+  wb.on('watches', (list) => { if (S.watches || (list && list.length)) watching().then((m) => m.take(list)); });
+  on('watching-popover', (el) => watching().then((m) => m.showList(el)));
+  on('watching-page', (el) => watching().then((m) => m.showPage(peekTab() || activeTab(), el)));
   wb.on('graphics-card', (on) => { S.card = !!on; Theme.applyGlow(); });
   wb.on('system-theme', ({ dark }) => { S.systemDark = !!dark; Theme.applyTheme(); });
   // A page or a download on the dangerous-sites lists was stopped (main/safety.js): the tab shows why.
@@ -132,6 +137,16 @@ async function handleRequest(method, args) {
     // The window is about to be rebuilt (main/windows.js rebuild): everything it has, to restore.
     case 'session-state': return serialize();
     case 'bring-tabs': return T.bringBack(args.spaces || []);
+    // A page you watch, as it is now: in the tab it's open in, or a new one.
+    case 'open-watched': {
+      const page = window.WBDefaults.pageOf, same = S.tabs.filter((t) => page(t.url) === page(args.url));
+      const t = same.find((x) => x === activeTab()) || same.find((x) => x.workspaceId === S.activeWorkspaceId) || same[0];
+      if (!t) return { wcId: await V.waitForWc(T.openTab({ url: args.url, active: true, position: 'end' })) };
+      const there = !!t.wv && !t.crashed && !t.error;
+      T.selectTab(t);
+      if (t.wv && (args.reload || !there)) V.reload(t);
+      return { wcId: await V.waitForWc(t), there: there && !args.reload };
+    }
     case 'extension-create-tab': {
       const t = T.openTab({ url: args.url || T.newTabUrl(), active: args.active !== false, index: args.index, pinned: !!args.pinned, position: 'end' });
       const wcId = await V.waitForWc(t);
@@ -359,7 +374,8 @@ async function start() {
   TabSwitch.init();
   Flyouts.init(); Typing.init(); Loading.init();
   Ambient.init();
-  Swipe.init(); Peek.init(); Media.init(); Speed.init(); initZap();
+  Swipe.init(); Peek.init(); Media.init(); Speed.init(); initPoint();
+  if (init.watches && init.watches.length) watching().then((m) => m.take(init.watches));
   window.addEventListener('beforeunload', () => flushSave());
 
   // First tabs: the restored session, links this window was opened with, or a new tab.

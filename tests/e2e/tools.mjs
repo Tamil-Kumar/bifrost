@@ -29,6 +29,12 @@ const ROUTES = {
   '/links.html': page('Links', '<p><a id=l href="https://shop.example/thing?id=7&utm_source=mail&fbclid=IwAR1">A thing</a></p><p><a id=c href="https://shop.example/clean?id=8">A clean one</a></p><p><button id=b onclick="navigator.clipboard.writeText(location.origin+\'/watch?v=1&igsh=AbC&t=42\').then(()=>window.done=1)">Copy link</button> <button id=u onclick="navigator.clipboard.writeText(\'https://shop.example/?id=1&utm_source=mail\')">Copy campaign link</button> <button id=o onclick="f.focus();f.select();document.execCommand(\'copy\')">Copy link</button> <input id=f size=60 ></p><script>f.value=location.origin+"/reel/abc?igsh=MzRl"</script><p><button id=w onclick="navigator.clipboard.writeText(\'See https://a.example/?utm_source=1\')">Copy words</button></p>'),
   // Something to take a picture of: blocks of plain color where they can be found again, words to blur, and more below.
   '/shot.html': page('Picture me', '<style>body{margin:0!important}i{position:absolute;display:block}</style><i style="left:100px;top:100px;width:300px;height:200px;background:#0a0"></i><i style="left:400px;top:100px;width:200px;height:200px;background:#00a"></i><p style="position:absolute;left:120px;top:340px;font:20px monospace">secret: hunter2-hunter2-hunter2</p><i style="left:0;top:2600px;width:100%;height:80px;background:#a00"></i><div style="height:2680px"></div>'),
+  // A long one that leaves things out till you're near them: parts that fade in, ones only drawn then, and pictures that load
+  // then, by the browser's own way and by a script. 300 each, from the top: gold, sky, gold, sky… then two pictures, green and red.
+  '/late.html': page('It comes as you go', `<style>body{margin:0!important}b,i,img{display:block;height:300px}b{background:#fc0;opacity:0;transition:opacity .4s}b.on{opacity:1}i{background:#0cf;content-visibility:auto;contain-intrinsic-size:auto 300px}img{width:300px}</style>${'<b></b><i></i>'.repeat(5)}<img loading=lazy src="/late.svg?c=green"><img data-src="/late.svg?c=red" src="data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=" style="height:300px"><script>const o=new IntersectionObserver(l=>{for(const e of l)if(e.isIntersecting){e.target.classList.add('on');if(e.target.dataset.src)e.target.src=e.target.dataset.src}});document.querySelectorAll('b,img[data-src]').forEach(e=>o.observe(e))</script>`),
+  '/late.svg': (req, res, url) => setTimeout(() => { res.writeHead(200, { 'content-type': 'image/svg+xml' }); res.end(`<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300"><rect width="300" height="300" fill="${url.searchParams.get('c')}"/></svg>`); }, 200),
+  // (a part of it scrolls, not the page)
+  '/inner.html': page('Inside', `<style>body{margin:0!important}</style><div style="height:100vh;overflow:auto">${'<p style="margin:60px">A line</p>'.repeat(40)}</div>`),
   '/framed.html': page('Framed', '<h1 id=h>Someone’s lecture</h1><iframe id=f src="/other.html" width=760 height=460 allow="autoplay; fullscreen"></iframe>' + KEYS),
 };
 const site = await startSite(undefined, { routes: ROUTES });
@@ -362,6 +368,26 @@ try {
     // It goes with its tab.
     await cmd('screenshot'); await until(() => inUi('.shot-tip'), 4000, 'the still'); await cmd('prevTab'); await sleep(400); assert(await t.ui(() => !document.querySelector('.shot')), 'it stayed on another tab');
     await cmd('nextTab'); await sleep(300); await cmd('closeTab'); await sleep(300);
+  });
+
+  await R.step('screenshots: the whole page has in it what the page only loads, draws or fades in as you come near, and is where it was after; given up and taken again; a PDF, or a page where a part scrolls, is said to be only the visible part', async () => {
+    const p = await goTo(site.url + '/late.html'), had = shots().length;
+    await t.guest(p, 'scrollTo(0, 500)'); await sleep(300);
+    await cmd('screenshotPage'); await until(() => t.ui(() => !!document.querySelector('.shot.taking')), 3000, 'it being taken'); await x.key('Escape'); await sleep(100);
+    assert(await t.ui(() => !document.querySelector('.shot')), 'Esc didn’t end it');
+    await cmd('screenshotPage'); await until(sel, 9000, 'the whole page'); await sleep(200); await x.key('Return'); await until(() => shots().length === had + 1, 5000, 'the file');
+    const spots = Array.from({ length: 12 }, (_, i) => [150, 300 * i + 150]), w = await until(() => picture(shots().pop(), spots), 4000, 'the file to be written');
+    const want = [...Array(5).fill([[255, 204, 0], [0, 204, 255]]).flat(), [0, 128, 0], [255, 0, 0]], wrong = want.map((c, i) => near(w.px[i], c) ? '' : `${i}: ${w.px[i]}`).filter(Boolean);
+    assert(w.height === 3600 && !wrong.length, `${w.height} high; ${wrong.join(' | ')}`);
+    const after = await until(async () => { const a = await t.guest(p, '[scrollY, getComputedStyle(document.querySelector("i")).contentVisibility, document.querySelectorAll("[style*=content]").length].join()'); return a === '500,auto,0' && a; }, 3000, 'the page as it was').catch(async () => { throw new Error('the page after: ' + await t.guest(p, '[scrollY, getComputedStyle(document.querySelector("i")).contentVisibility].join()')); });
+    assert(after, 'the page after');
+    for (const u of ['/inner.html', '/notes.pdf']) {
+      await open(site.url + u); await sleep(u.endsWith('pdf') ? 2500 : 800);
+      await cmd('screenshotPage'); await until(sel, 9000, 'its picture'); await until(async () => /Only the visible part of this page/.test(await toasts()), 2000, 'it said for ' + u); await x.key('Escape'); await sleep(200);
+      await t.ui(() => { for (const b of document.querySelectorAll('.toast [aria-label="Dismiss"], .toast .toast-x')) b.click(); }); await until(async () => !/Only the visible/.test(await toasts()), 8000, 'that to go');
+      await cmd('closeTab'); await sleep(200);
+    }
+    await cmd('closeTab'); await sleep(300);
   });
 
   await R.step('tabs as they were: kept as they change and before many go, shown by day, and brought back where they were, all or a space, or as a window; with Undo', async () => {

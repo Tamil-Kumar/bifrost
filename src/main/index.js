@@ -161,6 +161,8 @@ function start() {
     ctx.search.init();
     ctx.pageText.init();
     setTimeout(() => { try { ctx.tabHistory.init(); } catch (e) { console.error('[tab history] couldn’t start', e); } }, process.env.BIFROST_TEST === '1' ? 0 : 3000).unref();
+    // (pages you watch, when there are any: otherwise none of it is even read)
+    setTimeout(() => { try { if (ctx.db.db.prepare('SELECT 1 FROM watches LIMIT 1').get()) require('./watch').watcher().init(); } catch (e) { console.error('[watch] couldn’t start', e); } }, process.env.BIFROST_TEST === '1' ? 0 : 3000).unref();
     timing.mark('search');
     guests.init();
     require('./speed').init();
