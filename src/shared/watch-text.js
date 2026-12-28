@@ -103,7 +103,8 @@
   const COUNTED = "(?:views?|viewers?|viewing|watching|watchers?|likes?|dislikes?|loves?|reactions?|followers?|following|subscribers?|members?|online|users?|visitors?|visits?|hits|reads?|comments?|replies|answers?|editors?|shares?|reposts?|retweets?|quotes?|saves?|saved|favou?rites?|stars?|forks?|votes?|upvotes?|downvotes?|downloads?|plays?|streams?|ratings?|reviews?|sold|bought|claps?|listeners?|listening|people (?:are |have )?(?:viewing|watching|looking|here|online|bought|interested|added)[a-z ]*)";
   const HOW_MANY = '\\d[\\d.,]*\\+? ?(?:[kmb]\\b|thousand|million|billion)?\\+?';
   const COUNT = new RegExp(`\\b\\d+ points? (?=by\\b)|\\b${HOW_MANY} people's carts\\b|\\b${HOW_MANY}(?: [a-z]+)? ${COUNTED}\\b|\\b${COUNTED} ?[:(]? ?${HOW_MANY}\\)?|\\(${HOW_MANY}\\)`, 'g');
-  const countless = (n) => n.replace(/^\d+(?:\.\d+)? ?[kmb]$/, N).replace(COUNT, N).replace(SECONDS, T);
+  // ("Jane Doe57": how many comments, stuck to a name; "discuss": none yet)
+  const countless = (n) => n.replace(/^\d+(?:\.\d+)? ?[kmb]$/, N).replace(/(\p{L}{4})\d{1,5}$/u, `$1${N}`).replace(/(^|\| )discuss$/, `$1${N}`).replace(COUNT, N).replace(SECONDS, T);
 
   // What kind of line it is: its words, with any number, age, date or made-up code for the ones in it.
   const shape = (s) => ageless(norm(s), true).replace(TOGO, T).replace(/\b(?=[a-z]*\d)(?=\d*[a-z])[a-z0-9]{6,}\b/g, N).replace(/\d+(?:[.,:]\d+)*/g, N);
@@ -122,6 +123,7 @@
     return (2 * hit) / (a.length + b.length - 2);
   }
 
+  const ARRIVES = /\b(?:get it|arriv(?:es?|ing)|deliver(?:y|ed)|pick ?up|shipping)\b/;
   // Whether two lines that aren't the same letter for letter still say the same. (page: of a whole page, where what only
   // counts doesn't matter; ta, tb: when each was read)
   function same(a, b, { page = false, ta = 0, tb = 0 } = {}) {
@@ -135,6 +137,8 @@
     if (ranOn(p, q, ta && tb ? tb - ta : null)) return true;
     if (ta && tb) { p = clockless(p, ta); q = clockless(q, tb); if (p === q && p.includes(T)) return true; }
     if (page) {
+      // (when it would get there, a day later each day)
+      if (ARRIVES.test(x) && ARRIVES.test(y) && ageless(x, true) === ageless(y, true)) return true;
       p = countless(p); q = countless(q);
       if (p === q || (ta && tb && stamp(x, ta) && stamp(y, tb)) || drifted(p, q)) return true;
     }
@@ -390,7 +394,7 @@
   }
 
   // ---------------------------------------------------------------- pages that aren't the page
-  const HUMAN = /just a moment|attention required|are you (?:a )?(?:human|robot)|verify(?:ing)? (?:that )?you(?:'re| are)? (?:a )?human|robot check|captcha|checking (?:if the site connection is secure|your browser)|unusual (?:traffic|activity)|press (?:and|&) hold|pardon our interruption|security (?:check|verification)|prove you'?re (?:not a robot|human)|enable javascript and cookies to continue/;
+  const HUMAN = /just a moment|attention required|are you (?:a )?(?:human|robot)|whether you(?:'re| are) (?:a )?human|(?:code|characters?) (?:is |are )?(?:shown )?in the image|unusual behaviou?r|(?:confirm|make sure|sure) (?:that )?you(?:'re| are) (?:a )?(?:human|not a robot)|performing security verification|verify(?:ing)? (?:that )?you(?:'re| are)? (?:a )?human|robot check|captcha|checking (?:if the site connection is secure|your browser)|unusual (?:traffic|activity)|press (?:and|&) hold|pardon our interruption|security (?:check|verification)|prove you'?re (?:not a robot|human)|enable javascript and cookies to continue/;
   const DENIED = /access (?:to this page (?:has been )?|is )?denied|request blocked|you have been blocked|forbidden/;
   const LOGIN_URL = /(?:^|[/.?&_-])(?:log-?in|sign-?in|sso|saml2?|oauth2?|adfs|cas|idp|auth(?:enticate|orize)?|session\/new|account\/begin|servicelogin)(?:$|[/.?&=_-])/i;
   const LOGIN = /(?:session|login) (?:has )?(?:expired|timed out|ended)|(?:been|were) (?:signed|logged) out|(?:please|must|need to) (?:sign|log) ?in|(?:sign|log) ?in (?:to|with) (?:continue|view|see|access|your)|^(?:sign|log) ?in$/;
@@ -405,6 +409,7 @@
     const common = was && was.lines.length ? (() => { const s = new Set(lines); return was.lines.filter((l) => s.has(l)).length / was.lines.length; })() : 1;
     const lost = !was || common < 0.6;
     if (few && lost && (HUMAN.test(title) || HUMAN.test(text))) return 'human';
+    if (few && lost && was && /(?:you have|request has|you've) been blocked/.test(text)) return 'refused';
     const st = got.status || 200;
     const askedBefore = !!(base && base.password);
     const moved = base && base.url ? !samePlace(base.url, got.url) : false;

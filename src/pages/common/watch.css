@@ -32,7 +32,6 @@
 .wt-state.bad > svg.i { color: var(--peach); }
 .wt .spinner { flex: none; width: 13px; height: 13px; margin: 2px 1px 0; border: 2px solid var(--s2); border-top-color: var(--accent); border-radius: 50%; animation: wt-turn .8s linear infinite; }
 @keyframes wt-turn { to { transform: rotate(360deg); } }
-.wt-go .spinner { margin: 0 6px 0 0; border-color: color-mix(in srgb, var(--accent-text) 35%, transparent); border-top-color: var(--accent-text); }
 .wt-foot { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
 .wt-foot small { flex: 1; padding: 0 2px; color: var(--overlay); }
 .wt-go { min-width: 92px; justify-content: center; }

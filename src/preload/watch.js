@@ -137,6 +137,8 @@
       }
       const d = cs.display, inline = d === 'inline' || d === 'contents' || d.startsWith('ruby'), boxed = d.startsWith('inline-');
       const button = tag === 'button' || e.getAttribute('role') === 'button';
+      // (a point or a sign put in its place in the middle of a line is part of it: Amazon's $258.00)
+      if (cs.position === 'absolute' && !button && cur && !/\s$/.test(cur) && /^[^\p{L}\d]{1,2}$/u.test(e.textContent)) piece = true;
       const own = (!inline && !boxed && !piece) || button;   // (a button says something of its own)
       const pieces = /flex|grid/.test(d) && joined(e);
       const row = d === 'table-row' && !cells;
@@ -184,7 +186,8 @@
   function whole() {
     const r = read(document.body || document.documentElement);
     let boxes = [];
-    for (const e of document.querySelectorAll('h2,h3,h4,h5,h6,[role="heading"]')) {
+    for (const e of document.querySelectorAll('h2,h3,h4,h5,h6,[role="heading"],[class*="title" i],[class*="header" i],[class*="heading" i]')) {
+      if (e.childElementCount > 4 || e.textContent.length > 300) continue;
       const t = tidy(e.textContent);
       if (!t || t.length > 90 || !BESIDE.test(t)) continue;
       let box = null;

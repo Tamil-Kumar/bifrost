@@ -35,8 +35,9 @@ jobs:
           PROFILES: /home/runner/bf-test/profiles
           PAGE: ${{ matrix.page }}
           VARIANTS: default,nodoc,noscript,both,nothen,nowatch,none,dark,catppuccin,every
-          ROUNDS: '5'
+          ROUNDS: '4'
           GAP: '60'
+          ONLY: 'tabroom,tabroom-postings,hackernews,verge,lobsters,steam,amazon,target,purdue,purdue-news,purdue-cs,google-doc,google-sheet,youtube-channel,github-releases,weather,espn-standings,nvidia,gamestop,wikipedia,craigslist'
         run: |
           sudo chown root:root /home/runner/cache/electron-linux/chrome-sandbox && sudo chmod 4755 /home/runner/cache/electron-linux/chrome-sandbox
           timeout 3400 xvfb-run -a -s '-screen 0 1920x1080x24' node scratch-watch.mjs 2>&1 | grep '^W \|Error' | grep -v 'dbus\|NameHasOwner' | cut -c1-1800

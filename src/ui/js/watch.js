@@ -15,6 +15,7 @@ import { W, wantForm, everySelect, change, needs, pickable, going, wants } from 
 const wb = window.wb;
 const web = (t) => !!t && /^https?:/i.test(t.url || '');
 const bare = window.WBDefaults.pageOf;
+const low = (t) => t.charAt(0).toLowerCase() + t.slice(1);
 const openList = () => emit('command', 'openWatching');
 
 // ---------------------------------------------------------------- picking it
@@ -59,15 +60,18 @@ function box(tab, got, { anchor = null, closed = () => {}, wider = null, instead
   if (open) open.close();
   const was = instead ? (S.watches || []).find((x) => x.id === instead) : null;
   const usual = () => String(was ? was.every : setting('watching.every') || 15);
-  let live = usual() === '0', seen = null, added = false, busy = false, shut = false;
+  let live = usual() === '0', seen = null, added = false, shut = false;
   const ask = wantForm(got, was && was.want, () => draw());
   const every = everySelect(usual(), got.kind !== 'file');
   every.addEventListener('change', () => { live = every.value === '0'; draw(); });
   const size = (by, name, label) => h('button.icon-btn', { type: 'button', title: label, 'aria-label': label, onclick: async (e) => {
     e.currentTarget.blur();
     const next = await wider(by);
-    if (!next || !next.id || next.text === got.text) return;
-    wb.invoke('watch:drop', got.id).catch(() => {});
+    if (!next || !next.id) return;
+    // (no more in it than there was)
+    const same = next.text && next.text === got.text;
+    wb.invoke('watch:drop', same ? next.id : got.id).catch(() => {});
+    if (same) return;
     got = next; seen = null; every.value = usual(); live = every.value === '0';
     ask.offer(got); draw(); tryOut();
     if (open) open.reposition();
@@ -88,34 +92,39 @@ function box(tab, got, { anchor = null, closed = () => {}, wider = null, instead
     else if (!seen) state.replaceChildren(h('span.spinner'), h('span', null, 'Seeing whether Bifrost can read it by itself…'));
     else if (bad) state.replaceChildren(icon('warn'), h('span', null, bad.filter(Boolean).join('. ').replace(/([^.])$/, '$1.')));
     else state.replaceChildren(icon('check'), h('span', null, seen.text ? `By itself, Bifrost sees “${seen.text}” there.` : 'Bifrost can read it by itself, so this tab can be closed.'));
-    go.disabled = busy || !!bad;
+    go.disabled = !!bad;
   }
   // (what can't be seen from outside this tab can be watched in it)
+  const inTab = (reason) => got.kind !== 'file' && !['down', 'offline', 'busy', 'missing', 'full', 'gone'].includes(reason);
   function settle(r) {
     if (seen || !r) return;
     seen = r;
-    if (!r.ok && got.kind !== 'file' && !['down', 'offline', 'busy', 'missing', 'full'].includes(r.why)) { live = true; every.value = '0'; }
+    if (!r.ok && inTab(r.why)) { live = true; every.value = '0'; }
     draw();
   }
   function tryOut() { const id = got.id; wb.invoke('watch:try', id).then((r) => { if (got.id === id) settle(r); }, () => { if (got.id === id) settle({ ok: false }); }); }
+  // Said is done: the box goes, and its first look, if that's still on, goes on without it.
   async function add() {
-    const want = ask.value();
-    if (!want || busy || why()) return;
-    busy = true;
-    go.replaceChildren(h('span.spinner'), 'Watch');
-    draw();
-    const r = await wb.invoke('watch:add', got.id, { want, every: Number(every.value), instead }).catch(() => null);
-    busy = false;
-    if (!r || !r.ok) {
-      go.replaceChildren('Watch');
-      seen = null;
-      settle({ ok: false, why: r && r.why, says: r && r.says });
-      if (shut) toast({ text: `Couldn’t watch it: ${((r && r.says) || ['the page can’t be read'])[0].replace(/^./, (x) => x.toLowerCase())}`, iconName: 'warn', timeout: 7000 });
-      return;
-    }
+    const want = ask.value(), often = Number(every.value);
+    if (!want || added || why()) return;
     added = true;
     if (!shut) pop.close('added');
-    toast({ text: `Watching ${got.text ? `“${W.clip(got.text, 40)}”` : W.clip(got.title, 50)}. You’ll be told ${W.wantText(want, want.s)}.`, iconName: 'bell', timeout: 6000, actions: [{ label: 'What’s watched', action: openList }] });
+    let wait = null;
+    const slow = setTimeout(() => { wait = toast({ text: `Bifrost is having a first look at ${W.clip(got.title, 40)}…`, iconName: 'bell', timeout: 60000 }); }, 600);
+    const go = (n) => wb.invoke('watch:add', got.id, { want, every: n, instead }).catch(() => null);
+    let r = await go(often);
+    // (it can't be read from outside this tab: then it's watched in it)
+    const here = !!r && !r.ok && often > 0 && inTab(r.why);
+    if (here) r = await go(0);
+    clearTimeout(slow);
+    if (wait) wait.dismiss();
+    if (!r || !r.ok) {
+      wb.invoke('watch:drop', got.id).catch(() => {});
+      toast({ text: `Couldn’t watch it: ${low(((r && r.says) || ['the page can’t be read'])[0])}`, iconName: 'warn', timeout: 7000 });
+      return;
+    }
+    const what = got.text ? `“${W.clip(got.text, 40)}”` : W.clip(got.title, 50);
+    toast({ text: here ? `Bifrost can’t read ${what} by itself, so it’s watched in this tab: keep it open.` : `Watching ${what}. You’ll be told ${W.wantText(want, want.s)}.`, iconName: 'bell', timeout: here ? 9000 : 6000, actions: [{ label: 'What’s watched', action: openList }] });
     setTimeout(() => { const b = document.querySelector('.addr-btn.watchb'); if (b && b.getClientRects().length) lap(b, null, { area: 'toasts', duration: 900 }); }, 260);
   }
   draw();
@@ -124,8 +133,8 @@ function box(tab, got, { anchor = null, closed = () => {}, wider = null, instead
   const pop = popover(main, anchor ? { anchor, side: 'bottom', align: anchor.closest('.zap') ? 'start' : 'end' } : { x: window.innerWidth / 2 - 160, y: 90 }, { className: 'wt-pop', focus: false, onClose: (reason) => {
     shut = true;
     if (open === pop) open = null;
-    if (!added && !busy) wb.invoke('watch:drop', got.id).catch(() => {});
-    closed(added || busy, reason);
+    if (!added) wb.invoke('watch:drop', got.id).catch(() => {});
+    closed(added, reason);
   } });
   open = pop;
   requestAnimationFrame(() => go.focus({ preventScroll: true, focusVisible: false }));

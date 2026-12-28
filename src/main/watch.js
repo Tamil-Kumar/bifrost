@@ -294,7 +294,12 @@ class Watcher extends EventEmitter {
     this.timer = null;
     if (!this.all || !this.all.size || this.running || this.asleep || ctx.quitting) return;
     let at = Infinity;
-    for (const w of this.all.values()) at = Math.min(at, this.due(w));
+    const now = Date.now();
+    for (const w of this.all.values()) {
+      // (planned by a clock that's been set back since)
+      if (w.next - now > 1.5 * Math.max(w.every, 360) * MIN) w.next = now;
+      at = Math.min(at, this.due(w));
+    }
     if (at === Infinity) return;
     this.timer = setTimeout(() => this.run().catch((e) => console.error('[watch]', e)), Math.max(0, Math.min(Math.max(at, this.wait || 0) - Date.now(), 6 * HOUR)));
     this.timer.unref();
@@ -309,7 +314,7 @@ class Watcher extends EventEmitter {
         if (!w || this.asleep || ctx.quitting) break;
         this.running = w.id;
         await this.check(w);
-        await nap(150);
+        await nap(w.asked ? 100 : 600);   // (many at once don't take the machine over)
       }
     } finally { this.running = null; this.plan(); }
   }
@@ -509,16 +514,20 @@ class Watcher extends EventEmitter {
     this.settled(w);
     if (gone) { w.now = ''; w.num = null; } else this.keep(w, next);
     if (!hit) { this.save(w); return; }   // (what you're waiting for is off again: nothing to tell, and it can come again)
-    // On a whole page, a number that's another one every time: told of twice, then left at that.
-    if (w.kind === 'page' && hit.type === 'any' && hit.pairs.length && !hit.added.length && !hit.removed.length && hit.pairs.every((p) => W.shape(p.from) === W.shape(p.to) && !(W.number(p.to) || {}).money)) {
-      const was = w.streak || {}, streak = {};
-      for (const p of hit.pairs) streak[W.shape(p.to)] = (was[W.shape(p.to)] || 0) + 1;
-      w.streak = streak;
-      if (Object.values(streak).every((n) => n >= 3)) {
-        w.noise = W.learn(w.noise, hit.pairs, got.page);
-        this.save(w);
-        return;
-      }
+    // On a whole page, a number that's another one every time: told of twice, then left at that. (Never a price.)
+    if (w.kind === 'page' && hit.type === 'any') {
+      const was = w.streak || {}, tired = [];
+      w.streak = {};
+      hit.pairs = hit.pairs.filter((p) => {
+        const kind = W.shape(p.to), k = `${p.place}|${kind}|${kind.length < 4 ? p.after : ''}`;
+        if (W.shape(p.from) !== kind || (W.number(p.to) || {}).money) return true;
+        w.streak[k] = Math.max(w.streak[k] || 0, (was[k] || 0) + 1);
+        if (w.streak[k] < 3) return true;
+        tired.push(p);
+        return false;
+      });
+      if (tired.length) w.noise = W.learn(w.noise, tired, got.page);
+      if (!hit.pairs.length && !hit.added.length && !hit.removed.length) { this.save(w); return; }
     } else w.streak = null;
     w.changed = now;
     w.often = w.kind === 'page' && hit.type === 'any' ? (w.often || 0) + 1 : 0;
@@ -613,9 +622,11 @@ class Watcher extends EventEmitter {
       if (lines.length && await L.ask(guest, 'show', w.pick, lines, Object.assign({ only: true }, look)).catch(() => null)) return true;
       await again();
     }
+    // (there's nothing to light up when it's all gone, nor on a page that draws its words as a picture)
+    if (w.look || (!w.pick && !lines.length)) return true;
     // (as soon as it's there: pages take their time)
-    for (let i = 0; i < 60; i++) {
-      await nap(i < 10 ? 200 : 350);
+    for (let i = 0; i < 40; i++) {
+      await nap(i < 10 ? 200 : 400);
       if (guest.isDestroyed() || (pageOf(guest.getURL()) !== pageOf(w.url) && i > 20)) return true;
       if (guest.isLoadingMainFrame() && i < 12) continue;
       if (await L.ask(guest, 'show', w.pick, lines, look).catch(() => null)) return true;
