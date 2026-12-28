@@ -12,7 +12,7 @@ import { toast } from './prompts.js';
 import * as T from './tabs.js';
 
 const wb = window.wb;
-const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions', closed: 'Recently closed', remote: 'Other computers', downloads: 'Downloads', spaces: 'Spaces', answers: 'Sums', said: 'What pages said' };
+const SOURCE_LABEL = { bookmarks: 'Bookmarks', history: 'History', tabs: 'Tabs', commands: 'Commands', suggestions: 'Suggestions', closed: 'Recently closed', remote: 'Other computers', downloads: 'Downloads', spaces: 'Spaces', answers: 'Calculator', said: 'What pages said' };
 const SOURCE_COLOR = { bookmarks: '--c-bookmark', history: '--c-history', tabs: '--c-tab', commands: '--c-command', suggestions: '--c-suggestion', closed: '--c-history', remote: '--c-tab', downloads: '--c-suggestion', spaces: '--c-command', answers: '--c-command', said: '--c-history' };
 // (results that open no page: what "where" means doesn't apply, and they don't stay for background tabs)
 const NOT_PAGES = new Set(['command', 'answer', 'space', 'download']);
@@ -189,6 +189,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
     empty.hidden = !!results.items.length || !raw.trim() && !final;
     if (!results.items.length) {
       empty.textContent = curMode === 'split' && r.query && r.query.only === 'tabs' && !r.query.text ? 'No other tabs to put beside this one'
+        : r.query && r.query.only === 'answers' ? (r.query.text ? 'No answer to that' : 'Type a sum, an equation or a conversion, like 3/4 + 5/6, x^2 - 5x + 6 = 0 or 5 km to mi')
         : raw.trim() ? 'No matches' : 'Start typing to search';
     }
   });

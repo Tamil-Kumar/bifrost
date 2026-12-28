@@ -1383,6 +1383,45 @@ try {
     }
   });
 
+  await R.step('launcher, the calculator: an equation and all there is to say about it, in roots or in decimals (Settings), a line of it copied, and "=" alone', async () => {
+   try {
+    const clip = () => t.main(({ clipboard }) => clipboard.readText());
+    const lines = () => t.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, label: (r.querySelector('.r-label') || {}).textContent || '', title: r.querySelector('.r-title').firstChild.textContent, sub: (r.querySelector('.r-sub') || {}).textContent || '', left: Math.round((r.querySelector('.r-label') || r.querySelector('.r-title')).getBoundingClientRect().left), cut: [...r.querySelectorAll('.r-title')].some((e) => e.scrollWidth > e.clientWidth + 1) })));
+    await t.main(({ clipboard }) => clipboard.writeText('nothing yet'));
+    await openL('x^2-x-1=0');
+    let l = await lines();
+    assert(l[0].type === 'answer' && l[0].title === 'x ≈ −0.618033989 or x ≈ 1.61803399' && /x² − x − 1 = 0 · Quadratic equation/.test(l[0].sub), 'in decimals: ' + JSON.stringify(l[0]));
+    assert(l[1].label === 'Exactly' && l[1].title === 'x = (1 ± √5)/2' && l[1].left === l[0].left, 'the other way, under it: ' + JSON.stringify(l[1]));
+    assert(l.filter((r) => r.type === 'search').length === 1 && l.findIndex((r) => r.type === 'search') === l.filter((r) => r.type === 'answer').length, 'then the search: ' + JSON.stringify(l.map((r) => r.type)));
+    await x.key('Down'); await sleep(200); await x.key('Return'); await sleep(400);
+    assert(await clip() === 'x = (1 ± √5)/2', 'the line that was picked is copied: ' + await clip());
+    // Settings → Launcher → Show answers as
+    await L('answerForm', 'exact'); await sleep(250);
+    await openL('9x^2-4y^2-18x+16y-43=0');
+    l = await lines();
+    assert(l[0].title === 'Hyperbola: center (1, 2), opens left and right' && l.some((r) => r.label === 'Foci' && r.title === '(1 ± √13, 2)') && l.some((r) => r.label === 'Asymptotes' && r.title === 'y = (3/2)x + 1/2 and y = −(3/2)x + 7/2') && !l.some((r) => r.cut), 'a hyperbola: ' + JSON.stringify(l));
+    await t.shot('behavior-launcher-calculator');
+    await shutL();
+    await openL('sqrt(72)+sqrt(2)');
+    l = await lines();
+    assert(l[0].title === '7√2' && l[1].label === 'In decimals' && l[1].title === '9.89949493661', 'a sum with roots: ' + JSON.stringify(l.slice(0, 2)));
+    await shutL();
+    // (what could be an address is a sum first; and what only looks like an equation is a search)
+    await openL('12.5/4'); l = await lines();
+    assert(l[0].title === '3.125' && l[1].type === 'url', '12.5/4: ' + JSON.stringify(l.slice(0, 2)));
+    await shutL();
+    await openL('e=mc^2'); l = await lines();
+    assert(l[0].type === 'search', 'e=mc^2: ' + JSON.stringify(l[0]));
+    await shutL();
+    await t.ui(() => window.__wbTest.command('launcher', { text: '=' })); await sleep(600);
+    const hint = await t.ui(() => { const e = document.querySelector('.launcher .l-empty'); return e && !e.hidden ? e.textContent : ''; });
+    assert(/^Type a sum, an equation or a conversion/.test(hint), 'after "=" alone: ' + hint);
+   } finally {
+      await shutL();
+      await resetL('answerForm');
+   }
+  });
+
   await R.step('launcher, more to find: a sum’s answer (Enter copies it, and the hints say so), a tab you closed (back with its history), a download, another space, the link you copied', async () => {
     const clip = () => t.main(({ clipboard }) => clipboard.readText());
     const rowsOf = () => t.ui(() => [...document.querySelectorAll('.launcher .rrow')].map((r) => ({ type: r.dataset.type, title: (r.querySelector('.r-title') || {}).textContent || '', badge: (r.querySelector('.r-badge') || {}).textContent || '' })));

@@ -351,8 +351,8 @@ class SearchService {
       if (q.only || L.clipboardLink === false) return res;
       return this.copiedLink(activeWcId).then((clip) => (clip ? Object.assign(res, { items: [clip].concat(items).slice(0, L.maxResults) }) : res), () => res);
     }
-    // (a sum or a conversion: its answer first; after "=", a plain number or a constant too)
-    if (answers && L.answers !== false && !q.engine && (!q.only || q.only === 'answers')) c.answer = Calc.answer(q.text, { force: q.only === 'answers' });
+    // (a sum, an equation or a conversion: its answer first; after "=", a plain number or a constant too)
+    if (answers && L.answers !== false && !q.engine && (!q.only || q.only === 'answers')) c.answer = Calc.answer(q.text, { force: q.only === 'answers', exact: L.answerForm === 'exact' });
     let local = E.searchLocal(q, L, c);
     if (extraHistory && extraHistory.length) {
       const extraCtx = Object.assign({}, c, { visitIndex: new Map(extraHistory.map((h) => { const p = E.prep(h); return [p.key, p]; })) });

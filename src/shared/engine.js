@@ -455,8 +455,11 @@
     let list = merged.concat(sugg).sort((a, b) => b.score - a.score).slice(0, q.only === 'commands' ? 50 : L.maxResults);
     if (!q.text && !q.engine) return list;
     // A sum or a conversion's answer (shared/calc.js, worked out by the caller): first, whatever else matches.
-    const answer = ctx && ctx.answer ? { type: 'answer', title: ctx.answer.text, copy: ctx.answer.copy, kind: ctx.answer.kind, query: q.text, key: 'answer:' + q.text, score: Infinity } : null;
-    if (q.only === 'answers') return answer ? [answer] : [];
+    // The rest of it (the same in decimals; a curve's foci) comes under it, a line each: more, with a label.
+    const given = ctx && ctx.answer;
+    const answers = given ? [{ type: 'answer', title: given.text, copy: given.copy, kind: given.kind, note: given.note || '', asked: given.asked || q.text, query: q.text, key: 'answer:' + q.text, score: Infinity },
+      ...(given.more || []).map((m, i) => ({ type: 'answer', detail: true, label: m.label, title: m.text, copy: m.copy, kind: given.kind, note: m.note || '', query: q.text, key: `answer:${q.text}:${i}`, score: Infinity }))] : [];
+    if (q.only === 'answers') return answers;
 
     if (q.engine) {
       list = sugg.slice(0, L.maxResults);
@@ -464,7 +467,7 @@
       return list;
     }
     if (q.only === 'commands') return list;
-    if (answer && !q.only) list.unshift(answer);
+    if (!q.only) list.unshift(...answers);
     const searchRow = { type: 'search', title: q.text, query: q.text, url: fillTemplate(engineTpl, q.text), engineName, score: 0 };
     let pos;
     if (q.only && q.only !== 'suggestions') pos = list.length;
@@ -475,10 +478,11 @@
       while (pos < list.length && list[pos].type !== 'suggestion' && list[pos].score >= L.autoThreshold) pos++;
     }
     // (after the answer, if there's one)
-    list.splice(answer && !q.only ? Math.max(1, pos) : pos, 0, searchRow);
+    list.splice(q.only ? pos : Math.max(answers.length, pos), 0, searchRow);
     const named = list.findIndex((it) => it.type === 'command' && it.score === 1000);
     if (named > 0) list.unshift(...list.splice(named, 1));
-    if (q.isUrl) list.unshift({ type: 'url', title: displayUrl(toUrl(q.text)), url: toUrl(q.text), score: Infinity });
+    // ("12.5/4" could be an address too: after its answer)
+    if (q.isUrl) list.splice(q.only ? 0 : answers.length, 0, { type: 'url', title: displayUrl(toUrl(q.text)), url: toUrl(q.text), score: Infinity });
     return list;
   }
 

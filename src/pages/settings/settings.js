@@ -594,13 +594,30 @@ function sourcesEditor() {
 
 function prefixesEditor() {
   const box = h('div.elist');
-  const draw = () => box.replaceChildren(...SOURCES.concat([['answers', 'Sums and conversions']]).map(([k, label]) => {
+  const draw = () => box.replaceChildren(...SOURCES.concat([['answers', 'Calculator']]).map(([k, label]) => {
     const input = h('input.field.w-key.mono', { type: 'text', maxlength: '3', value: get('launcher.prefixes.' + k) || '' });
     input.addEventListener('change', () => save('launcher.prefixes.' + k, input.value.trim()));
     return h('div.erow', null, input, h('span.grow', null, `Only ${label.toLowerCase()}`));
   }));
   draw();
   return { el: box, update: () => { if (!typingIn(box)) draw(); } };
+}
+
+// What to type for each thing the launcher's calculator does (shared/calc.js, solve.js).
+function calculatorExamples() {
+  const list = [
+    ['Sums', '3/4 + 5/6', 'sqrt(72) + sqrt(2)', 'sin(60°)', '15% of 240'],
+    ['Conversions', '5 km to mi', '72 f in c', '0.375 to fraction', '255 to hex'],
+    ['Equations', '3(x-2) = 5x+4', 'x^2 = 2x+1', 'x^3 - 6x^2 + 11x = 6', '|2x-1| = 7', '2^x = 10'],
+    ['Angles', 'sin(x) = 1/2 for 0 <= x < 2pi'],
+    ['Inequalities', 'x^2 - 4 > 0', '1 < 2x+3 <= 7'],
+    ['Lines and curves', 'y = 2x - 5', 'x^2 + y^2 = 25', 'y = x^2 - 4x + 3', 'x^2/25 + y^2/9 = 1', 'x^2/9 - y^2/16 = 1'],
+    ['Functions', 'y = x^3 - 4x', 'y = (x+1)/(x^2-4)'],
+    ['Several at once', 'x + y = 10, x - y = 2', 'y = x^2, y = x+2'],
+    ['Formulas', 'solve v = pi r^2 h for h', 'solve d = v t + 1/2 a t^2 for t'],
+    ['Expressions', 'factor x^2-5x+6', 'expand (x+1)^3', 'simplify (x^2-1)/(x-1)'],
+  ];
+  return { el: h('dl.calc-list', null, ...list.flatMap(([name, ...l]) => [h('dt', null, name), h('dd', null, ...l.map((s) => h('code', null, s)))])) };
 }
 
 function boostsEditor(kind) {
@@ -2229,10 +2246,14 @@ function sections() {
       { title: 'Sources', id: 'launcher-sources', items: [
         I.custom('What the launcher searches', 'A source’s weight multiplies every result it produces; bookmarks start highest so they rise to the top. Max limits how many of its results show. Tabs on your other computers come from Sync, while it shares tabs.', sourcesEditor, { keywords: 'bookmarks tabs history commands suggestions weight' }),
         I.toggle('launcher.sources.tabs.currentWindowOnly', 'Only tabs in this window', 'Tabs open in your other windows aren’t searched.', { keywords: 'open tabs window' }),
-        I.toggle('launcher.answers', 'Sums and conversions', 'Type a sum or a conversion, like “15% of 240”, “2^10”, “5 km to mi” or “255 to hex”: the answer comes first, and Enter copies it. Start with “=” for only the answer.', { keywords: 'calculator calc math convert units percent hex binary answer' }),
         I.toggle('launcher.clipboardLink', 'The link you copied', 'Before you type, a web address you copied comes first, to open in one key.', { keywords: 'clipboard copied paste link' }),
         I.custom('Bookmark folders', 'Which bookmark folders the launcher looks in.', bookmarkFoldersEditor, { keywords: 'folders mobile search in' }),
         I.select('search.suggestionProvider', 'Web suggestions from', 'What you type is sent there as you type, the same way any browser’s suggestions work.', [['google', 'Google'], ['duckduckgo', 'DuckDuckGo'], ['none', 'Nowhere']], { keywords: 'provider suggestions' }),
+      ] },
+      { title: 'Calculator', id: 'launcher-calculator', items: [
+        I.toggle('launcher.answers', 'Answers as you type', 'Type a sum, an equation or a conversion in the launcher: the answer comes first, and Enter copies it. Start with “=” for only the answer.', { keywords: 'calculator sums conversions calc math convert units percent hex binary answer solve equation solver algebra' }),
+        I.seg('launcher.answerForm', 'Show answers as', 'The square root of 8 is 2√2, or 2.82842712475. The other form is always in the line under it.', [['exact', 'Fractions and radicals'], ['decimal', 'Decimals']], { when: (st) => st.launcher.answers !== false, keywords: 'calculator exact simplified radicals fractions surds decimal form' }),
+        I.custom('What it can do', '', calculatorExamples, { when: (st) => st.launcher.answers !== false, keywords: 'calculator equations quadratic cubic inequality circle ellipse parabola hyperbola line system factor expand simplify formula trigonometry logarithm examples help' }),
       ] },
       { title: 'Boosts', id: 'launcher-boosts', items: [
         I.note('Multiply the score of specific sites or bookmark folders. A factor of 2 doubles a score, 0.5 halves it, and 0 hides it.'),

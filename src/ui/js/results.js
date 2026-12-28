@@ -175,8 +175,16 @@ export class ResultList {
     this.highlightSel(false);
   }
 
+  // The rest of an answer, under it: "Factored  (x − 2)(x − 3) = 0", in one line.
+  detail(it, i, look) {
+    return h('li.rrow.row.detail', { role: 'option', dataset: { type: it.type, index: String(i) } },
+      h('span.r-label', null, it.label), h('span.r-title.title', null, it.title, it.note ? h('span.r-note', null, it.note) : null),
+      h('span.r-meta.meta', null, look.showBadges !== false ? h('span.r-badge.badge', null, BADGE.answer) : null, i < 9 && (look.quickPick === 'alt' || look.quickPick === 'ctrl') ? h('kbd.r-num', { 'aria-hidden': 'true' }, String(i + 1)) : null));
+  }
+
   // (Each part also has the class Waypoint gave it, for custom CSS written for Waypoint: .row, .title…)
   row(it, i, tokens, showScores, look = {}) {
+    if (it.detail) return this.detail(it, i, look);
     const li = h('li.rrow.row', { role: 'option', dataset: it.type === 'tab' && it.tab ? { type: it.type, index: String(i), tab: String(it.tab.tabId) } : { type: it.type, index: String(i) } });
     li.append(iconFor(it, look.favicons));
     const title = h('span.r-title.title');
@@ -187,7 +195,7 @@ export class ResultList {
     if (it.type === 'search' || it.type === 'engine') sub.append(h('span.r-url.url', null, 'Search ' + (it.engineName || 'the web')));
     else if (it.type === 'url') sub.append(h('span.r-url.url', null, 'Open this address'));
     else if (it.type === 'command') sub.append(h('span.r-url.url', null, it.category || 'Command'));
-    else if (it.type === 'answer') sub.append(h('span.r-url.url', null, it.query || ''));
+    else if (it.type === 'answer') sub.append(h('span.r-url.url', null, [it.asked, it.note].filter(Boolean).join(' · ')));
     else if (it.type === 'download') sub.append(h('span.r-url.url', null, downloadLine(it)));
     else if (it.type === 'space') sub.append(h('span.r-url.url', null, it.tabCount === 1 ? '1 tab' : (it.tabCount || 0) + ' tabs'));
     else if (it.type === 'said') sub.append(h('span.r-url.url', null, hostOf(it.page).replace(/^www\./, '')), saidLine(it.snip));

@@ -13,8 +13,8 @@ const copied = (t, o) => { const a = C.answer(t, o); return a ? a.copy : null; }
 function table(rows, f = shown) { const bad = rows.filter(([q, want]) => f(q) !== want).map(([q, want]) => `${q} → ${JSON.stringify(f(q))}, not ${JSON.stringify(want)}`); assert(!bad.length, bad.join('\n      ')); }
 
 check('sums: the usual operators, their order, brackets, powers to the right', () => table([
-  ['2+2', '4'], ['2 + 2', '4'], ['12*7.5', '90'], ['12 × 7.5', '90'], ['10 / 4', '2.5'], ['100/8', '12.5'], ['10 ÷ 4', '2.5'], ['7 - 10', '-3'], ['7 − 10', '-3'],
-  ['(3+4)*2', '14'], ['3+4*2', '11'], ['2^10', '1,024'], ['2**10', '1,024'], ['2^3^2', '512'], ['-2^2', '-4'], ['(-2)^2', '4'],
+  ['2+2', '4'], ['2 + 2', '4'], ['12*7.5', '90'], ['12 × 7.5', '90'], ['10 / 4', '2.5'], ['100/8', '12.5'], ['10 ÷ 4', '2.5'], ['7 - 10', '−3'], ['7 − 10', '−3'],
+  ['(3+4)*2', '14'], ['3+4*2', '11'], ['2^10', '1,024'], ['2**10', '1,024'], ['2^3^2', '512'], ['-2^2', '−4'], ['(-2)^2', '4'],
   ['10 / 3', '3.33333333333'], ['1 / 8', '0.125'], ['100/3', '33.3333333333'], ['0.1+0.2', '0.3'], ['1,234,567 * 2', '2,469,134'], ['2.5e3 + 1', '2,501'],
 ]));
 check('functions, constants, factorials, modulo, written next to each other', () => table([
@@ -28,7 +28,7 @@ check('percentages: of, more, less, times', () => table([
 ]));
 check('conversions: length, mass, temperature, volume, area, speed, time, data, angles', () => table([
   ['5 km to mi', '3.10686 mi'], ['5km in miles', '3.10686 mi'], ['10 in in cm', '25.4 cm'], ['6 ft to m', '1.8288 m'], ['1 mile to feet', '5,280 ft'],
-  ['72 f in c', '22.2222 °C'], ['100 c to f', '212 °F'], ['-40 °c to °f', '-40 °F'], ['0 k to celsius', '-273.15 °C'], ['30 degrees celsius in fahrenheit', '86 °F'],
+  ['72 f in c', '22.2222 °C'], ['100 c to f', '212 °F'], ['-40 °c to °f', '−40 °F'], ['0 k to celsius', '−273.15 °C'], ['30 degrees celsius in fahrenheit', '86 °F'],
   ['3 cups in ml', '709.765 mL'], ['2 fl oz to ml', '59.1471 mL'], ['1 gallon to liters', '3.78541 L'],
   ['1 acre to sq ft', '43,560 ft²'], ['2 square meters to sq ft', '21.5278 ft²'], ['1 ha in acres', '2.47105 acre'],
   ['100 km/h to mph', '62.1371 mph'], ['10 m/s to km/h', '36 km/h'], ['90 min to h', '1.5 h'], ['1 week in hours', '168 h'],
@@ -42,7 +42,7 @@ check('number bases', () => {
 check('copied without thousands separators; very large and very small numbers', () => {
   assert(copied('1234*1000') === '1234000' && shown('1234*1000') === '1,234,000', copied('1234*1000') + ' ' + shown('1234*1000'));
   assert(copied('5 km to mi') === '3.10686', copied('5 km to mi'));
-  assert(shown('10^30') === '1e+30' && shown('1/10^12') === '1e-12', shown('10^30') + ' ' + shown('1/10^12'));
+  assert(shown('10^30') === '1 × 10³⁰' && shown('1/10^12') === '1 × 10⁻¹²' && copied('1/10^12') === '1e-12' && copied('10^30') === '1e+30', shown('10^30') + ' ' + shown('1/10^12') + ' ' + copied('1/10^12'));
 });
 check('asked as a question, or with "=" at the end', () => table([['what is 2+2', '4'], ["what's 6*7?", '42'], ['2+2=', '4'], ['convert 5 km to mi', '3.10686 mi']]));
 check('not answers: plain numbers and words, dates, phone numbers, versions, times, nonsense', () => {

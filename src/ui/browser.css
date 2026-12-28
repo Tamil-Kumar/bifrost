@@ -1213,6 +1213,7 @@ webview.js-dialog-hide { visibility: hidden !important; }
 /* Density → Compact: one line per result. */
 .launcher-layer[data-density="compact"] .rrow { padding: 3px 10px 3px 12px; gap: 10px; }
 .launcher-layer[data-density="compact"] .rrow.sel::before { top: 6px; bottom: 6px; }
+.launcher-layer[data-density="compact"] .rrow.detail { padding-block: 2px; padding-inline-start: 46px; }
 .launcher-layer[data-density="compact"] .r-ico { width: 24px; height: 24px; border-radius: 6px; }
 .launcher-layer[data-density="compact"] .r-sub { display: none; }
 .launcher-layer[data-density="compact"] .l-bar { padding: 10px 14px 9px; }
@@ -1236,6 +1237,14 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .rrow[data-type="clip"] { --rowc: var(--c-url); }
 .rrow[data-type="answer"] .r-title { font-weight: 600; font-size: 1.12em; font-variant-numeric: tabular-nums; }
 .rrow[data-type="answer"] .r-url { font-variant-numeric: tabular-nums; }
+/* (an answer is read to its end: a long one takes more lines) */
+.rrow[data-type="answer"] .r-title { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+/* The rest of an answer, under it, one line each: what it is, in line with the answer, and then it. */
+.rrow.detail { align-items: baseline; gap: 14px; padding-block: 4px; padding-inline-start: 54px; }
+.rrow.detail .r-label { flex: none; width: 10.5em; font-size: .86em; color: var(--subtext); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rrow.detail .r-title { flex: 1; min-width: 0; font-weight: 500; font-size: 1em; }
+.rrow.detail .r-note { margin-inline-start: .8em; font-weight: 400; font-size: .86em; color: var(--subtext); }
+.rrow.detail.sel::before { top: 6px; bottom: 6px; }
 .rrow.sel { background: var(--s0); }
 :root[data-scheme="light"] .rrow.sel { background: var(--crust); }
 .rrow.sel::before { content: ""; position: absolute; left: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--rowc); }

@@ -119,6 +119,12 @@
 .erow .w-sm { width: 170px; flex: none; }
 .erow .w-md { width: 230px; flex: none; }
 .span-all { grid-column: 1 / -1; }
+/* (the calculator: what it does, and what to type for it) */
+.calc-list { display: grid; grid-template-columns: max-content 1fr; gap: 9px 20px; margin: 0; align-items: baseline; }
+.calc-list dt { color: var(--subtext); }
+.calc-list dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; min-width: 0; }
+.calc-list code { padding: 2px 8px; border-radius: 6px; background: var(--mantle); border: 1px solid var(--s0); font-size: .86em; user-select: text; overflow-wrap: anywhere; }
+@media (max-width: 720px) { .calc-list { grid-template-columns: 1fr; gap: 4px; } .calc-list dd { margin-bottom: 8px; } }
 .erow.head { color: var(--overlay); font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; padding: 0 2px; }
 .erow input[type=radio] { accent-color: var(--accent); width: 16px; height: 16px; margin: 0 4px; flex: none; }
 

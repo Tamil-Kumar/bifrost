@@ -271,7 +271,8 @@
       },
       // answers: "= 2^16", the answer to a sum or a conversion even for a plain number.
       prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?', closed: '<', remote: '&', downloads: '~', spaces: '', answers: '=', said: '"' },
-      answers: true,                 // a sum or a conversion ("15% of 240", "5 km to mi"): its answer first; Enter copies it (shared/calc.js)
+      answers: true,                 // a sum, an equation or a conversion ("15% of 240", "x^2=2x+1", "5 km to mi"): its answer first; Enter copies it (shared/calc.js, solve.js)
+      answerForm: 'decimal',         // 'exact': as fractions and roots in simplest form (2√3/3); 'decimal': 1.15470053838. The other one's in the line under it
       clipboardLink: true,           // before you type: a web address you copied, first
       boosts: { domains: [], folders: [] },
       bookmarkFolders: { mode: 'all', ids: [] },

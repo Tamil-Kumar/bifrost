@@ -238,7 +238,8 @@ turn into, `ui-preload`
 that browser.html, and each of Bifrost's own pages, preloads every script it imports, `extras` what goes in and out of My filters by zapping, a macro
 among the launcher's results and the words a page is opened at, `ranking` the launcher's ranking (what you
 use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
-conversions (and what isn't one), `launcher-settings` that every setting
+conversions (and what isn't one), `solve` its equations and exact numbers, by other means than they were worked out by
+(solutions put back in, points on a curve measured from its foci, searches that must stay searches), `launcher-settings` that every setting
 of the Waypoint extension has a place in Settings → Launcher, that its settings files import whole, and
 what Enter and the launcher's other keys do; `side-bar` the side bar's order, yours or the usual one;
 `touchpad` the touchpad watcher, counting fingers in made-up touchpad reports and running the program
@@ -258,10 +259,19 @@ use and open comes first, most of all for what you typed to find it), and also:
 - pages you've read, by something they said (`"` for only those, with the words just as you type them): see "What pages
   said" below; a pick goes to those words in the page;
 - your macros, by name (their whole name comes before anything else): see "Macros";
-- sums and conversions (`shared/calc.js`; `=` for only the answer): "15% of 240", "100 + 10%", "2^10",
-  "sqrt(2)", "5 km to mi", "72 f in c", "3 cups in ml", "1.5 GB in MB", "255 to hex". The answer comes first
-  and Enter copies it (in the launcher: the address bar searches what you typed, "what is 2+2?" too). It's a parser of its own, so nothing typed is ever run as code, and a plain number, a
-  date, a phone number, a version number or a search like "24/7" isn't taken for a sum;
+- a calculator (`shared/calc.js`; `=` for only the answer): sums and conversions ("15% of 240", "100 + 10%", "2^10",
+  "5 km to mi", "72 f in c", "3 cups in ml", "1.5 GB in MB", "255 to hex"), worked out in decimals and, where it can be,
+  exactly (`shared/exact.js`: 1/2 + 1/3 is 5/6, √72 + √2 is 7√2, sin 60° is √3/2). Settings → Launcher → Calculator says
+  which of the two comes first; the other is in the line under it. The answer is the first row and Enter copies it (in the
+  launcher: the address bar searches what you typed, "what is 2+2?" too). It's a parser of its own, so nothing typed is
+  ever run as code, and a plain number, a date, a phone number, a version number or a search like "24/7" isn't taken for a sum;
+- equations (`shared/solve.js`, read in when the first one's typed): one unknown (linear to any power up to 16 with every
+  real solution and the others, fractions, roots, absolute values, powers, logarithms and angles, "for 0 <= x < 2pi"),
+  inequalities, lines, circles, ellipses, parabolas and hyperbolas (turned ones too) with their centers, foci, asymptotes and
+  the rest a line each, functions of x (where they cross the axes, turning points, asymptotes), several equations at once,
+  a formula for one of its letters ("solve v = pi r^2 h for h"), and `factor`, `expand` and `simplify`. A solution is only
+  shown when it fits what was typed when it's put back in; one that was looked for by trying says between which numbers.
+  "e=mc^2", "x=5" and "2x4" are searches;
 - before you type, a web address you copied (unless it's the page you're on).
 
 While you're on a web search in the results, by the arrow keys or by pointing at it, its text is in the box, as in
