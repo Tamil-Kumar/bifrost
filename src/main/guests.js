@@ -983,14 +983,47 @@ function screenshotDir() {
 // place on the page without going there (so a bar that stays at the top is at the top once): asked for more than a
 // screenful at once, a page in a window like Bifrost's gives what's visible, again and again, all the way down.
 const MOST = 80e6;   // pixels: some 320 MB while it's worked on
-async function fullPageCapture(guest) {
+// First it's gone through once, top to bottom: pages leave out what you're not near yet (pictures that load as you scroll,
+// parts that are only drawn or fade in then), and their picture had holes there. Then it's at its top, where what's fixed in
+// place is as it is when you open the page. Answers whether it's a part of the page that scrolls, and not the page.
+const WAKE = `(async () => {
+  const H = innerHeight, own = document.scrollingElement || document.documentElement, tall = Math.min(own.scrollHeight, 32000), held = globalThis.__bifrostShot = { from: [scrollX, scrollY], parts: [] };
+  const nap = (ms) => new Promise((r) => setTimeout(r, ms)), drawn = () => Promise.race([nap(150), new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))]);
+  const go = (y) => scrollTo({ left: 0, top: y, behavior: 'instant' });
+  for (const e of document.querySelectorAll('body *')) if (getComputedStyle(e).contentVisibility === 'auto') held.parts.push([e, e.style.getPropertyValue('content-visibility'), e.style.getPropertyPriority('content-visibility')]);
+  for (const [e] of held.parts) e.style.setProperty('content-visibility', 'visible', 'important');
+  for (const e of document.querySelectorAll('img[loading="lazy"], iframe[loading="lazy"]')) e.loading = 'eager';
+  if (tall > H * 1.1) for (let y = H * 0.9, end = performance.now() + 4000; y < tall && performance.now() < end; y += H * 0.9) { go(y); await drawn(); }
+  if (scrollX || scrollY) go(0);
+  await Promise.race([nap(2500), Promise.all([...document.images].filter((i) => !i.complete).map((i) => i.decode().catch(() => {})))]);
+  await Promise.race([nap(900), Promise.all(document.getAnimations().filter((a) => a.playState === 'running' && a.effect && Number.isFinite(a.effect.getComputedTiming().endTime)).map((a) => a.finished.catch(() => {})))]);
+  await drawn();
+  if (own.scrollHeight > H * 1.1) return { inner: false };
+  for (let e = document.elementFromPoint(innerWidth / 2, H / 2); e && e !== own && e !== document.body; e = e.parentElement) if (e.scrollHeight > e.clientHeight * 1.2 && e.clientHeight > H * 0.5 && e.clientWidth > innerWidth * 0.4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return { inner: true };
+  return { inner: false };
+})()`;
+// …and as it was, after.
+const BACK = `(() => {
+  const h = globalThis.__bifrostShot;
+  delete globalThis.__bifrostShot;
+  if (!h) return;
+  for (const [e, v, p] of h.parts) { if (v) e.style.setProperty('content-visibility', v, p); else { e.style.removeProperty('content-visibility'); if (!e.getAttribute('style')) e.removeAttribute('style'); } }
+  scrollTo({ left: h.from[0], top: h.from[1], behavior: 'instant' });
+})()`;
+// (one at a time in a page: another ends the one you gave up)
+const taking = new WeakMap();
+function fullPageCapture(guest) {
+  const was = taking.get(guest), me = { stop: false };
+  me.done = (async () => { if (was) { was.stop = true; await was.done.catch(() => {}); } return wholePage(guest, me); })();
+  taking.set(guest, me);
+  return me.done;
+}
+async function wholePage(guest, me) {
   const dbg = guest.debugger;
-  let attached = false, back = null;
+  let attached = false;
   if (!dbg.isAttached()) { dbg.attach('1.3'); attached = true; }
   try {
-    // (from its top: what's fixed in place is where it is when you open the page)
-    back = await guest.executeJavaScriptInIsolatedWorld(1013, [{ code: '(()=>{const p=[scrollX,scrollY];if(p[0]||p[1])scrollTo({left:0,top:0,behavior:"instant"});return p})()' }]).catch(() => null);
-    if (back && (back[0] || back[1])) await new Promise((r) => setTimeout(r, 150));
+    const woke = await Promise.race([Promise.resolve(guest.isLoadingMainFrame() ? runIn(guest, guest.mainFrame, 1013, WAKE, 9000) : guest.executeJavaScriptInIsolatedWorld(1013, [{ code: WAKE }])).catch(() => null), new Promise((r) => setTimeout(() => r(null), 9500))]);
     const m = await dbg.sendCommand('Page.getLayoutMetrics');
     // (in the window's pixels: the page's own, times its zoom)
     const zoom = guest.getZoomFactor() || 1, size = { width: m.cssContentSize.width * zoom, height: m.cssContentSize.height * zoom }, seen = { clientWidth: m.cssLayoutViewport.clientWidth * zoom, clientHeight: m.cssLayoutViewport.clientHeight * zoom };
@@ -1000,6 +1033,7 @@ async function fullPageCapture(guest) {
     let H = all, k = 0, out = null, w = 0, h = 0;
     for (let y = 0; y < H; y += th) {
       for (let x = 0; x < W; x += tw) {
+        if (me.stop) throw new Error('given up');
         const clip = { x, y, width: Math.min(tw, W - x), height: Math.min(th, H - y), scale: 1 };
         // (a page that's out of sight by now isn't drawn, and never answers)
         const r = await Promise.race([dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip }), new Promise((_, no) => setTimeout(() => no(new Error('it took too long')), 8000))]);
@@ -1014,9 +1048,9 @@ async function fullPageCapture(guest) {
         for (let i = 0; i < part.height && y0 + i < h; i++) px.copy(out, ((y0 + i) * w + x0) * 4, i * part.width * 4, i * part.width * 4 + n);
       }
     }
-    return { data: out, width: w, height: h, short: H < all };
+    return { data: out, width: w, height: h, short: H < all, part: !!(woke && woke.inner) };
   } finally {
-    if (back && (back[0] || back[1])) guest.executeJavaScriptInIsolatedWorld(1013, [{ code: `scrollTo({left:${Number(back[0]) || 0},top:${Number(back[1]) || 0},behavior:"instant"})` }]).catch(() => {});
+    Promise.resolve(runNow(guest, 1013, BACK)).catch(() => {});
     if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
   }
 }
@@ -1127,7 +1161,8 @@ function onto(data, bg) {
 }
 async function takeShot(guest, { full = false, bg = null } = {}) {
   if (full) {
-    const r = await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
+    // (a PDF's viewer shows a screenful of it: there's no whole page to take)
+    const r = guest.mainFrame.frames.some((f) => f.url.startsWith(PDF_VIEWER)) ? null : await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
     if (r && r.data) { onto(r.data, bg); return r; }
     const seen = await takeShot(guest, { bg });
     return Object.assign(seen, { part: true });   // (only what's visible)

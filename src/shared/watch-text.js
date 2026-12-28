@@ -18,7 +18,7 @@
 
   const SOME = "(?:\\d+(?:[.,]\\d+)?|an?|one|two|three|a few|few|several|a couple(?: of)?)";
   const UNIT = '(?:seconds?|secs?|minutes?|mins?|hours?|hrs?|days?|weeks?|wks?|months?|mos?|years?|yrs?|[smhdwy])';
-  const SPAN = `${SOME} ?${UNIT}(?:,? (?:and )?\\d+ ?${UNIT})*`;
+  const SPAN = `${SOME} ?${UNIT}\\.?(?:,? (?:and )?\\d+ ?${UNIT}\\.?)*`;
   const AGO = new RegExp(`\\b(?:about |around |over |almost |nearly |less than |more than )?${SPAN} (?:ago|earlier)\\b|\\bjust now\\b|\\b(?:a )?moments? ago\\b`, 'g');
   const TOGO = new RegExp(`\\bin (?:about |another )?${SPAN}\\b|\\b${SPAN} (?:left|remaining|to go|from now)\\b|\\b\\d+ ?d(?:ays?)?,?:? ?\\d+ ?h(?:(?:ou)?rs?)?(?:,?:? ?\\d+ ?m(?:in(?:ute)?s?)?)?(?:,?:? ?\\d+ ?s(?:ec(?:ond)?s?)?)?\\b`, 'g');
   // ("3h" on its own, or between dots, is how long ago)
@@ -79,6 +79,16 @@
     return s === n ? s : s.replace(new RegExp(`\\b${WEEKDAY}\\b,? ?(?=${T})`, 'g'), '');
   }
 
+  // Two lines with a clock in them that's kept time between the two looks, in whatever part of the world it's for. (now, there:
+  // a whole number of quarter hours from here, both times the same)
+  function keptTime(x, ta, y, tb) {
+    const re = /\b(\d{1,2}):(\d{2})(?::(\d{2}))?( ?[ap]\.?m\b\.?)?/g, u = [...x.matchAll(re)], v = [...y.matchAll(re)];
+    if (!u.length || u.length !== v.length || ageless(x.replace(re, T), true) !== ageless(y.replace(re, T), true)) return false;
+    const off = (m, at) => { const h = Number(m[1]); if (h > 23 || Number(m[2]) > 59) return null; const s = ((m[4] ? h % 12 + (/p/.test(m[4]) ? 12 : 0) : h) * 60 + Number(m[2])) * 60 + (m[3] ? Number(m[3]) : 30), day = m[4] || h > 12 ? 86400 : 43200; return [(((s - at / 1000) % day) + day) % day, day]; };
+    const far = (a, by) => Math.min(a % by, by - (a % by));
+    return u.every((m, i) => { const a = off(m, ta), b = off(v[i], tb); return !!a && !!b && far(a[0], 900) <= 95 && far(b[0], 900) <= 95 && far(Math.abs(a[0] - b[0]), Math.min(a[1], b[1])) <= 95; });
+  }
+
   // A line that only says when the page was last made ("Last update: 10:45 am EST Dec 28, 2026"): it says so, or it's a time
   // that's just been. (Not a date to come, or long gone; nor one later today: that's when something starts.)
   const HOURS = { est: -5, edt: -4, cst: -6, cdt: -5, mst: -7, mdt: -6, pst: -8, pdt: -7, et: 0, ct: 0, mt: 0, pt: 0, utc: 0, gmt: 0, bst: 1, cet: 1, cest: 2, ist: 5.5 };
@@ -111,6 +121,12 @@
   // What it says, apart from how long ago and how many came by: the same in two looks moments apart.
   const gist = (s) => countless(ageless(norm(s)).replace(TOGO, T));
 
+  // A line that's only about the one before it: how many, how long ago, and who ("20 points by geox 40 minutes ago | 2 comments").
+  function byline(t) {
+    const n = norm(t), s = countless(ageless(n, true)).replace(TOGO, T);
+    return n.length < 200 && s !== n && /^(?:(?:[a-z]+ )?(?:by|via) \S+(?: \S+){0,2})?$/.test(s.replace(/[\u2116\u23f1]/g, ' ').replace(/[^\p{L}\d@/._-]+/gu, ' ').trim());
+  }
+
   // How alike two lines are, 0 to 1: by the pairs of letters in them.
   function alike(a, b) {
     a = norm(a).slice(0, 400); b = norm(b).slice(0, 400);
@@ -135,7 +151,7 @@
     if (p === q) return true;
     if ((relative(x) || relative(y)) && ageless(x, true) === ageless(y, true)) return true;
     if (ranOn(p, q, ta && tb ? tb - ta : null)) return true;
-    if (ta && tb) { p = clockless(p, ta); q = clockless(q, tb); if (p === q && p.includes(T)) return true; }
+    if (ta && tb) { p = clockless(p, ta); q = clockless(q, tb); if ((p === q && p.includes(T)) || keptTime(x, ta, y, tb)) return true; }
     if (page) {
       // (when it would get there, a day later each day)
       if (ARRIVES.test(x) && ARRIVES.test(y) && ageless(x, true) === ageless(y, true)) return true;
@@ -287,23 +303,32 @@
       for (const j of fresh) if (!usedB.has(j)) spot(rankB[j], placeOf(b, j)).b.push(j);
       for (const s of spots.values()) if (s.a.length && s.a.length === s.b.length) s.a.forEach((i, k) => pair(i, s.b[k]));
     }
-    // (what's right before a line, when that's a name for it: "Price", "Status:")
+    // (what's right before a line, when that's a name for it: "Price", "Status:"; or right after it, in a list of prices with
+    // what each is of under it)
+    const firstAt = (p) => b.lines.findIndex((_, k) => placeOf(b, k) === p);
     const label = (j) => {
-      const own = b.lines[j];
+      const own = b.lines[j], here = placeOf(b, j), over = here.split('>').slice(0, -1).join('>');
+      const name = (t, k) => (t.length <= 32 && !t.includes('\t') && !/[.!?]$/.test(t) && !/\d/.test(t) && own.length <= 60 && own.split(/\s+/).length <= 5 && (/:$/.test(t) || (placeOf(b, k).split('>').slice(0, -1).join('>') === over && t.split(/\s+/).length <= 4)) ? t.replace(/\s*:$/, '') : '');
       for (let k = j - 1; k >= 0 && k >= j - 2; k--) {
-        const t = b.lines[k];
+        const t = b.lines[k], there = placeOf(b, k);
         // (past another number that's new too: the old price, before this one)
         if (!kept[k] && !(t.length <= 24 && /\d/.test(t))) return '';
-        if (!kept[k] || /(^|>)h[12]\b[^>]*$/.test(placeOf(b, k))) continue;
-        return t.length <= 32 && !t.includes('\t') && !/[.!?]$/.test(t) && !/\d/.test(t) && own.length <= 60 && own.split(/\s+/).length <= 5 && (/:$/.test(t) || (placeOf(b, k).split('>').slice(0, -1).join('>') === placeOf(b, j).split('>').slice(0, -1).join('>') && t.split(/\s+/).length <= 4)) ? t.replace(/\s*:$/, '') : '';
+        if (!kept[k] || /(^|>)h[12]\b[^>]*$/.test(there)) continue;
+        const says = name(t, k);
+        if (!says || /:$/.test(t) || there === here || firstAt(there) < firstAt(here)) return says;
+        return j + 1 < b.lines.length && kept[j + 1] && placeOf(b, j + 1) === there ? name(b.lines[j + 1], j + 1) : '';
       }
       return '';
     };
     pairs.sort((x, y) => x.j - y.j);
+    // (whose, how old and how many, of something in a list that's new or gone: its name says it all)
+    // (a tag or two may be between them)
+    const ofOther = (s, i, other) => { if (!page || !byline(s.lines[i])) return false; for (let k = i - 1; k >= 0 && k >= i - 3 && !byline(s.lines[k]); k--) if (other(k)) return true; return false; };
+    const newOne = (j) => ofOther(b, j, (k) => !kept[k]), goneOne = (i) => ofOther(a, i, (k) => goneFlag[k]);
     const out = {
-      pairs: pairs.map(({ i, j }) => ({ from: a.lines[i], to: b.lines[j], label: label(j), place: placeOf(b, j), after: afterB(j) })),
-      added: fresh.filter((j) => !usedB.has(j)).map((j) => ({ text: b.lines[j], place: placeOf(b, j), after: afterB(j) })),
-      removed: gone.filter((i) => !usedA.has(i)).map((i) => ({ text: a.lines[i], place: placeOf(a, i), after: afterA(i) })),
+      pairs: pairs.filter(({ i, j }) => !((newOne(j) || goneOne(i)) && byline(a.lines[i]) && byline(b.lines[j]))).map(({ i, j }) => ({ from: a.lines[i], to: b.lines[j], label: label(j), place: placeOf(b, j), after: afterB(j) })),
+      added: fresh.filter((j) => !usedB.has(j) && !newOne(j)).map((j) => ({ text: b.lines[j], place: placeOf(b, j), after: afterB(j) })),
+      removed: gone.filter((i) => !usedA.has(i) && !goneOne(i)).map((i) => ({ text: a.lines[i], place: placeOf(a, i), after: afterA(i) })),
     };
     if (page) {
       // Numbers with nothing said of them, one of many in the same place: a price among those of things a shop picks afresh
@@ -313,6 +338,11 @@
       const listed = (l) => (many.get(l.place) || 0) >= 3;
       out.added = out.added.filter((l) => !(only(l.text) && listed(l)));
       out.removed = out.removed.filter((l) => !(only(l.text) && listed(l)));
+      // (…a whole column of them: a shop's other things, by their prices alone)
+      const says = (s, k) => k >= 0 && k < s.lines.length && /\p{L}{2}/u.test(s.lines[k]) && !byline(s.lines[k]);
+      const nameless = (s, place) => { let n = 0, m = 0; s.lines.forEach((t, k) => { if (placeOf(s, k) !== place || !only(t)) return; n++; if (!says(s, k - 1) && !(MONEY.test(t) && says(s, k + 1))) m++; }); return n >= 3 && m >= n * 0.6; };
+      const known = new Map();
+      out.pairs = out.pairs.filter((p) => { if (!listed(p) || !only(p.from) || !only(p.to)) return true; if (!known.has(p.place)) known.set(p.place, nameless(b, p.place)); return !known.get(p.place); });
       const ticks = out.pairs.filter((p) => listed(p) && /^\d+$/.test(p.from) && /^\d+$/.test(p.to) && Math.abs(p.to - p.from) <= Math.max(3, p.from * 0.02));
       if (ticks.length) out.pairs = out.pairs.filter((p) => !(ticks.includes(p) && ticks.filter((q) => q.place === p.place).length > 1));
       if (!out.pairs.length && !out.added.length && !out.removed.length) return null;
@@ -468,14 +498,14 @@
     if (to.endsWith(OFF) && norm(to.slice(0, -1)) === norm(from)) return `\u201c${clip(from, 50)}\u201d can\u2019t be pressed any more`;
     if (from.endsWith(OFF)) from = from.slice(0, -1);
     if (to.endsWith(OFF)) to = to.slice(0, -1);
-    const name = /^([^\t:]{1,40}:) ?(?=\S)/.exec(from);
+    const name = /^([^\t:]{1,40}:)(?!(?<=\d:)\d) ?(?=\S)/.exec(from);   // ("Status: ", not "at 5:" of 5:00)
     if (name && to.startsWith(name[1]) && to.length > name[0].length && !/^\d/.test(name[1])) { label = name[1].slice(0, -1); from = from.slice(name[0].length); to = to.slice(name[1].length).trim(); }
     const x = bit(from, to), long = from.length > 44 || to.length > 44 || from.includes('\t');
     // ("Price $129.99", then "Price $99.99": the word once, and by how much)
     if (!long && x.before && x.from && x.to && moved(x.from, x.to)) return `${label ? clip(label, 32) + ': ' : ''}${x.before} ${x.from} \u2192 ${x.to}${moved(x.from, x.to)}`;
     if (long && x.same && x.from.length <= 44 && x.to.length <= 60) {
-      if (!x.from) return clip(`${x.before} ${x.to}`, 110);
-      if (!x.to) return `${clip(x.before, 60)}: \u201c${clip(x.from, 50)}\u201d is gone`;
+      if (!x.from) return x.before ? clip(`${x.before} ${x.to}`, 110) : show(to, 110);
+      if (!x.to) return x.before ? `${clip(x.before, 60)}: \u201c${clip(x.from, 50)}\u201d is gone` : `\u201c${clip(x.from, 50)}\u201d is gone from \u201c${show(to, 60)}\u201d`;
       return `${x.before ? clip(x.before, 60) + ' ' : ''}${clip(x.from, 44)} \u2192 ${clip(x.to, 60)}`;
     }
     return `${label ? clip(label, 32) + ': ' : ''}${show(from, 60)} \u2192 ${show(to, 80)}${moved(from, to)}`;

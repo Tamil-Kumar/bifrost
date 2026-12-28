@@ -10,11 +10,14 @@ const prs = async () => (await get('https://api.github.com/repos/NixOS/nixpkgs/p
 const wiki = async () => (((await get('https://en.wikipedia.org/w/api.php?action=query&list=recentchanges&rctype=new&rcnamespace=0&rcshow=!redirect&rclimit=4&rcprop=title|timestamp&format=json')) || {}).query || { recentchanges: [] }).recentchanges.map((p) => ({ t: p.title, at: Date.parse(p.timestamp) }));
 const SITES = [
   ['hn-newest', 'https://news.ycombinator.com/newest', '.athing .titleline > a', hn],
-  ['nixpkgs-prs', 'https://github.com/NixOS/nixpkgs/pulls', '.js-issue-row a.markdown-title, [data-testid="issue-pr-title-link"], .js-navigation-item a[id^="issue_"]', prs],
+  ['nixpkgs-prs', 'https://github.com/NixOS/nixpkgs/pulls', `js:[...document.querySelectorAll('a[href*="/pull/"]')].filter((a) => /\\/pull\\/\\d+$/.test(a.getAttribute('href')))`, prs],
   ['wiki-new', 'https://en.wikipedia.org/wiki/Special:NewPages', '#mw-content-text li a.mw-newpages-pagename', wiki],
-  ['bitcoin', 'https://finance.yahoo.com/quote/BTC-USD/', '[data-testid="qsp-price"]', null],
+  ['bitcoin', 'https://coinmarketcap.com/currencies/bitcoin/', `js:[...document.querySelectorAll('span,div')].filter((e) => /^\\$?\\d{2,3},\\d{3}(\\.\\d+)?$/.test((e.innerText || '').trim()) && e.getClientRects().length).sort((a, b) => parseFloat(getComputedStyle(b).fontSize) - parseFloat(getComputedStyle(a).fontSize))`, null],
   ['clock', 'https://www.timeanddate.com/worldclock/usa/lafayette-in', '#ct', null],
   ['hn-page', 'https://news.ycombinator.com/newest', null, null],
+  ['hn-front', 'https://news.ycombinator.com/', null, null],
+  ['lobsters', 'https://lobste.rs/', null, null],
+  ['steam', 'https://store.steampowered.com/app/413150/Stardew_Valley/', null, null],
 ];
 const out = (...a) => console.log('C', new Date().toISOString().slice(11, 19), ...a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))));
 const t = await launch({ profile: 'wchange', width: 1400, height: 950 });
@@ -32,7 +35,7 @@ for (const [name, url, sel, truth] of SITES) {
       await nap(3000);
       const W = global.W; let took;
       if (sel) {
-        const at = await guest.executeJavaScript(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && /\\S/.test(x.innerText || '')); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getClientRects()[0]; return [(r.x + Math.min(20, r.width / 2)) / innerWidth, (r.y + r.height / 2) / innerHeight]; })()`);
+        const at = await guest.executeJavaScript(`(() => { const e = ${sel.startsWith('js:') ? sel.slice(3) : `[...document.querySelectorAll(${JSON.stringify(sel)})]`}.find((x) => x.getClientRects().length && /\\S/.test(x.innerText || '')); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); const r = e.getClientRects()[0]; return [(r.x + Math.min(20, r.width / 2)) / innerWidth, (r.y + r.height / 2) / innerHeight]; })()`);
         if (!at) return { fail: 'nothing there: ' + guest.getTitle() };
         await W.call(guest, f.ctl, { do: 'aim', a: at[0], b: at[1] });
         took = await W.call(guest, f.ctl, { do: 'take' });
@@ -53,7 +56,7 @@ while (Date.now() < end) {
   for (const m of more) {
     const w = list.find((x) => x.id === m.id); if (!w) continue; w.told++;
     const said = m.body.split('\n')[0].replace(/^New at the top: /, '');
-    if (!w.truth) { out('TOLD', w.name, m.body.replace(/\n/g, ' // ').slice(0, 260)); continue; }
+    if (!w.truth) { out('TOLD', w.name, m.body.replace(/\n/g, ' // ').slice(0, 420)); continue; }
     const real = await w.truth(), i = real.findIndex((x) => x.t.replace(/\s+/g, ' ').trim().startsWith(said.replace(/…$/, '').trim().slice(0, 60)));
     if (i >= 0) { w.right++; w.delays.push(Math.round((m.at - real[i].at) / 1000)); }
     out('TOLD', w.name, m.body.replace(/\n/g, ' // ').slice(0, 200), i >= 0 ? `| the site's own: number ${i + 1}, ${w.delays[w.delays.length - 1]} s old` : `| the site's own list has: ${real.map((x) => x.t.slice(0, 50)).join(' ; ')}`);

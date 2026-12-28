@@ -42,11 +42,13 @@
   const LOOKS = /^(?:(?:inline-)?(?:flex|grid|block|table)|inline|hidden|contents|relative|absolute|fixed|sticky|static|container|clearfix|truncate|uppercase|lowercase|capitalize|italic|underline|antialiased|sr-only|visually-hidden|group|peer|(?:w|h|m[trblxyse]?|p[trblxyse]?|gap|space|size|text|font|bg|border|rounded|shadow|items|justify|self|content|place|leading|tracking|overflow|z|top|left|right|bottom|inset|max|min|col|row|order|basis|grow|shrink|flex|grid|opacity|transition|duration|delay|ease|cursor|select|ring|fill|stroke|align|float|d|g|gx|gy|fs|fw|lh)-.+)$/;
   const named = (s) => typeof s === 'string' && !LOOKS.test(s) && s.length > 1 && s.length < 60 && !/\d{3,}|^\d/.test(s) && !/^(css|sc|jsx|svelte|emotion|chakra|styled|r|jss|tw)-/.test(s) && !/[a-z]\d[a-z]|\d[a-z]\d/i.test(s) && !/[a-z]{2}[A-Z][a-z]?[A-Z][a-z]?[A-Z]/.test(s) && !/__[A-Za-z0-9_-]{5,}$/.test(s)
     && !(/^_?[A-Za-z0-9]{5,10}$/.test(s) && !/[aeiouy]/i.test(s)) && !/^(is|has|js)-|(^|[-_])(active|open|opened|show|shown|visible|hover|focus|selected|loaded|loading|current|expanded|collapsed|disabled|even|odd|first|last|new|old|unread|read)$/i.test(s) && !/[:[\]/!@]/.test(s);
+  // (one of many made alike isn't a name for it: story_kqwn, story_pmdt)
+  const oneOfMany = (e) => { const m = /^(.*[a-z][_:.-])[^_:.-]+$/i.exec(e.id); return !!m && [e.previousElementSibling, e.nextElementSibling].some((s) => s && s.localName === e.localName && s.id !== e.id && s.id.startsWith(m[1])); };
   const nameCache = new WeakMap();
   function nameOf(e) {
     let n = nameCache.get(e);
     if (n == null) {
-      const id = e.id && named(e.id) ? '#' + e.id : '', c = id ? '' : [...e.classList].find(named);
+      const id = e.id && named(e.id) && !oneOfMany(e) ? '#' + e.id : '', c = id ? '' : [...e.classList].find(named);
       n = e.localName + id + (c ? '.' + c : '');
       nameCache.set(e, n);
     }
@@ -277,12 +279,15 @@
   }
   // What an item is called: its heading, its link, its first cell; whatever in it isn't a number, a price or a state.
   const NAMELESS = /^[\s\d.,:/%$\u20ac\u00a3\u00a5\u20b9#()+-]*$|^(?:sold out|in stock|out of stock|add to cart|add to bag|buy now|new|sale|view|details|open|closed|pending|graded|submitted|missing|late|n\/a|yes|no|tba|tbd|\u2014)$/i;
+  // (when it was isn't its name, where it has another: Wikipedia's "17:59, 28 December 2026", then the article)
+  const WHEN = /\b(?:(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|today|yesterday|tonight|just now|ago|an?|at|on|[ap]\.?m|st|nd|rd|th|sec(?:ond)?s?|min(?:ute)?s?|h(?:ou)?rs?|days?|weeks?|months?|years?|utc|gmt|[ecmp][sd]?t)\b/gi;
+  const onlyWhen = (t) => /\d/.test(t) && !/\p{L}{2}/u.test(t.replace(/(\d)(st|nd|rd|th|am|pm)\b/gi, '$1').replace(WHEN, ''));
   function called(item) {
     const out = [];
     const say = (e) => { const t = tidy(e.textContent).slice(0, 160); if (t && !NAMELESS.test(t) && /\p{L}{2}/u.test(t) && !out.includes(t)) out.push(t); };
     for (const s of ['th', 'h1,h2,h3,h4,h5,h6', '[itemprop="name"]', 'a[href]', 'td,[role="cell"],[role="gridcell"]', 'strong,b']) for (const e of all(item, s).slice(0, 4)) say(e);
     if (!out.length) for (const l of read(item).lines) for (const c of l.split('\t')) if (!NAMELESS.test(c) && /\p{L}{2}/u.test(c)) { out.push(tidy(c).slice(0, 160)); break; }
-    return out;
+    return out.length > 1 && onlyWhen(out[0]) ? out.filter((t) => !onlyWhen(t)).concat(out.filter(onlyWhen)) : out;
   }
   const low = (s) => tidy(s).toLowerCase();
   function pathIn(item, e) {
