@@ -160,10 +160,10 @@
     }
     return false;
   }
-  // Tens of thousands of something, and a few more now; or a search that finds one or two others.
+  // Thousands of something, and a few more now; or a search that finds one or two others.
   function drifted(a, b) {
     const big = /\b\d{1,3}(?:,\d{3})+\b/g, some = /\b(\d+)(?=\+? (?:results?|items?|products?|listings?|matches|jobs?)\b)/g;
-    for (const [re, least, by] of [[big, 1e4, 0.01], [some, 50, 0.05]]) {
+    for (const [re, least, by] of [[big, 1e4, 0.01], [big, 1e3, 0.004], [some, 50, 0.05]]) {
       const x = a.match(re), y = b.match(re);
       if (!x || !y || x.length !== y.length || a.replace(re, N) !== b.replace(re, N)) continue;
       if (x.every((s, i) => { const u = Number(s.replace(/,/g, '')), v = Number(y[i].replace(/,/g, '')); return u === v || (u >= least && v >= least && Math.abs(u - v) <= u * by); })) return true;
@@ -241,11 +241,17 @@
   // big: most of it }, or null when it says the same. (after: what's right before each, to know the spot by)
   function diff(a, b, { page = false, noise = null } = {}) {
     const placeOf = (s, i) => (s.places && s.at ? s.places[s.at[i]] || '' : '');
-    // Letter for letter first: nearly every line is.
-    const left = new Map();
-    a.lines.forEach((t, i) => { const l = left.get(t); if (l) l.push(i); else left.set(t, [i]); });
+    // Letter for letter first: nearly every line is. (of several that say the same, "Pending", the one after the same line)
     const kept = new Uint8Array(b.lines.length), goneFlag = new Uint8Array(a.lines.length).fill(1);
-    b.lines.forEach((t, j) => { const l = left.get(t); if (l && l.length) { goneFlag[l.shift()] = 0; kept[j] = 1; } });
+    for (const key of [(s, i) => `${i ? s.lines[i - 1] : ''}\n${s.lines[i]}`, (s, i) => s.lines[i]]) {
+      const left = new Map(), next = new Map();
+      for (let i = 0; i < a.lines.length; i++) if (goneFlag[i]) { const k = key(a, i), l = left.get(k); if (l) l.push(i); else left.set(k, [i]); }
+      for (let j = 0; j < b.lines.length; j++) {
+        if (kept[j]) continue;
+        const k = key(b, j), l = left.get(k), n = next.get(k) || 0;
+        if (l && n < l.length) { goneFlag[l[n]] = 0; kept[j] = 1; next.set(k, n + 1); }
+      }
+    }
     let gone = [], fresh = [];
     for (let i = 0; i < goneFlag.length; i++) if (goneFlag[i]) gone.push(i);
     for (let j = 0; j < kept.length; j++) if (!kept[j]) fresh.push(j);
@@ -253,13 +259,15 @@
     // Then what still says the same (another age, another count).
     const opts = { page, ta: a.time, tb: b.time };
     if (gone.length && fresh.length) {
-      const by = new Map();
-      for (const i of gone) { const k = shape(a.lines[i]); const l = by.get(k); if (l) l.push(i); else by.set(k, [i]); }
-      const back = new Set();
+      // (looked for among those of its kind; of a whole page also by what's left without its counts: "1 comment", "2 comments",
+      // "discuss" are of three kinds)
+      const by = new Map(), back = new Set(), kinds = (t) => (page ? [shape(t), '=' + gist(t)] : [shape(t)]);
+      for (const i of gone) for (const k of kinds(a.lines[i])) { const l = by.get(k); if (l) l.push(i); else by.set(k, [i]); }
       fresh = fresh.filter((j) => {
-        const l = by.get(shape(b.lines[j]));
-        const at = l ? l.findIndex((i) => same(a.lines[i], b.lines[j], opts)) : -1;
-        if (at >= 0) { back.add(l[at]); l.splice(at, 1); kept[j] = 1; return false; }
+        for (const k of kinds(b.lines[j])) {
+          const i = (by.get(k) || []).find((x) => !back.has(x) && same(a.lines[x], b.lines[j], opts));
+          if (i != null) { back.add(i); kept[j] = 1; return false; }
+        }
         return true;
       });
       gone = gone.filter((i) => !back.has(i));
@@ -325,6 +333,13 @@
     // (a tag or two may be between them)
     const ofOther = (s, i, other) => { if (!page || !byline(s.lines[i])) return false; for (let k = i - 1; k >= 0 && k >= i - 3 && !byline(s.lines[k]); k--) if (other(k)) return true; return false; };
     const newOne = (j) => ofOther(b, j, (k) => !kept[k]), goneOne = (i) => ofOther(a, i, (k) => goneFlag[k]);
+    // (nor does one of many in a list turn into another altogether: that one's gone, and this one's new)
+    const crowd = (s) => { const n = new Map(); s.lines.forEach((_, k) => { const p = placeOf(s, k); n.set(p, (n.get(p) || 0) + 1); }); return n; };
+    const many = page ? [crowd(a), crowd(b)] : null, long = (t) => t.trim().split(/\s+/).length >= 4;
+    for (let k = pairs.length - 1; page && k >= 0; k--) {
+      const { i, j } = pairs[k], p = placeOf(b, j);
+      if (Math.max(many[0].get(p) || 0, many[1].get(p) || 0) >= 3 && long(a.lines[i]) && long(b.lines[j]) && !byline(b.lines[j]) && alike(a.lines[i], b.lines[j]) < 0.5) { pairs.splice(k, 1); usedA.delete(i); usedB.delete(j); }
+    }
     const out = {
       pairs: pairs.filter(({ i, j }) => !((newOne(j) || goneOne(i)) && byline(a.lines[i]) && byline(b.lines[j]))).map(({ i, j }) => ({ from: a.lines[i], to: b.lines[j], label: label(j), place: placeOf(b, j), after: afterB(j) })),
       added: fresh.filter((j) => !usedB.has(j) && !newOne(j)).map((j) => ({ text: b.lines[j], place: placeOf(b, j), after: afterB(j) })),
@@ -333,9 +348,8 @@
     if (page) {
       // Numbers with nothing said of them, one of many in the same place: a price among those of things a shop picks afresh
       // each time, how many voted for each of a list. (What they belong to is a line of its own, and told when it's new.)
-      const only = (t) => /^[^\p{L}]*\d[^\p{L}]*$/u.test(t), many = new Map();
-      for (const s of [a, b]) { const at = new Map(); s.lines.forEach((_, i) => { const p = placeOf(s, i); at.set(p, (at.get(p) || 0) + 1); }); for (const [p, n] of at) many.set(p, Math.max(many.get(p) || 0, n)); }
-      const listed = (l) => (many.get(l.place) || 0) >= 3;
+      const only = (t) => /^[^\p{L}]*\d[^\p{L}]*$/u.test(t);
+      const listed = (l) => Math.max(many[0].get(l.place) || 0, many[1].get(l.place) || 0) >= 3;
       out.added = out.added.filter((l) => !(only(l.text) && listed(l)));
       out.removed = out.removed.filter((l) => !(only(l.text) && listed(l)));
       // (…a whole column of them: a shop's other things, by their prices alone)
