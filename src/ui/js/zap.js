@@ -106,7 +106,7 @@ function gone(c, got) {
   c.main.classList.add('off');
   c.all.hidden = true;
   const name = got.label ? `: “${got.label}”` : got.count > 1 ? `: ${got.count} things` : '';
-  toast(got.once ? { text: 'Gone till you load the page again: a private window keeps nothing', iconName: 'bolt', timeout: 3500 }
+  toast(got.once ? { text: `Gone till you load the page again${got.isPrivate ? ': a private window keeps nothing' : ''}`, iconName: 'bolt', timeout: 3500 }
     : { text: `Gone from ${got.host.replace(/^www\./, '')}${name}`, iconName: 'bolt', timeout: 7000, actions: got.lines.length ? [{ label: 'Undo', action: () => wb.invoke('zap:undo', got.lines).catch(() => {}) }] : [] });
   setTimeout(() => { if (cur === c && c.at) say({ do: 'again' }); }, 300);
 }

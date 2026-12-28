@@ -3,7 +3,7 @@
 // S.peek): it belongs to the page it was opened from, goes out of sight with it, and closes with it. Its <webview>
 // sits in the stage like every other one (views.js layout), so keeping it as a tab doesn't load it again.
 import { S, on, emit, activeTab, makeTab, peekTab, setting } from './state.js';
-import { h, animate, anim, dur, faviconEl, displayUrl } from './util.js';
+import { h, animate, anim, dur, faviconEl, displayUrl, pageName } from './util.js';
 import { icon } from './icons.js';
 import { lap } from '/_/common/light.js';
 import * as T from './tabs.js';
@@ -41,7 +41,7 @@ function draw(tab) {
   ui.title.textContent = name;
   let host = '';
   try { host = new URL(tab.pendingUrl || tab.url).host.replace(/^www\./, ''); } catch { host = ''; }
-  ui.site.textContent = tab.title ? host : '';
+  ui.site.textContent = tab.title ? pageName(tab.url) || host : '';
   ui.card.setAttribute('aria-label', 'Peek: ' + name);
   ui.back.hidden = !tab.canGoBack;
   const sig = tab.url + '|' + tab.favicon;
@@ -53,7 +53,7 @@ export function open(url, over = activeTab(), from = null) {
   if (!over || !canPeek(url)) return null;
   // (a link in the page you're peeking at: the same window goes there)
   if (S.peek && S.peek.tab === over) { V.loadUrl(over, url); V.focusView(over); return over; }
-  if (S.peek) drop();
+  if (S.peek) putAway(S.peek);
   if (!ui) build();
   const tab = makeTab({ url, workspaceId: over.workspaceId, openerId: over.id });
   S.peek = { tab, over, from, shown: false };
@@ -65,6 +65,7 @@ export function open(url, over = activeTab(), from = null) {
   tab.wv.addEventListener('dom-ready', tab.peekReady = () => ready(tab));
   draw(tab);
   V.layout();
+  emit('peek', tab);
   ui.card.focus({ preventScroll: true });   // (Esc and Enter, till the page is there to hear them)
   appear(tab, from);
   return tab;
@@ -93,12 +94,14 @@ function appear(tab, from) {
 
 function drop() {
   const p = S.peek;
-  if (!p) return null;
+  if (!p) return;
   S.peek = null;
+  emit('tab-closing', p.tab, { quiet: true });   // (what it was asking goes with it)
   V.destroyView(p.tab);
   emit('peek', null);
-  return p;
 }
+// (at once: its page is gone)
+function gone() { drop(); ui.layer.remove(); ui.scrim.remove(); }
 
 let closing = false;
 export async function close({ ask = true, focus = true } = {}) {
@@ -126,27 +129,42 @@ export async function close({ ask = true, focus = true } = {}) {
     for (const a of all) a.cancel();
     if (!S.peek) { layer.remove(); scrim.remove(); }
   } else {
-    drop();
-    ui.layer.remove(); ui.scrim.remove();
+    gone();
     if (focus) V.focusView(over);
   }
   V.layout();
 }
 
-// It's a tab now, beside the one it was opened from: its page grows into the tab's place.
-export function keep({ split = false } = {}) {
-  const p = S.peek;
-  if (!p) return null;
+// There's one at a time: another page's goes as you open this one, unless you've written in it. Then it's a tab, beside its page.
+async function putAway(p) {
   const { tab, over } = p;
-  const was = tab.wv && tab.wv.getBoundingClientRect();
   S.peek = null;
+  tab.wv.classList.add('hidden');
+  if (tab.pane) document.getElementById('panes').append(tab.pane.el);
+  if (tab.wcId != null && !tab.crashed && await V.guest(tab, 'unloadCheck').catch(() => false) && S.tabs.includes(over)) { toTab(p); V.layout(); return; }
+  emit('tab-closing', tab, { quiet: true });
+  V.destroyView(tab);
+}
+
+// It's a tab now, beside the one it was opened from.
+function toTab({ tab, over }) {
+  tab.workspaceId = over.workspaceId;   // (its page may have gone to another space meanwhile)
   tab.wv.classList.remove('peek');
   if (tab.peekReady) { tab.wv.removeEventListener('dom-ready', tab.peekReady); tab.peekReady = null; }
   V.call(tab, 'send', 'tab-peek', false);
   if (tab.pane) document.getElementById('panes').append(tab.pane.el);
-  ui.layer.remove(); ui.scrim.remove();
   T.placeTab(tab, { opener: over });
   emit('structure', { added: tab });
+}
+// …with its page growing into the tab's place.
+export function keep({ split = false } = {}) {
+  const p = S.peek;
+  if (!p) return null;
+  const { tab } = p;
+  const was = tab.wv && tab.wv.getBoundingClientRect();
+  S.peek = null;
+  toTab(p);
+  ui.layer.remove(); ui.scrim.remove();
   if (split) T.splitWith(tab); else T.selectTab(tab, { focus: false });
   V.focusView(tab);
   emit('peek', null);
@@ -166,14 +184,15 @@ export function init() {
     ui.layer.hidden = ui.scrim.hidden = !shown;
     if (tab.pane && tab.pane.el.parentElement !== ui.pane) ui.pane.append(tab.pane.el);
   });
-  on('tab-closing', (t) => { if (S.peek && S.peek.over === t) { drop(); ui.layer.remove(); ui.scrim.remove(); } });
-  on('guest-close', (t) => { if (S.peek && S.peek.tab === t) close({ ask: false }); });
+  on('tab-closing', (t) => { if (S.peek && S.peek.over === t) gone(); });
+  // (its page closed itself, or was only a file to download: tabs.js closeTab)
+  on('peek-close', () => close({ ask: false }));
   on('guest-message', (t, channel, args) => {
     if (channel !== 'wb-peek-key' || !S.peek || S.peek.tab !== t) return;
     if (args[0] === 'Enter') keep(); else close();
   });
   // Something else was asked for in the page underneath (an address, a search): it's what you want to see.
-  on('leaving', (t) => { if (S.peek && S.peek.over === t) close({ ask: false, focus: false }); });
+  on('leaving', (t) => { if (S.peek && S.peek.over === t) close({ focus: false }); });
 }
 
 // A Shift+click on a link in a page (main/guests.js: Chromium would open a window): true when it's a peek.

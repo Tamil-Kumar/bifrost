@@ -111,8 +111,7 @@ function fetchSession() {
   return iconSession;
 }
 
-async function fetchCapped(url, max, accept) {
-  const ses = fetchSession();
+async function fetchCapped(url, max, accept, ses = fetchSession()) {
   if (!ses || !/^https?:/i.test(url)) return null;
   try {
     const res = await ses.fetch(url, {
@@ -328,4 +327,12 @@ function serve(requestUrl) {
 
 function onChange(fn) { events.on('changed', fn); }
 
-module.exports = { fromPage, serve, onChange, sniff, linkCandidates, declaredSize, hostKey, schedule };
+// A picture for a private window's own frame (ui/js/state.js picture), through that window's session: { type, body }, or null.
+async function through(ses, url) {
+  const got = await fetchCapped(url, 4 * MAX_IMAGE, 'image/*,*/*;q=0.5', ses);
+  if (!got) return null;
+  const type = /^image\//i.test(got.type) ? got.type : (sniff(got.body) || {}).mime;
+  return type ? { type, body: got.body } : null;
+}
+
+module.exports = { fromPage, serve, through, onChange, sniff, linkCandidates, declaredSize, hostKey, schedule };

@@ -107,13 +107,16 @@ export function init() {
     countEl.textContent = input.value ? (n ? `${result.activeMatchOrdinal || 0}/${n}` : 'No matches') : '';
     bar.classList.toggle('none', !!input.value && !n && result.finalUpdate !== false);
   });
-  on('active', (t) => {
-    if (!bar) return;
-    if (current && current !== t) { bar.hidden = true; current = null; }
+  // The page in front has its own (or the one you're peeking at over it): another's waits till that's back.
+  const front = () => {
+    const t = peekTab() || activeTab();
+    if (!bar || current === t) return;
+    if (current) { bar.hidden = true; current = null; }
     if (t && t.find && t.find.open && t.wv) openFind(t);
-  });
+  };
+  on('active', front);
+  on('peek', front);
   on('layout', () => position());
-  on('peek', () => { if (bar && current && !current.wv) { bar.hidden = true; current = null; } });
   on('navigated', (t) => { if (t === current) { countEl.textContent = ''; } });
   window.addEventListener('resize', position);
 }

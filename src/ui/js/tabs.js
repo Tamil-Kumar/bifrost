@@ -34,7 +34,7 @@ export function openTab(opts = {}) {
   return tab;
 }
 
-// (a link in the page you're peeking at opens next to the tab that one is over)
+// (the page you're peeking at is the tab it's over: a link in it opens next to that one, going to it goes there)
 const tabIn = (t) => (t && S.tabs.includes(t) ? t : t && S.peek && S.peek.tab === t ? S.peek.over : null);
 
 // Puts a new tab in the list: where it's told to, next to the page it was opened from, or where new tabs go.
@@ -102,7 +102,8 @@ export function openUrl(url, { where = 'current', opener = null, typed = false, 
 // from: the tab that was in front, when it's gone already (closed, moved to another space): by then the
 // space has quietly made another tab its current one, which mustn't stop everything hearing of the switch.
 export function selectTab(tab, { focus = true, from } = {}) {
-  if (!tab || !S.tabs.includes(tab)) return;
+  tab = tabIn(tab);
+  if (!tab) return;
   if (tab.workspaceId !== S.activeWorkspaceId) { switchWorkspace(tab.workspaceId, { select: tab, focus }); return; }
   const ws = curWs();
   const prev = from !== undefined ? from : activeTab();
@@ -174,13 +175,13 @@ function rememberClosed(tab) {
 }
 
 export function closeTab(tab, { remember = true } = {}) {
+  if (tab && S.peek && S.peek.tab === tab) { emit('peek-close'); return; }
   if (!tab || !S.tabs.includes(tab)) return;
   const wasActive = tab === activeTab();
   const wasVisible = visibleTabs().includes(tab);
   const next = wasActive ? pickNext(tab) : null;
   if (remember) rememberClosed(tab);
   emit('tab-closing', tab);
-  if (S.htmlFullscreenTab === tab) S.htmlFullscreenTab = null;
   V.destroyView(tab);
   removeTab(tab);
   if (!wsTabs(tab.workspaceId).length) {
@@ -216,10 +217,11 @@ let asking = false;   // (one "Leave site?" at a time)
 export async function requestClose(list) {
   list = (Array.isArray(list) ? list : [list]).filter((t) => t && S.tabs.includes(t));
   if (!list.length) return false;
-  const live = list.filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
+  // (with the one you're peeking at over one of them, which goes with it)
+  const live = list.concat(S.peek && list.includes(S.peek.over) ? S.peek.tab : []).filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
   if (live.length) {
     const answers = await Promise.all(live.map((t) => V.guest(t, 'unloadCheck').catch(() => false)));
-    const dirty = live.filter((_, i) => answers[i]).filter((t) => S.tabs.includes(t));
+    const dirty = live.filter((_, i) => answers[i]).filter(tabIn);
     if (dirty.length) {
       if (asking) return false;
       asking = true;
@@ -359,7 +361,7 @@ export function removeWorkspace(id) {
   if (S.workspaces.length < 2) return false;
   const w = wsById(id);
   if (!w) return false;
-  for (const t of wsTabs(id)) { rememberClosed(t); V.destroyView(t); }
+  for (const t of wsTabs(id)) { rememberClosed(t); emit('tab-closing', t, { quiet: true }); V.destroyView(t); }
   S.tabs = S.tabs.filter((t) => t.workspaceId !== id);
   const idx = S.workspaces.indexOf(w);
   S.workspaces.splice(idx, 1);

@@ -1,12 +1,15 @@
-## Bifrost 0.56.0
+## Bifrost 0.56.1
 
-- **Peek.** Shift+click a link and its page opens in a window over the one you're on. Esc closes it, Enter keeps it as a tab without loading it again, and a button puts it beside the page. (Shift+click opened a new window before: Settings → Tabs has that too.)
-- **Find a page by what it said.** The launcher now looks through the words of pages you've read, not only their titles, and takes you to those words. Start with `"` to search only those. The words stay on your computer; private windows, mail and messages, sign-in pages and pages that ask for a password or a card are never kept. They go when you clear your history. Settings → Privacy & security → Remember what pages say turns it off and deletes them.
-- **A player in the sidebar.** Whatever is playing in another tab can be paused, skipped, turned up or down, and gone to from the foot of the sidebar. With a narrow sidebar or tabs across the top, it's a button.
-- **Videos follow you.** Switch tabs while a video plays and it goes on in a small window of its own, then back into its tab when you return.
-- **Zap.** Press Alt+Shift+Z (or right-click → Zap this), point at anything annoying on a site and click: it's gone for good. ↑ and ↓ take more or less, A takes all like it. There's an Undo each time, and Bring back in the site's popover (the icon left of its address).
-- **Macros.** One key, or a word in the launcher, goes to a space, opens pages, puts them side by side, groups them, or runs any command. Settings → Macros, where "From what's open" makes one of the space you're in.
-- **Sponsors in YouTube videos are skipped**, with a Go back button. Where they are comes from SponsorBlock's community (sponsor.ajay.app); its server isn't told which video you're watching. Settings → Tabs → Sound and video turns it off, or skips intros, end cards and "like and subscribe" too.
-- **The glow round the tab you're on fades out softly on every side**, where it was cut off in a straight line at the edges of the sidebar and the tab bar.
+A second, slower look at everything 0.56.0 added. What wasn't right is fixed:
 
-**Install:** Windows: `Bifrost-Setup-0.56.0-x64.exe` for most PCs, `Bifrost-Setup-0.56.0-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.56.0.zip`: unzip it over your BifrostPortable folder (its Data folder stays). **Linux:** `Bifrost-0.56.0-x86_64.AppImage` (`chmod +x` it, then run it), or `Bifrost-0.56.0-linux-x64.tar.gz`; `aarch64`/`arm64` for ARM. Bifrost 0.24.0 and later update themselves.
+- **Closing a tab that's still loading is instant.** It took almost a second.
+- **Peek.** Shift+click on a file downloads it without leaving an empty window behind, and Esc closes a page that's still loading at once. Ctrl+D, Reader view and the like are for the page you see in it, not the one underneath. If you've written something in a peek, closing the tab under it asks first. A question its page asked (your location, say) goes away with it, and sound in it shows in the sidebar's player.
+- **Zap** opens right away on a page that's still loading. "Bring back" has an Undo and leaves other sites' filters alone, and filters you wrote yourself for `::before` and `::after` work again.
+- **The small window** takes over from a video in full screen too, and its button works on a paused one. Calls in a page no longer show up in the player, where Pause would have cut off the sound.
+- **What pages said.** Clearing your history now removes the words from the file on disk, not only from the search. Leaving a site out removes what was kept of it. Search results aren't kept any more, so they don't crowd out the real pages. Pages open while another computer syncs its history are kept again.
+- **Importing history** from another browser no longer ends in an error.
+- **Private windows** leave no site icons or song covers in the cache on this computer. (Site icons did in earlier versions too.)
+- A page closed while it's in full screen gives the window its bars back.
+- Going to a page by its words doesn't leave `#:~:text=…` in the address bar, or a second entry in your history.
+
+**Install:** Windows: `Bifrost-Setup-0.56.1-x64.exe` for most PCs, `Bifrost-Setup-0.56.1-arm64.exe` for ARM laptops (Snapdragon). It installs for you only, no administrator rights needed, and keeps your profile. **Portable:** `BifrostPortable-0.56.1.zip`: unzip it over your BifrostPortable folder (its Data folder stays). **Linux:** `Bifrost-0.56.1-x86_64.AppImage` (`chmod +x` it, then run it), or `Bifrost-0.56.1-linux-x64.tar.gz`; `aarch64`/`arm64` for ARM. Bifrost 0.24.0 and later update themselves.

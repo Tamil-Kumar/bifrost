@@ -1,11 +1,12 @@
 // Bifrost browser UI — the pages themselves: one <webview> per loaded tab, laid out in the stage
 // (a single page, or several panes in split view). Webviews are created once and never moved in the
 // DOM (moving one reloads its page); hidden tabs are kept at full size with visibility: hidden.
-import { S, on, emit, setTab, activeTab, visibleTabs, splitOf, setting, tabByWc } from './state.js';
+import { S, on, emit, setTab, activeTab, visibleTabs, splitOf, setting, tabByWc, picture } from './state.js';
 import { h, hostOf, fixupUrl, displayUrl, isInternal, faviconEl, anim, dur, NEWTAB_URL } from './util.js';
 import { icon } from './icons.js';
 
 const wb = window.wb;
+const { bareUrl } = window.WBEngine;
 const viewsEl = document.getElementById('views');
 const panesEl = document.getElementById('panes');
 const stageEl = document.getElementById('stage');
@@ -139,6 +140,8 @@ export function destroyView(tab) {
   later.delete(tab.id);
   el.remove();
   if (tab.pane) { tab.pane.el.remove(); tab.pane = null; }
+  // (gone while it had the whole screen: the window is back)
+  if (S.htmlFullscreenTab === tab) setHtmlFullscreen(tab, false);
   setTab(tab, { wcId: null, loading: false, audible: false });
 }
 
@@ -212,7 +215,7 @@ function wire(tab, el) {
   });
   el.addEventListener('did-navigate', (e) => {
     if (tab.restoring && e.url === 'about:blank') return;
-    const patch = { url: e.url, pendingUrl: null, blocked: 0, error: null, lang: '' };
+    const patch = { url: bareUrl(e.url), pendingUrl: null, blocked: 0, error: null, lang: '' };
     if (hostOf(e.url) !== hostOf(tab.url)) { patch.favicon = ''; patch.themeColor = null; }
     setTab(tab, patch);
     refreshNav(tab);
@@ -220,7 +223,7 @@ function wire(tab, el) {
   });
   el.addEventListener('did-navigate-in-page', (e) => {
     if (!e.isMainFrame) return;
-    setTab(tab, { url: e.url });
+    setTab(tab, { url: bareUrl(e.url) });
     refreshNav(tab);
   });
   el.addEventListener('did-fail-load', (e) => {
@@ -231,7 +234,7 @@ function wire(tab, el) {
   el.addEventListener('page-title-updated', (e) => setTab(tab, { title: e.title }));
   el.addEventListener('page-favicon-updated', (e) => {
     const f = (e.favicons || []).find((u) => /^(https?|data):/i.test(u));
-    if (f) setTab(tab, { favicon: f });
+    if (f) setTab(tab, { favicon: picture(f) });
   });
   el.addEventListener('did-change-theme-color', (e) => setTab(tab, { themeColor: e.themeColor || null }));
   el.addEventListener('update-target-url', (e) => showStatus(tab, e.url));

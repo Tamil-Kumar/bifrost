@@ -11,6 +11,7 @@ const touchpad = require('./touchpad');
 const protocol = require('./protocol');
 const { compileShortcuts, findCommand, VIM_KEYS } = require('../shared/defaults');
 const ua = require('./useragent');
+const bareUrl = (u) => require('../shared/engine').bareUrl(u);
 const PRELOAD_TAB = require('node:path').join(__dirname, '..', 'preload', 'tab.js');
 
 // Shortcuts the page never gets to see (like Chrome's reserved keys). Everything else is offered to the
@@ -210,6 +211,7 @@ function init() {
   });
   // A two-finger swipe in a tab (preload/tab.js): on to the window, which shows the arrow and goes back or
   // forward (ui/js/swipe.js) once the fingers lift (see swipeInput below).
+  ipcMain.on('tab:ran', (event, id, r) => { const w = running.get(id); if (w && w.wcId === event.sender.id) w.done(r); });
   ipcMain.on('tab:swipe', (event, msg) => {
     const wc = event.sender;
     if (!msg || typeof msg !== 'object') return;
@@ -589,6 +591,7 @@ function setup(guest, ctl, src) {
   // History, title and favicon (never for private windows).
   const record = (url, transition) => {
     if (isPrivate || !/^https?:|^file:/i.test(url)) return;
+    url = bareUrl(url);
     const typed = typedUrl && sameish(typedUrl, url);
     if (typed) typedUrl = null;
     ctx.db.addVisit({ url, title: guest.getTitle(), transition: typed ? 'typed' : transition, typed });
@@ -615,8 +618,8 @@ function setup(guest, ctl, src) {
     lastUrl = url;
     record(url, 'link');
   });
-  guest.on('page-title-updated', (e, title) => { if (!isPrivate) ctx.db.setTitle(guest.getURL(), title); });
-  guest.on('page-favicon-updated', (e, favicons) => { if (!isPrivate && favicons && favicons[0]) ctx.db.setFavicon(guest.getURL(), favicons[0]); });
+  guest.on('page-title-updated', (e, title) => { if (!isPrivate) ctx.db.setTitle(bareUrl(guest.getURL()), title); });
+  guest.on('page-favicon-updated', (e, favicons) => { if (!isPrivate && favicons && favicons[0]) ctx.db.setFavicon(bareUrl(guest.getURL()), favicons[0]); });
   // What it says, for the launcher to find it by (page-text.js).
   if (!isPrivate && ctx.pageText) ctx.pageText.attach(guest, pageShown);
   // Large icons for Speed Dial tiles (icons.js), looked for once a page has finished loading.
@@ -831,9 +834,26 @@ const UNLOAD_PROBE = `(() => {
 function unloadCheck(guest) {
   if (guest.isCrashed()) return Promise.resolve(false);
   return Promise.race([
-    guest.executeJavaScriptInIsolatedWorld(1013, [{ code: UNLOAD_PROBE }]).then((v) => !!v, () => false),
+    runNow(guest, 1013, UNLOAD_PROBE).then((v) => !!v, () => false),
     new Promise((r) => setTimeout(() => r(false), 900)),
   ]);
+}
+
+// Runs something in a page as it is now, in a world of Bifrost's own. Electron's own way to waits for a page that's still
+// loading to be done (closing one took the 0.9 s it's given to answer; Zap did nothing till then): that page's preload runs it
+// instead (preload/tab.js 'tab-run'). A tab with no page yet has nothing to run it in.
+const running = new Map();   // number -> { wcId, done }
+let runs = 0;
+function runNow(guest, world, code) {
+  const f = guest.mainFrame;
+  if (!f || !f.url) return Promise.resolve(null);
+  if (!guest.isLoadingMainFrame()) return guest.executeJavaScriptInIsolatedWorld(world, [{ code }]);
+  return new Promise((resolve) => {
+    const id = ++runs, done = (r) => { clearTimeout(late); running.delete(id); resolve(r); };
+    const late = setTimeout(() => done(null), 2000);   // (it went on to another page, or isn't one with a preload)
+    running.set(id, { wcId: guest.id, done });
+    f.send('tab-run', id, world, code);
+  });
 }
 
 function guestAction(wcId, action, args = {}) {
@@ -860,7 +880,7 @@ function guestAction(wcId, action, args = {}) {
       let top = null;
       try { top = f && f.top; } catch { top = null; }
       if (!top || top !== guest.mainFrame) return 'gone';
-      return f.executeJavaScript(PIP_AWAY_JS, true).catch(() => 'error');
+      return f.executeJavaScript(`(${PIP_AWAY})(${!!args.asked})`, true).catch(() => 'error');
     }
     case 'navigationEntries': return Object.assign(navigationEntries(guest), { zoom: guest.getZoomLevel() });
     case 'goToIndex': if (ctx.googleAccounts) ctx.googleAccounts.noteHistory(guest); guest.navigationHistory.goToIndex(Number(args.index)); return true;
@@ -886,12 +906,16 @@ function guestAction(wcId, action, args = {}) {
   }
 }
 
-const PIP_AWAY_JS = `(() => {
-  if (document.pictureInPictureElement || document.fullscreenElement) return 'already';
-  const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 1 && !v.paused && !v.ended && !v.muted && v.volume > 0 && v.videoWidth && !v.disablePictureInPicture).sort((a, b) => b.clientWidth * b.clientHeight - a.clientWidth * a.clientHeight)[0];
+// (asked: by the player's button, which takes a video that's paused or silent too)
+const PIP_AWAY = `async (asked) => {
+  if (document.pictureInPictureElement) return 'already';
+  const on = (v) => !v.paused && !v.ended && !v.muted && v.volume > 0, size = (v) => v.clientWidth * v.clientHeight;
+  const v = [...document.querySelectorAll('video')].filter((v) => v.readyState > 0 && v.videoWidth && !v.disablePictureInPicture && !(v.srcObject instanceof MediaStream) && (asked || on(v))).sort((a, b) => on(b) - on(a) || size(b) - size(a))[0];
   if (!v) return 'no-video';
+  // (it had the whole screen: the page is on its way back from that)
+  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
   return v.requestPictureInPicture().then(() => 'entered', (e) => 'error: ' + e.message);
-})()`;
+}`;
 const PIP_JS = `(() => {
   const vids = [...document.querySelectorAll('video')].filter(v => v.readyState > 0);
   const v = vids.sort((a, b) => (b.clientWidth * b.clientHeight) - (a.clientWidth * a.clientHeight) + (b.paused ? 0 : 1e9) - (a.paused ? 0 : 1e9))[0];
@@ -1083,4 +1107,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, setup, runNow, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };

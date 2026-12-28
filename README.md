@@ -324,19 +324,21 @@ Shift+click a link (or "Peek at link" in its menu) and its page opens over the o
 or a click beside it closes it, Enter keeps it as a tab, and its split button puts it beside the page. Esc and Enter are the
 page's first, and yours while you're writing in it. It's a tab that isn't in the list yet (`S.peek`), whose `<webview>` is in
 the stage like any other, so keeping it doesn't load it again; it belongs to the tab it was opened from, and goes out of
-sight with it. Back, reload, find, zoom and the like work on it while it's there. Settings → Tabs → "Shift+click a link" has
-the new window it opened before.
+sight with it. Back, reload, find, zoom, bookmarking and the like work on it while it's there. A link that turns out to be a file leaves no
+window behind. What you've written in one isn't lost: closing the tab it's over asks first, and with another peek in another
+tab it becomes a tab itself. Settings → Tabs → "Shift+click a link" has the new window it opened before.
 
 ### What's playing
 
 The sound in a tab you're not looking at has a player at the foot of the sidebar (`ui/js/media.js`): pause, next and previous
 (ten seconds on or back where a site has none), position, volume, mute, and its tab. In a narrow sidebar and with tabs across
 the top it's a button that opens it. A page says what it plays (`preload/tab.js` setupMedia) from the moment something does;
-nothing is watched before. A silent video, or a sound under 8 seconds, isn't "playing". What a site plays in an element that
-isn't in its page, and the next and previous it gives the system's media keys, are only within reach of the page's own world,
-so two functions there (`setActionHandler`, `play`) are wrapped to know of them.
+nothing is watched before. A silent video, or a sound under 8 seconds, isn't "playing"; nor is a call, whose sound comes live
+from the others in it. What a site plays in an element that isn't in its page, and the next and previous it gives the system's media keys, are only within reach of the page's own world,
+so two functions there (`setActionHandler`, `play`) are wrapped to know of them. A private window's covers, and its tabs'
+icons, come through that window's own session (`main/protocol.js`), so nothing of them is kept on this computer.
 
-A video you leave playing goes on in a small window of its own (picture-in-picture) and back into its tab when you return;
+A video you leave playing, in full screen too, goes on in a small window of its own (picture-in-picture) and back into its tab when you return;
 closing that window stops it, and its "back to tab" brings its tab to the front. On a tiling desktop it's a window
 like any other, tiled unless a rule floats it; its title is `Picture in picture`. On Hyprland 0.55 and later:
 `hl.window_rule({ match = { title = "^Picture in picture$" }, float = true, pin = true })`.
@@ -358,9 +360,10 @@ itself rather than one its tools made up, else its place in the nearest thing th
 stops it scrolling leaves it scrolling again.
 
 Each is a line in Settings → Privacy & security → "My filters" (`example.com##.thing`), with Undo when it happens and "Bring
-back" in the site's popover. Such lines, a site and a plain selector, are part of what a page is styled with from its first
-paint (`main/zap.js`), whether ads are blocked there or not; the ad blocker's engine only has the rest of My filters, so it
-isn't built again for them. A private window keeps nothing: what's zapped there is back when the page is loaded again.
+back" in the site's popover (which can be undone too, and takes only this site out of a line that's for others as well). Such
+lines, a site and a plain selector, are part of what a page is styled with from its first paint (`main/zap.js`), whether ads
+are blocked there or not; the ad blocker's engine only has the rest of My filters (and those for what's drawn `::before` or
+`::after` something), so it isn't built again for them. A private window keeps nothing: what's zapped there is back when the page is loaded again.
 
 ### Macros
 
@@ -374,9 +377,11 @@ The launcher also finds a page by something it said (`main/page-text.js`). A pag
 is read, while it's idle, by a walk through its text that lays nothing out; its words are kept in `pages.db` in the profile, on
 this computer only (Sync doesn't have them), and both keeping and searching them is done on a thread of its own (SQLite's
 FTS5; with 5,000 pages, 2 ms to keep one and 10 to 50 ms to search). At most 8,000 pages or 80 million characters, the oldest
-going first. Never from a private window, a page that asks for a password or a card, a bank or a sign-in page, or a site under
-"Sites whose words aren't kept" (mail and messages, to begin with), nor what you've typed. It goes with your history when you
-clear that or part of it, and altogether when it's turned off (Settings → Privacy & security → "Remember what pages say").
+going first. Never from a private window, a page that asks for a password or a card, a bank or a sign-in page, a search
+engine's results, or a site under "Sites whose words aren't kept" (mail and messages, to begin with), nor what you've typed. It goes with your history when you
+clear that or part of it, with a site when you leave that out, and altogether when it's turned off (Settings → Privacy &
+security → "Remember what pages say"); what goes is written over in the file, not just marked as gone. How it gets to the
+words in a page (`#:~:text=…`) stays out of the address bar and of your history.
 
 ### YouTube's ads
 

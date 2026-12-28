@@ -993,7 +993,8 @@ export function init() {
     if (previewFor === t && previewEl) showPreview(t, tabEls.get(t.id));
     if ('loading' in patch && !t.loading && t === activeTab()) captureSoon(900);
   });
-  on('tab-closing', (t) => { if (previewFor === t) previewHide(); animateOut(t); selection.delete(t.id); });
+  // (quiet: it goes with its whole space, or it's a peek, with no row of its own)
+  on('tab-closing', (t, { quiet = false } = {}) => { if (previewFor === t) previewHide(); if (!quiet) animateOut(t); selection.delete(t.id); });
   on('settings', (path) => { if (!path || path.startsWith('appearance') || path === 'tabs.showAudioIndicator' || path === 'tabs') { render(); } });
   tablistWrap.addEventListener('contextmenu', (e) => {
     if (e.target.closest('.tab, .group-head, .newtab-row')) return;

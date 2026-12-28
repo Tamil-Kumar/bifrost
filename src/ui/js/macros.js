@@ -93,7 +93,7 @@ export async function macroFromSpace() {
   if (beside.length > 1) steps.push({ do: 'split', count: beside.length });
   const list = (setting('macros') || []).slice();
   let name = w.name, n = 2;
-  while (list.some((m) => m.name.toLowerCase() === name.toLowerCase())) name = `${w.name} ${n++}`;
+  while (list.some((m) => m && String(m.name).toLowerCase() === name.toLowerCase())) name = `${w.name} ${n++}`;
   const m = { id: Math.random().toString(36).slice(2, 10), name, keys: [], steps };
   await window.wb.invoke('settings:set', 'macros', list.concat(m));
   toast({ text: `Saved as the macro “${name}”: type its name in the launcher to run it`, iconName: 'macro', timeout: 7000, actions: [{ label: 'Edit', action: () => emit('command', 'openSettings', { section: 'macros' }) }] });

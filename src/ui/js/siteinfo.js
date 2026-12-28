@@ -70,7 +70,7 @@ async function siteInfo(anchor) {
   // What you've zapped here (Alt+Shift+Z).
   const zapSub = info.zapped ? `${info.zapped} thing${info.zapped === 1 ? '' : 's'} gone from this site` : 'Take anything on this site out of it';
   const zapRow = row('bolt', 'Zap', h('div.si-btns', null,
-    info.zapped ? h('button.btn.small', { type: 'button', title: 'Everything you’ve zapped here is back', onclick: () => { pop.close(); wb.invoke('zap:clear', host).then(() => toast({ text: `Everything is back on ${host}`, iconName: 'bolt', timeout: 2500 })).catch(() => {}); } }, 'Bring back') : null,
+    info.zapped ? h('button.btn.small', { type: 'button', title: 'Have everything that’s gone from here back', onclick: () => { pop.close(); wb.invoke('zap:clear', host).then((back) => toast({ text: `Everything is back on ${host}`, iconName: 'bolt', timeout: 7000, actions: [{ label: 'Undo', action: () => wb.invoke('zap:again', back).catch(() => {}) }] })).catch(() => {}); } }, 'Bring back') : null,
     h('button.btn.small', { type: 'button', onclick: () => { pop.close(); emit('command', 'zap'); } }, 'Zap…')), zapSub);
   zapRow.dataset.row = 'zap';
   tools.append(zapRow);

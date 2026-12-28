@@ -55,8 +55,11 @@ export function accelFor(id) {
 }
 export const tabById = (id) => (id ? S.tabs.find((t) => t.id === id) || null : null);
 export const tabByWc = (wcId) => (wcId != null ? S.tabs.find((t) => t.wcId === wcId) || (S.peek && S.peek.tab.wcId === wcId ? S.peek.tab : null) : null);
-// The page you're peeking at, while it's showing.
-export const peekTab = () => (S.peek && S.peek.shown ? S.peek.tab : null);
+// The page you're peeking at, while it's showing (or in full screen).
+export const peekTab = () => (S.peek && (S.peek.shown || S.htmlFullscreenTab === S.peek.tab) ? S.peek.tab : null);
+// A picture of a page's, in the window itself (its tab's icon, what it plays). A private window's come through its own session,
+// as its pages do (main/protocol.js): loaded here they'd be kept on this computer, and get your other windows' cookies.
+export const picture = (src) => (S.isPrivate && /^https?:/i.test(src || '') ? `bifrost://ui/_/picture?in=${encodeURIComponent(S.partition)}&src=${encodeURIComponent(src)}` : src);
 export const wsById = (id) => S.workspaces.find((w) => w.id === id) || null;
 export const curWs = () => wsById(S.activeWorkspaceId);
 export const wsTabs = (wsId = S.activeWorkspaceId) => S.tabs.filter((t) => t.workspaceId === wsId);
@@ -358,7 +361,9 @@ export function syncPayload() {
 
 // (Pages that keep changing their title, like chats flashing "(1) New message", never let the debounces
 // settle: the snapshot still goes out every quarter second, and the session is still saved every few.)
-const sendSync = debounce(() => { if (S.ready) wb.send('tabs:sync', syncPayload()); }, 50, 250);
+// (with the page you're peeking at, which isn't a tab yet)
+const peekPayload = () => { const t = S.peek && S.peek.tab; return t && t.wcId != null ? { wcId: t.wcId, url: t.url, title: t.title || '', favicon: t.favicon || '', index: S.tabs.length, active: false, pinned: false, lastActive: Date.now() } : null; };
+const sendSync = debounce(() => { if (S.ready) wb.send('tabs:sync', syncPayload(), peekPayload()); }, 50, 250);
 const sendSave = debounce(() => { if (S.ready && !S.isPrivate) wb.send('session:save', serialize()); }, 900, 5000);
 export function syncSoon() { sendSync(); }
 // (now: before an answer to the main process that depends on it, which arrives after it)

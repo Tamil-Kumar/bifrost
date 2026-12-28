@@ -87,7 +87,7 @@ function register() {
     const b = ctl.win.isDestroyed() ? null : ctl.win.getNormalBounds();
     ctx.sessionStore.save(ctl.key, ui, { bounds: b, maximized: !ctl.win.isDestroyed() && ctl.win.isMaximized() });
   });
-  ipc.on('tabs:sync', 'ui', (event, tabs) => { const ctl = ctlOf(event); if (ctl) ctx.registry.syncTabs(ctl, tabs); });
+  ipc.on('tabs:sync', 'ui', (event, tabs, peek) => { const ctl = ctlOf(event); if (ctl) ctx.registry.syncTabs(ctl, tabs, peek); });
   ipc.on('tab:selected', 'ui', (event, wcId) => {
     const wc = wcId != null && WC.fromId(wcId);
     if (wc && ctx.extensions) ctx.extensions.selectTab(wc);
@@ -299,6 +299,7 @@ function register() {
   // What you've zapped (zap.js): back again, one lot of it or all of a site's.
   ipc.handle('zap:undo', 'ui', (event, lines) => zap.remove(lines));
   ipc.handle('zap:clear', 'ui', (event, host) => zap.clear(String(host || '')));
+  ipc.handle('zap:again', 'ui', (event, lines) => zap.addLines(Array.isArray(lines) ? lines : []));
   ipc.handle('site:info', 'ui', (event, url) => {
     let host = '';
     try { host = new URL(url).hostname; } catch { /* no host */ }

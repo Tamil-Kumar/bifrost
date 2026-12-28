@@ -21,6 +21,12 @@
     } catch (_) { return u; }
   }
 
+  // An address without the words in its page it goes to (#:~:text=…): those are for getting there, not part of where it is.
+  function bareUrl(u) {
+    const i = String(u || '').indexOf('#'), j = i < 0 ? -1 : u.indexOf(':~:', i);
+    return j < 0 ? u : u.slice(0, j === i + 1 ? i : j);
+  }
+
   function displayUrl(u) {
     let s = (u || '').replace(/^https?:\/\/(www\.)?/, '');
     if (s.endsWith('/')) s = s.slice(0, -1);
@@ -604,7 +610,7 @@
   }
 
   return {
-    hostOf, normUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate,
+    hostOf, normUrl, bareUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate,
     prep, prepDownload, prepSpace, matchPrepped, fuzzyRatio, parseQuery, searchLocal, wantsSuggestions, rank, emptyState, startState, browse,
     bookmarkUsage, folderAllowed, domainFactorHost, folderFactor, learnedFor, PICK_VISITS,
   };

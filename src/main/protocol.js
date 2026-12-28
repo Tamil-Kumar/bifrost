@@ -7,6 +7,8 @@
 //   bifrost://<any>/_/assets/x.svg      -> assets/x.svg
 //   bifrost://wallpaper/                -> the new tab background image chosen in settings
 //   bifrost://<any>/_/favicon?url=…     -> a site's large icon (icons.js), same-origin for every page
+//   bifrost://ui/_/picture?in=…&src=…   -> a page's picture (its icon, what it plays) in a private window's own frame, through
+//                                          that window's session (only for Bifrost's windows, not for pages)
 const { protocol, net } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -122,6 +124,14 @@ function answer(request) {
   return { statusCode: 200, headers, data: body };
 }
 
+async function picture(request) {
+  const q = new URL(request.url).searchParams;
+  const ctl = require('./registry').list().find((c) => c.isPrivate && c.partition === q.get('in') && !c.win.isDestroyed());
+  const got = ctl && /^https?:/i.test(q.get('src') || '') ? await require('./icons').through(ctl.ses, q.get('src')) : null;
+  if (!got) return says(404);
+  return { statusCode: 200, headers: { 'content-type': got.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }, data: got.body };
+}
+
 // Has `fn` answer a scheme's requests in a session: fn({ url, method, headers }) gives (or promises) an answer as above,
 // which Chromium gets as it is. The newer way, protocol.handle, takes a Response: the first one loads the whole of
 // Node's fetch, right as the window's own first file is asked for, and each goes through a stream. A window's sixty
@@ -141,10 +151,10 @@ function serve(ses, scheme, fn) {
 
 // Registers the handler on a session (the UI's session and every browsing session).
 const handled = new WeakSet();
-function attach(ses) {
+function attach(ses, { windows = false } = {}) {
   if (handled.has(ses)) return;
   handled.add(ses);
-  serve(ses, SCHEME, answer);
+  serve(ses, SCHEME, windows ? (r) => (r.url.startsWith('bifrost://ui/_/picture?') ? picture(r) : answer(r)) : answer);
 }
 
 function setWallpaperGetter(fn) { getWallpaper = fn; }

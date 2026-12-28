@@ -101,7 +101,7 @@ function start() {
     ctx.windows = require('./windows');
     const guests = require('./guests');
     // The browser UI runs in the default session; pages run in persist:main (or private sessions).
-    protocol.attach(session.defaultSession);
+    protocol.attach(session.defaultSession, { windows: true });
     protocol.setWallpaperGetter(() => settings.get('appearance.newTab.image'));
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
     ctx.mainSession = session.fromPartition('persist:main');
@@ -202,6 +202,8 @@ function start() {
     // (what's been compiled so far kept now, not only when Bifrost quits: a start that ends otherwise, an update's
     // restart, still finds it)
     setTimeout(() => { try { require('node:module').flushCompileCache(); } catch { /* not this Node */ } }, 10000).unref();
+    // (once: private windows before 0.56.1 left their pages' icons in the windows' own cache)
+    if (!ctx.db.kvGet('windowsCacheCleared', 0)) setTimeout(() => { session.defaultSession.clearCache().then(() => ctx.db.kvSet('windowsCacheCleared', 1)).catch(() => {}); }, 15000).unref();
 
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) ctx.windows.create(); });
   }).catch((e) => {
