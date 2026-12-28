@@ -49,6 +49,10 @@ function compile() {
   compiledReserved = compiledAll.filter((c) => RESERVED.has(c.id));
 }
 
+// Whether the keyboard is in a PDF: in Chromium's viewer for them (an extension of its own), or the paper in it.
+const PDF_VIEWER = 'chrome-extension://mhjfbmdgcfjbbpaeojofohoefgiehjai/';
+function inPdf(guest) { const f = guest.focusedFrame; return !!f && [f, f.parent].some((x) => !!x && x.url.startsWith(PDF_VIEWER)); }
+
 const capturing = new Set();   // guests recording a shortcut (settings page): no browser shortcuts
 const menuActions = new Map(); // context-menu id -> { items, guest }
 let menuSeq = 0;
@@ -586,7 +590,8 @@ function setup(guest, ctl, src) {
     }
     if (input.type !== 'keyDown' || capturing.has(guest.id)) return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
-    const id = findCommand(compiledReserved, input);
+    // (the rest go to the page first, and come back from its preload when it has no use for them; a PDF's viewer has none)
+    const id = findCommand(inPdf(guest) ? compiledAll : compiledReserved, input);
     if (id) {
       e.preventDefault();
       ctl.send('command', id, { wcId: guest.id, ...keyInfo(input) });
@@ -783,6 +788,13 @@ function setZoom(guest, level) {
   if (ctl) ctl.send('zoom-changed', { wcId: guest.id, level, factor: Math.pow(1.2, level) });
 }
 
+// A PDF is as big as its viewer makes it (which says how big): the page it's in has nothing to make bigger. by: 0 for its
+// real size. Answers the level that comes to.
+async function zoomPdf(frame, by) {
+  const z = await frame.executeJavaScript(`(() => { const v = document.querySelector('pdf-viewer').viewport; ${by > 0 ? 'v.zoomIn()' : by < 0 ? 'v.zoomOut()' : 'v.setZoom(1)'}; return v.getZoom(); })()`, true).catch(() => 1);
+  return Math.log(z || 1) / Math.log(1.2);
+}
+
 // ------------------------------------------------------------------ context menus
 function onContextMenu(guest, ctl, params) {
   // (a link it may open in a new tab: the page's own)
@@ -878,8 +890,12 @@ function guestAction(wcId, action, args = {}) {
     case 'inspect': guest.inspectElement(args.x, args.y); return true;
     case 'replaceMisspelling': guest.replaceMisspelling(String(args.word || '')); return true;
     case 'addToDictionary': guest.session.addWordToSpellCheckerDictionary(String(args.word || '')); return true;
-    case 'setZoom': setZoom(guest, Number(args.level) || 0); return guest.getZoomLevel();
-    case 'zoomBy': setZoom(guest, Math.max(-7.6, Math.min(9, guest.getZoomLevel() + Number(args.delta || 0)))); return guest.getZoomLevel();
+    case 'setZoom': case 'zoomBy': {
+      const paper = guest.mainFrame.frames.find((f) => f.url.startsWith(PDF_VIEWER));
+      if (paper) return zoomPdf(paper, action === 'setZoom' ? 0 : Number(args.delta) || 0);
+      setZoom(guest, action === 'setZoom' ? Number(args.level) || 0 : Math.max(-7.6, Math.min(9, guest.getZoomLevel() + Number(args.delta || 0))));
+      return guest.getZoomLevel();
+    }
     case 'getZoom': return guest.getZoomLevel();
     case 'typed': if (guest.__wbSetTyped) guest.__wbSetTyped(String(args.url || '')); return true;
     case 'savePage': return savePage(guest);

@@ -84,7 +84,7 @@ class Watcher extends EventEmitter {
   view(w) {
     const last = this.q.changes.all(w.id, 1)[0];
     let news = null;
-    if (last) { try { news = { id: Number(last.id), time: last.time, seen: !!last.seen, text: W.tell(JSON.parse(last.data), { max: 2 }) }; } catch { news = null; } }
+    if (last) { try { const d = JSON.parse(last.data); news = { id: Number(last.id), time: last.time, seen: !!last.seen, type: d.type, text: W.tell(d, { max: 2 }) }; } catch { news = null; } }
     return { id: w.id, url: w.url, title: w.title, host: hostOf(w.url), kind: w.kind, picture: !!w.picture, now: w.now || '', number: w.num || null, want: w.want, every: w.every, paused: !!w.paused, state: w.state || 'ok', since: w.since || 0, looked: w.looked || 0, next: w.next || 0, created: w.created, unseen: w.unseen, unseenFrom: w.unseen ? Number(this.q.oldest.get(w.id).t) || 0 : 0, busy: !!w.busy, last: news, many: this.countOf(w.id), often: (w.often || 0) >= 5, tabOnly: this.tabOnly(w), quiet: ['shapes', 'places', 'spots'].reduce((n, k) => n + Object.keys((w.noise && w.noise[k]) || {}).length, 0) };
   }
   tabOnly(w) { return ONE_AT_A_TIME.has(hostOf(w.url)); }
@@ -202,7 +202,7 @@ class Watcher extends EventEmitter {
     const w = { title: tidy(title) || (old && old.title) || t.title, kind: t.kind, picture: !!(t.snap && !t.snap.lines.length), pick: t.pick, look: t.look && t.look !== t.url ? t.look : '', want, every, width: t.width, height: t.height, state: 'ok', since: now, fails: 0, looked: now, next: now + (t.kind === 'page' && every ? 0 : pace(every === 0 ? 15e3 : 25e3)), settling: t.kind === 'page' && every && want.type === 'any' ? (now - t.at > 20e3 ? 'old' : 1) : 0, noise: ticking };
     this.keep(w, base);
     if (old) {
-      Object.assign(old, w, { url: t.url, streak: null, restless: 0, told: '' });
+      Object.assign(old, { settling: 0, often: 0 }, w, { url: t.url, streak: null, restless: 0, told: '' });
       this.save(old); this.saveBase(old, base); this.tellWindows(); this.plan();
       return { ok: true, watch: this.view(old) };
     }
@@ -353,7 +353,7 @@ class Watcher extends EventEmitter {
     const r = w.kind === 'part' ? got.reads[0] : null, snap = r ? r.part : got.page;
     snap.time = Date.now();
     const base = { snap, url: got.url, password: !!got.password, size: got.page.lines.join('\n').length };
-    if (r) { base.page = { lines: got.page.lines.slice(0, 200) }; base.near = r.near || []; base.top = r.top || ''; }
+    if (r) { base.page = { lines: got.page.lines.slice(0, 200) }; base.near = r.near || []; }
     this.facts(w, base, snap);
     return base;
   }
@@ -375,17 +375,26 @@ class Watcher extends EventEmitter {
     const opts = { page: w.kind === 'page', noise: w.noise };
     if (w.kind === 'page') { got.page.time = Date.now(); return W.see(w.want, base, got.page, opts); }
     const r = got.reads[0], was = base.snap;
+    // (what you picked was the newest of a list, and there's another above it: that's the news. One that was there before,
+    // and yours is gone: it's the newest again, which isn't)
+    if ((!w.want || w.want.type === 'any') && r.top && r.top.snap && r.top.key) {
+      if (!(w.pick.item.known || []).some((k) => W.norm(k) === W.norm(r.top.key))) return { hit: { type: 'top', text: r.top.key }, turn: true };
+      if (!r.part) return { hit: null, turn: true };
+    }
     if (!r.part) {
       if (base.gone) return { hit: null, turn: false };
+      // (waiting for a price, or for words, there's nothing to tell till it's back)
+      if (w.want && w.want.type !== 'any' && !(w.want.type === 'unsays' && base.had)) return { hit: null, turn: true };
       const d = W.diff({ lines: base.near || [] }, { lines: r.near || [] }), line = d ? (d.pairs[0] && d.pairs[0].to) || (d.added[0] && d.added[0].text) || '' : '';
       const said = w.want && w.want.type === 'unsays' && base.had;
       return { hit: said ? { type: 'unsays', text: w.want.text, line } : { type: 'gone', text: W.bare(was.lines.join('\t'), 120), line }, turn: true };
     }
     r.part.time = Date.now();
-    if (base.gone) return { hit: { type: 'any', pairs: [], added: [{ text: r.part.lines.join('\t'), place: '' }], removed: [] }, turn: true };
-    const s = W.see(w.want, base, r.part, opts);
-    if (!s.hit && r.top && r.top !== base.top && (!w.want || w.want.type === 'any') && W.alike(r.top, base.top || '') < 0.95 && !W.same(r.top, base.top || '', { page: true })) return { hit: { type: 'top', text: r.top }, turn: true };
-    return s;
+    if (base.gone) {
+      if (!w.want || w.want.type === 'any') return { hit: { type: 'any', pairs: [], added: [{ text: r.part.lines.join('\t'), place: '' }], removed: [] }, turn: true };
+      return Object.assign(W.see(w.want, { snap: { lines: [] }, v: null, had: false }, r.part, opts), { turn: true });
+    }
+    return W.see(w.want, base, r.part, opts);
   }
 
   // Why this look can't be gone by, if it can't.
@@ -397,7 +406,7 @@ class Watcher extends EventEmitter {
     const part = w.kind === 'part' ? !!(got.reads && got.reads[0] && got.reads[0].part) : true;
     const why = W.trouble(Object.assign({ snap: got.page, part }, got), { snap: was, url: base.url, password: base.password });
     if (why) return why;
-    if (part || base.gone) return '';
+    if (part || base.gone || (got.reads[0].top && got.reads[0].top.snap)) return '';
     // (the part is gone: is the page still that page, or another altogether?)
     const has = new Set(got.page.lines), both = was && was.lines.length ? was.lines.filter((l) => has.has(l)).length / was.lines.length : 1;
     return both < 0.35 ? 'lost' : '';
@@ -474,7 +483,7 @@ class Watcher extends EventEmitter {
     w.often = 0;
     if (w.kind !== 'file' && !base.gone) {
       const next = this.baseFrom(w, got), page = w.kind === 'page';
-      if (W.hashOf(next.snap, page) !== W.hashOf(base.snap, page) || next.url !== base.url || next.top !== base.top || next.had !== base.had || String(next.near) !== String(base.near)) this.saveBase(w, next);
+      if (W.hashOf(next.snap, page) !== W.hashOf(base.snap, page) || next.url !== base.url || next.had !== base.had || String(next.near) !== String(base.near)) this.saveBase(w, next);
       this.keep(w, next);
     }
     this.save(w);
@@ -487,7 +496,13 @@ class Watcher extends EventEmitter {
   }
 
   report(w, base, hit, got) {
-    const now = Date.now(), gone = hit && (hit.type === 'gone' || (w.kind === 'part' && !got.reads[0].part));
+    // (the newest of a list: the one that's on top now is what's watched from here on)
+    const r = w.kind === 'part' ? got.reads[0] : null, top = r && r.top && r.top.snap && r.top.key && (hit ? hit.type === 'top' : !r.part) ? r.top : null;
+    if (top) {
+      w.pick = Object.assign({}, w.pick, { text: top.snap.lines.join(' ').slice(0, 300), item: Object.assign({}, w.pick.item, { key: top.key, key2: '', i: 0, known: [...new Set([top.key, ...(w.pick.item.known || [])])].slice(0, 40) }) });
+      r.part = top.snap;
+    }
+    const now = Date.now(), gone = w.kind === 'part' && !got.reads[0].part;
     // How it is now is what the next look is compared with.
     const next = gone ? Object.assign({}, base, { gone: true, near: got.reads[0].near || [], had: false }) : this.baseFrom(w, got);
     this.saveBase(w, next);

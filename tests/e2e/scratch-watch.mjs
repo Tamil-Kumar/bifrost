@@ -3,18 +3,33 @@
 import path from 'node:path';
 const LIB = process.env.LIB || './lib.mjs';
 const { launch, sleep } = await import(LIB);
-const ROUNDS = Number(process.env.ROUNDS || 4), GAP = Number(process.env.GAP || 45) * 1000, ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
+const ROUNDS = Number(process.env.ROUNDS || 5), GAP = Number(process.env.GAP || 45) * 1000, ONLY = (process.env.ONLY || '').split(',').filter(Boolean);
 const SITES = JSON.parse(process.env.SITES || 'null') || [
   ['tabroom', 'https://www.tabroom.com/index/index.mhtml', ['table tbody tr:first-child']],
-  ['tabroom-postings', '@tabroom a[href*="tourn_id"]', []],
+  ['tabroom-tourn', '@tabroom a[href*="tourn_id"]', []],
+  ['tabroom-postings', 'https://www.tabroom.com/index/tourn/postings/index.mhtml?tourn_id=43015', []],
   ['hackernews', 'https://news.ycombinator.com/', ['.athing .titleline']],
   ['bbc', 'https://www.bbc.com/news', []],
   ['wikipedia', 'https://en.wikipedia.org/wiki/Purdue_University', ['.infobox tr:nth-child(12)']],
+  ['purdue-news', 'https://www.purdue.edu/newsroom/', []],
+  ['purdue-cs', 'https://www.cs.purdue.edu/', []],
+  ['purdue-catalog', 'https://catalog.purdue.edu/index.php', []],
+  ['microcenter', 'https://www.microcenter.com/category/4294966937/graphics-cards', []],
+  ['bhphoto', 'https://www.bhphotovideo.com/c/search?q=rtx%205070', []],
+  ['nvidia', 'https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/', []],
+  ['verge', 'https://www.theverge.com/', []],
+  ['espn-standings', 'https://www.espn.com/nfl/standings', ['tbody tr:nth-child(2) .hide-mobile a']],
+  ['imdb', 'https://www.imdb.com/chart/top/', []],
+  ['google-news', 'https://news.google.com/home?hl=en-US&gl=US&ceid=US:en', []],
+  ['github-commits', 'https://github.com/nodejs/node/commits/main/', []],
+  ['lobsters', 'https://lobste.rs/', []],
+  ['ticketmaster', 'https://www.ticketmaster.com/discover/concerts', []],
+  ['gamestop', 'https://www.gamestop.com/consoles-hardware/nintendo-switch-2', []],
   ['wikipedia-main', 'https://en.wikipedia.org/wiki/Main_Page', []],
   ['github-releases', 'https://github.com/electron/electron/releases', ['h2.sr-only + div a.Link--primary', 'section h2']],
   ['github-repo', 'https://github.com/Tamil-Kumar/bifrost', []],
   ['steam', 'https://store.steampowered.com/app/413150/Stardew_Valley/', ['.game_purchase_price', '.discount_final_price']],
-  ['amazon', 'https://www.amazon.com/dp/B09XS7JWHH', ['.a-price']],
+  ['amazon', 'https://www.amazon.com/dp/B09XS7JWHH', ['#corePriceDisplay_desktop_feature_div .a-price', '#availability', '.a-price']],
   ['bestbuy', 'https://www.bestbuy.com/site/searchpage.jsp?st=headphones', []],
   ['newegg', 'https://www.newegg.com/p/N82E16820147860', ['.price-current']],
   ['ebay', 'https://www.ebay.com/sch/i.html?_nkw=thinkpad+x1', ['.s-item__price', '.s-card__price']],
@@ -28,7 +43,7 @@ const SITES = JSON.parse(process.env.SITES || 'null') || [
   ['weather', 'https://forecast.weather.gov/MapClick.php?lat=40.4259&lon=-86.9081', ['#current_conditions-summary .myforecast-current-lrg']],
   ['espn', 'https://www.espn.com/nba/scoreboard', []],
   ['yahoo-finance', 'https://finance.yahoo.com/quote/AAPL/', ['[data-testid="qsp-price"]']],
-  ['youtube-channel', 'https://www.youtube.com/@Computerphile/videos', ['ytd-rich-item-renderer']],
+  ['youtube-channel', 'https://www.youtube.com/@Computerphile/videos', ['ytd-rich-item-renderer #video-title', 'ytd-rich-item-renderer']],
   ['reddit', 'https://www.reddit.com/r/Purdue/', []],
   ['old-reddit', 'https://old.reddit.com/r/Purdue/', []],
   ['apple', 'https://www.apple.com/shop/buy-mac/macbook-air', []],
@@ -66,16 +81,17 @@ for (const [name, at, parts] of SITES) {
       if (!took) return { fail: 'not read' };
       const tr = W.trials.get(took.id), t0 = Date.now(), first = await tr.first, page = tr.page, got = first.got && first.got.page;
       const has = got ? new Set(got.lines) : null;
-      return { id: took.id, title: guest.getTitle().slice(0, 60), url: guest.getURL().slice(0, 120), ms: Date.now() - t0, ok: first.ok, why: first.why || '', lines: page.lines.length, seen: got ? got.lines.length : 0, both: got ? Math.round(page.lines.filter((l) => has.has(l)).length / Math.max(1, page.lines.length) * 100) : 0, say: (got || page).lines.slice(0, 3).join(' | ').slice(0, 140) };
+      return { id: took.id, title: guest.getTitle().slice(0, 60), url: guest.getURL().slice(0, 120), ms: Date.now() - t0, ok: first.ok, why: first.why || '', lines: page.lines.length, seen: got ? got.lines.length : 0, miss: got ? page.lines.filter((l) => !has.has(l)).slice(0, 8).join(' | ').slice(0, 260) : '', more: got ? got.lines.filter((l) => !page.lines.includes(l)).slice(0, 5).join(' | ').slice(0, 160) : '', both: got ? Math.round(page.lines.filter((l) => has.has(l)).length / Math.max(1, page.lines.length) * 100) : 0, say: (got || page).lines.slice(0, 3).join(' | ').slice(0, 140) };
     }, [host, url]);
     out(name, r);
     if (r.fail) continue;
     const add = async (label, id) => { const g = await t.main(async (_, id) => { const g = await global.W.add(id, { every: 1440 }); return g.ok ? g.watch.id : JSON.stringify(g.why); }, id); if (typeof g === 'number') list.push({ name: name + label, id: g, looks: 0, told: [], states: [] }); else out(name + label, 'not added', g); };
+    if (name === 'amazon') out('amazon price', await t.main(async () => global.tabNow.guest.executeJavaScript(`(() => { const e = document.querySelector('#corePriceDisplay_desktop_feature_div .a-price') || document.querySelector('.a-price'); return e && [e.outerHTML.slice(0, 700), [...e.querySelectorAll('*')].map((x) => [x.className, getComputedStyle(x).display, getComputedStyle(x).position, JSON.stringify(x.getBoundingClientRect().toJSON()).slice(0, 90)].join(' '))]; })()`)));
     if (r.ok) await add('', r.id);
     for (const sel of parts) {
       const p = await t.main(async (_, sel) => {
         const nap = (ms) => new Promise((r) => setTimeout(r, ms)), { f, guest } = global.tabNow, W = global.W;
-        const at = await guest.executeJavaScript(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && /\\S/.test(x.innerText || '')); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); return new Promise((r) => setTimeout(() => { const b = e.getClientRects()[0] || e.getBoundingClientRect(); r([(b.x + Math.min(b.width / 2, 60)) / innerWidth, (b.y + b.height / 2) / innerHeight]); }, 500)); })()`);
+        const at = await guest.executeJavaScript(`(() => { const e = [...document.querySelectorAll(${JSON.stringify(sel)})].find((x) => x.getClientRects().length && /\\S/.test(x.innerText || '')); if (!e) return null; e.scrollIntoView({ block: 'center', behavior: 'instant' }); return new Promise((r) => setTimeout(() => { const w = document.createTreeWalker(e, 4); let n, b = null; while (!b && (n = w.nextNode())) { if (!/\\S/.test(n.nodeValue)) continue; const g = document.createRange(); g.selectNodeContents(n); const q = g.getBoundingClientRect(); if (q.width > 4 && q.height > 6 && getComputedStyle(n.parentElement).visibility === 'visible') { const at = document.elementFromPoint(q.x + Math.min(q.width / 2, 40), q.y + q.height / 2); if (at && e.contains(at)) b = q; } } b = b || e.getBoundingClientRect(); r([(b.x + Math.min(b.width / 2, 40)) / innerWidth, (b.y + b.height / 2) / innerHeight]); }, 500)); })()`);
         if (!at) return { none: true };
         await W.call(guest, f.ctl, { do: 'aim', a: at[0], b: at[1] });
         const took = await W.call(guest, f.ctl, { do: 'take' });

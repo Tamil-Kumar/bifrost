@@ -100,8 +100,23 @@
       if (!curEl) curEl = block(e);
     };
     const space = () => { if (cur && !/\s$/.test(cur)) cur += ' '; if (bare && !/\s$/.test(bare)) bare += ' '; };
+    // (a price in pieces, each a box of its own right next to the other: one thing all the same)
+    const joined = (e) => {
+      if (e.childElementCount < 2 || e.childElementCount > 8 || e.textContent.length > 60 || !/\d/.test(e.textContent)) return false;
+      let last = null;
+      for (const c of e.children) {
+        if (!/\S/.test(c.textContent) || tucked(c, styleOf(c))) continue;
+        const g = c.ownerDocument.createRange();
+        g.selectNodeContents(c);
+        const r = g.getBoundingClientRect();
+        if (!r.width) continue;
+        if (last && (r.left - last.right > 4 || r.left < last.left || r.top > last.bottom || r.bottom < last.top)) return false;
+        last = r;
+      }
+      return !!last;
+    };
     const block = (e) => { let n = e; for (let i = 0; i < 12 && isEl(n); i++) { const d = styleOf(n).display; if (d !== 'inline' && d !== 'contents') return n; const p = up(n); if (!isEl(p)) return n; n = p; } return n; };
-    const walk = (e, struck, hidden) => {
+    const walk = (e, struck, hidden, piece = false) => {
       if (full) return;
       const tag = e.localName;
       if (SKIP.has(tag)) return;
@@ -122,7 +137,8 @@
       }
       const d = cs.display, inline = d === 'inline' || d === 'contents' || d.startsWith('ruby'), boxed = d.startsWith('inline-');
       const button = tag === 'button' || e.getAttribute('role') === 'button';
-      const own = (!inline && !boxed) || button;   // (a button says something of its own)
+      const own = (!inline && !boxed && !piece) || button;   // (a button says something of its own)
+      const pieces = /flex|grid/.test(d) && joined(e);
       const row = d === 'table-row' && !cells;
       if (own) flush();
       else if (boxed && cur && !/\s$/.test(cur) && !(/[\d.,$\u20ac\u00a3\u00a5\u20b9]$/.test(cur) && /^\s*[\d.,%$\u20ac\u00a3\u00a5\u20b9]/.test(e.textContent || ''))) space();
@@ -141,7 +157,7 @@
         if (spoken) { if (c === spoken) add(c.textContent, e, cs, struck); if (c === spoken || c.getAttribute('aria-hidden') === 'true') continue; }
         if (row) { cell++; const n = cells.length; walk(c, struck, hidden); flush(); for (let i = n; i < cells.length; i++) cells[i].c = cell; continue; }
         if (tucked(c, styleOf(c)) && !SKIP.has(c.localName)) continue;
-        walk(c, struck, hidden);
+        walk(c, struck, hidden, pieces || (piece && d === 'block'));
       }
       if (row) {
         flush();
@@ -160,6 +176,25 @@
     if (root && root.isConnected) walk(root, false, false);
     flush();
     return { lines, at, places, plain: plain.join('\n'), els };
+  }
+
+  // A whole page, without what a shop or a paper puts beside it, other things each time: "Recommended for you", "Customers
+  // also bought", "Most read". (Not when that's most of the page: then it's what the page is.)
+  const BESIDE = /^(?:you (?:may|might) (?:also )?(?:like|love|enjoy|be interested)|you['\u2019]?ll (?:also )?love|(?:customers|people|shoppers|others|readers|viewers|guests)\b.{0,40}\b(?:also|frequently|buy|bought|viewed|loved)\b|what (?:other items|others are|customers)\b|(?:recommended|suggested|sponsored|related|trending|similar|more like this|recently viewed|keep shopping|inspired by|frequently bought|based on your|picked for you|just for you|top picks|most (?:read|popular|viewed|watched)|popular (?:right )?now|featured (?:products|items|deals)|best ?sellers|products related|explore (?:more|related)|compare (?:with )?similar|from our (?:advertisers|partners|sponsors)|advertisement|today['\u2019]?s deals|deals (?:for you|related)|more (?:from|to (?:explore|love|read|consider)|items|stories))\b)/i;
+  function whole() {
+    const r = read(document.body || document.documentElement);
+    let boxes = [];
+    for (const e of document.querySelectorAll('h2,h3,h4,h5,h6,[role="heading"]')) {
+      const t = tidy(e.textContent);
+      if (!t || t.length > 90 || !BESIDE.test(t)) continue;
+      let box = null;
+      for (let n = e.parentElement, i = 0; n && i < 7 && !/^(body|html|main|article|table|form)$/.test(n.localName); n = n.parentElement, i++) { box = n; if (n.getElementsByTagName('a').length >= 3 || tidy(n.textContent).length > t.length + 120) break; }
+      if (box && !boxes.some((b) => b.contains(box))) boxes.push(box);
+    }
+    if (!boxes.length) return r;
+    boxes = boxes.filter((b) => r.els.filter((e) => b.contains(e)).length <= r.els.length * 0.5);
+    const keep = r.els.map((e) => !boxes.some((b) => b.contains(e))), only = (l) => l.filter((_, i) => keep[i]);
+    return Object.assign(r, { lines: only(r.lines), at: only(r.at), els: only(r.els) });
   }
 
   // The pictures in a part, by where they're from (what's after a ? is often made up afresh each time).
@@ -222,9 +257,12 @@
   }
   const head = (tr) => tr.localName === 'tr' && !!tr.children.length && [...tr.children].every((c) => c.localName === 'th');
   const siblings = (e) => (e.parentElement ? [...e.parentElement.children].filter((k) => akin(k, e) && !head(k)) : [e]);
+  // (never one of several: a page's own parts, a heading; and a paragraph or a word only when it has a name)
+  const NEVER = new Set(['td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'input', 'img', 'br', 'hr', 'blockquote', 'pre', 'nav', 'header', 'footer', 'main', 'aside', 'form', 'table', 'ul', 'ol']);
+  const WORDS = new Set(['p', 'span', 'b', 'strong', 'em', 'i', 'small']);
   function itemOf(e) {
     for (let n = e, i = 0; isEl(n) && i < 10; n = n.parentElement, i++) {
-      if (!n.parentElement || n.localName === 'body' || n.localName === 'td' || n.localName === 'th') continue;
+      if (!n.parentElement || n.localName === 'body' || ((NEVER.has(n.localName) || (WORDS.has(n.localName) && ![...n.classList].some(named))) && !/^(listitem|row|article)$/.test(n.getAttribute('role') || ''))) continue;
       if (head(n)) return null;
       const like = siblings(n);
       if (like.length < (/^(tr|li|article)$/.test(n.localName) || /^(listitem|row|article)$/.test(n.getAttribute('role') || '') ? 2 : 3)) continue;
@@ -293,12 +331,16 @@
       const like = siblings(item), i = like.indexOf(item), names = called(item);
       // (a name no other here has; two of them together, if that's what it takes)
       const others = like.filter((x) => x !== item).map((x) => called(x).map(low));
+      // (nor one that has what's picked in it, and so changes with it: "Price $129.99")
+      const mine = low(d.text), whole = low(words(item)) === mine;
+      if (!whole && mine) for (let k = names.length - 1; k >= 0; k--) if (low(names[k]).includes(mine) && low(names[k]) !== mine) names.splice(k, 1);
       let key = names.find((k) => !others.some((o) => o.includes(low(k)))) || '', key2 = '';
       if (!key && names.length > 1 && !others.some((o) => o.includes(low(names[0])) && o.includes(low(names[1])))) { key = names[0]; key2 = names[1]; }
       d.item = { ways: waysTo(item.parentElement, rootOf(item)), sig: sig(item), key, key2, i, n: like.length, path: pathIn(item, e) };
       // (the first of a list, itself or by its name: what's new comes above it)
       d.item.all = !!key && low(words(item)) === low(key);
-      d.item.top = i === 0 && !!key && (item === e || low(d.text).includes(low(key)));
+      d.item.top = i === 0 && !!key && (item === e || !d.text || low(d.text).includes(low(key)));
+      if (d.item.top) d.item.known = like.slice(0, 10).map((x) => called(x)[0]).filter(Boolean);
     }
     // (what it's in, for what's there in its place once it's gone)
     const around = [];
@@ -353,11 +395,14 @@
             if (by[0] && by[0][0] >= 0.7 && (!by[1] || by[0][0] - by[1][0] >= 0.08) && (list[it.i] === by[0][1] || list.length !== it.n)) { to = by[0][1]; sure = 0.8; }
           }
           if (!to) {
-            // (called something a little different now: "Homework 5 (revised)")
-            const near = list.map((x) => [Math.max(0, ...called(x).map((c) => alike(c, it.key))), x]).sort((a, b) => b[0] - a[0])[0];
+            // (called something a little different now: "Homework 5 (revised)". Not another that was there with it)
+            const others = (it.known || []).map(low), near = list.filter((x) => !called(x).some((c) => others.includes(low(c)))).map((x) => [Math.max(0, ...called(x).map((c) => alike(c, it.key))), x]).sort((a, b) => b[0] - a[0])[0];
             if (near && near[0] >= 0.8 && !/\d/.test(it.key)) { to = near[1]; sure = 0.8; }
           }
-          if (!to) return { gone: true, top: list[0], first: !!it.top };
+          if (!to) {
+            for (const w of d.steps[d.steps.length - 1].ways) if (/^[#[]/.test(w) && !w.includes(':nth-of-type')) { const l = all(root, w); if (l.length === 1 && !d.item.all) return { e: l[0], sure: 0.7, top: null, first: false }; }
+            return { gone: true, top: list[0], first: !!it.top };
+          }
         } else to = list[it.i] || null;
         if (to) {
           const e = it.path ? all(to, it.path)[0] || null : to;
@@ -507,11 +552,11 @@
     },
     size: () => [innerWidth, innerHeight],
     type: () => document.contentType || 'text/html',
-    page: () => { const r = read(document.body || document.documentElement); return Object.assign(out(r), { url: location.href, title: document.title }); },
+    page: () => { const r = whole(); return Object.assign(out(r), { url: location.href, title: document.title }); },
     // Whether it's ready to be read: how much there is so far, and each of the parts (0: not there). What ticks on by itself
     // (a clock, a countdown) isn't waited for.
     ready: (ds) => {
-      const page = read(document.body || document.documentElement), had = new Map();
+      const page = ds ? read(document.body || document.documentElement) : whole(), had = new Map();
       for (const l of ticks.last || []) had.set(l, (had.get(l) || 0) + 1);
       if (ticks.last && document.readyState === 'complete') page.lines.forEach((l, i) => {
         const n = had.get(l);
@@ -530,13 +575,14 @@
     look: (ds, calm) => {
       if (calm) return new Promise((done) => requestIdleCallback(() => done(api.look(ds)), { timeout: 1500 }));
       // (of a page only parts of which are watched, enough to tell it's that page)
-      const page = Object.assign(out(read(document.body || document.documentElement, ds ? 400 : MOST)), { url: location.href, title: document.title });
+      const page = Object.assign(out(ds ? read(document.body || document.documentElement, 400) : whole()), { url: location.href, title: document.title });
       const got = { url: page.url, title: page.title, password: all(document, 'input[type="password"]').some((e) => e.getClientRects().length > 0), page: { lines: page.lines, at: page.at, places: page.places } };
       got.reads = (ds || []).map((d) => {
         const f = find(d), r = { near: nearby(d) };
         if (f && f.e) r.part = Object.assign(partOf(f.e), { sure: f.sure });
         else if (f && f.gone) r.gone = true;
-        if (f && f.first && f.top) r.top = tidy(read(f.top).lines.join(' ').replace(/[\t\u0001]/g, ' ')).slice(0, 300);
+        // (another above it now: what that is, and the part of it that was picked)
+        if (f && f.first && f.top) { const e = d.item.path ? all(f.top, d.item.path)[0] : f.top; r.top = { text: tidy(read(f.top).lines.join(' ').replace(/[\t\u0001]/g, ' ')).slice(0, 300), key: called(f.top)[0] || '', snap: e ? partOf(e) : null }; }
         return r;
       });
       got.moving = moving().slice(0, 40).map(({ text, place, after }) => ({ text, place, after }));

@@ -24,7 +24,7 @@
   // ("3h" on its own, or between dots, is how long ago)
   const BARE = /(^|[·•|] ?)\d+ ?(?:s|m|min|h|hr|d|w|mo|y)(?= ?(?:[·•|]|$))/g;
   const CLOCK = '\\d{1,2}:\\d{2}(?::\\d{2})?(?: ?[ap]\\.?m\\b\\.?)?';
-  const DAYS = new RegExp(`\\b(?:today|yesterday|tomorrow|tonight)\\b(?:,? (?:at )?(?:${CLOCK}|\\d{1,2} ?[ap]\\.?m\\b\\.?))?`, 'g');
+  const DAYS = new RegExp(`\\b(?:today|yesterday|tomorrow|tonight)\\b(?:,? (?:at )?(?:${CLOCK}|\\d{1,2} ?[ap]\\.?m\\b\\.?))?|\\bas soon as (?:${CLOCK}|\\d{1,2} ?[ap]m\\b|\\d+ ?(?:min|hour|hr)(?:ute)?s?\\b)`, 'g');
   const MONTH = '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?';
   const WEEKDAY = '(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?';
   const DATE = new RegExp(`\\b(?:${WEEKDAY},? )?(?:${MONTH} \\d{1,2}(?:st|nd|rd|th)?(?:,? \\d{4})?|\\d{1,2}(?:st|nd|rd|th)? ${MONTH}(?:,? \\d{4})?|\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/.]\\d{1,2}[/.]\\d{2,4}|\\d{1,2}/\\d{1,2})(?:,?(?: at| t|t)? ?${CLOCK})?|\\b${WEEKDAY}(?:,? (?:at )?${CLOCK})`, 'g');
@@ -79,10 +79,30 @@
     return s === n ? s : s.replace(new RegExp(`\\b${WEEKDAY}\\b,? ?(?=${T})`, 'g'), '');
   }
 
+  // A line that only says when the page was last made ("Last update: 10:45 am EST Dec 28, 2026"): it says so, or it's a time
+  // that's just been. (Not a date to come, or long gone; nor one later today: that's when something starts.)
+  const HOURS = { est: -5, edt: -4, cst: -6, cdt: -5, mst: -7, mdt: -6, pst: -8, pdt: -7, et: 0, ct: 0, mt: 0, pt: 0, utc: 0, gmt: 0, bst: 1, cet: 1, cest: 2, ist: 5.5 };
+  const ZONE = new RegExp(`\\b(${Object.keys(HOURS).join('|')})\\b`), SAYS_SO = /\b(?:last|latest|updated?|refreshed|modified|changed|generated|published|observed|issued|reported|retrieved|checked|as of|current)\b/;
+  const WHEN_WORDS = /\b(?:last|latest|updated?|updates?|refreshed|modified|changed|generated|published|posted|observed|issued|reported|retrieved|checked|current|local|page|data|as|of|at|on|time|date|the|was|were|is)\b/g;
+  function stamp(n, at) {
+    const today = clockless(n, at);
+    let s = clockless(today, at - 864e5);
+    if (has(DATE, s)) return false;
+    const yesterday = today === n && s !== n;
+    const m = /\b(\d{1,2}):(\d{2})(?::\d{2})?(?: ?([ap])\.?m\b)?/.exec(n), dated = s !== n || has(DAYS, n);
+    s = s.replace(DAYS, T).replace(new RegExp(CLOCK, 'g'), T);
+    if (!s.includes(T) || /[\p{L}\d]/u.test(s.replace(ZONE, '').replace(new RegExp(`\\b${WEEKDAY}\\b`, 'g'), '').replace(WHEN_WORDS, ''))) return false;
+    if (SAYS_SO.test(n) || yesterday) return true;
+    if (!m || !dated) return false;
+    const z = ZONE.exec(n), d = new Date(at), shift = z && HOURS[z[1]] ? HOURS[z[1]] * 60 : z && /^(?:utc|gmt)$/.test(z[1]) ? 0 : -d.getTimezoneOffset();
+    const now = (((d.getUTCHours() * 60 + d.getUTCMinutes() + shift) % 1440) + 1440) % 1440, then = ((Number(m[1]) % (m[3] ? 12 : 24)) + (m[3] === 'p' ? 12 : 0)) * 60 + Number(m[2]);
+    return then - now <= 10;
+  }
+
   // What only counts who came by: views, likes, comments. (Not what there is of something: seats, tickets, results.)
-  const COUNTED = "(?:views?|viewers?|viewing|watching|watchers?|likes?|dislikes?|loves?|reactions?|followers?|following|subscribers?|members?|online|users?|visitors?|visits?|hits|reads?|comments?|replies|answers?|shares?|reposts?|retweets?|quotes?|saves?|saved|favou?rites?|stars?|forks?|votes?|upvotes?|downvotes?|downloads?|plays?|streams?|ratings?|reviews?|sold|bought|claps?|listeners?|listening|people (?:are |have )?(?:viewing|watching|looking|here|online|bought|interested|added)[a-z ]*)";
+  const COUNTED = "(?:views?|viewers?|viewing|watching|watchers?|likes?|dislikes?|loves?|reactions?|followers?|following|subscribers?|members?|online|users?|visitors?|visits?|hits|reads?|comments?|replies|answers?|editors?|shares?|reposts?|retweets?|quotes?|saves?|saved|favou?rites?|stars?|forks?|votes?|upvotes?|downvotes?|downloads?|plays?|streams?|ratings?|reviews?|sold|bought|claps?|listeners?|listening|people (?:are |have )?(?:viewing|watching|looking|here|online|bought|interested|added)[a-z ]*)";
   const HOW_MANY = '\\d[\\d.,]*\\+? ?(?:[kmb]\\b|thousand|million|billion)?\\+?';
-  const COUNT = new RegExp(`\\b${HOW_MANY}(?: [a-z]+)? ${COUNTED}\\b|\\b${COUNTED} ?[:(]? ?${HOW_MANY}\\)?|\\(${HOW_MANY}\\)`, 'g');
+  const COUNT = new RegExp(`\\b\\d+ points? (?=by\\b)|\\b${HOW_MANY} people's carts\\b|\\b${HOW_MANY}(?: [a-z]+)? ${COUNTED}\\b|\\b${COUNTED} ?[:(]? ?${HOW_MANY}\\)?|\\(${HOW_MANY}\\)`, 'g');
   const countless = (n) => n.replace(/^\d+(?:\.\d+)? ?[kmb]$/, N).replace(COUNT, N).replace(SECONDS, T);
 
   // What kind of line it is: its words, with any number, age, date or made-up code for the ones in it.
@@ -107,13 +127,39 @@
   function same(a, b, { page = false, ta = 0, tb = 0 } = {}) {
     const x = norm(a), y = norm(b);
     if (x === y) return true;
+    // (another time for something still to come isn't its age)
+    if (ta && tb) { const u = whenIs(x, ta), v = whenIs(y, tb); if (u.length === v.length && u.some((t, i) => t !== v[i] && (t > ta + 6e5 || v[i] > tb + 6e5))) return false; }
     let p = ageless(x), q = ageless(y);
     if (p === q) return true;
     if ((relative(x) || relative(y)) && ageless(x, true) === ageless(y, true)) return true;
     if (ranOn(p, q, ta && tb ? tb - ta : null)) return true;
     if (ta && tb) { p = clockless(p, ta); q = clockless(q, tb); if (p === q && p.includes(T)) return true; }
-    if (page) { p = countless(p); q = countless(q); if (p === q) return true; }
+    if (page) {
+      p = countless(p); q = countless(q);
+      if (p === q || (ta && tb && stamp(x, ta) && stamp(y, tb)) || drifted(p, q)) return true;
+    }
     return false;
+  }
+  // Tens of thousands of something, and a few more now; or a search that finds one or two others.
+  function drifted(a, b) {
+    const big = /\b\d{1,3}(?:,\d{3})+\b/g, some = /\b(\d+)(?=\+? (?:results?|items?|products?|listings?|matches|jobs?)\b)/g;
+    for (const [re, least, by] of [[big, 1e4, 0.01], [some, 50, 0.05]]) {
+      const x = a.match(re), y = b.match(re);
+      if (!x || !y || x.length !== y.length || a.replace(re, N) !== b.replace(re, N)) continue;
+      if (x.every((s, i) => { const u = Number(s.replace(/,/g, '')), v = Number(y[i].replace(/,/g, '')); return u === v || (u >= least && v >= least && Math.abs(u - v) <= u * by); })) return true;
+    }
+    return false;
+  }
+
+  // "Today at 2:00 PM", "tomorrow, 5 pm": when that is.
+  const DAY_AND_TIME = /\b(today|tonight|tomorrow|yesterday)\b,? (?:at )?(\d{1,2})(?::(\d{2}))? ?(?:([ap])\.?m\b)?/g;
+  function whenIs(n, at) {
+    return [...n.matchAll(DAY_AND_TIME)].filter((m) => m[3] || m[4]).map(([, day, h, m, ap]) => {
+      const d = new Date(at);
+      d.setDate(d.getDate() + (day === 'tomorrow' ? 1 : day === 'yesterday' ? -1 : 0));
+      d.setHours((Number(h) % (ap ? 12 : 24)) + (ap === 'p' ? 12 : 0), Number(m || 0), 0, 0);
+      return d.getTime();
+    });
   }
 
   // A part, or a page, as a number: the same as the page works out for itself (preload/watch.js).
@@ -161,11 +207,11 @@
       const from = at + x.index, to = from + x[0].length, lead = t.slice(0, from), rest = t.slice(to), of = rest.replace(/^ ?(?:\/|of|out of) ?[\d.,]+/, '');
       at = to;
       // (how many of something, or how much; not a course, a room, a year, a time, or a thing's own number)
-      const likely = (/%$/.test(x[0]) || /^\+? ?(?:[a-z]+ )?(?:left|available|seats?|spots?|tickets?|in stock|remaining|open|items?|results?|points?|pts|\p{L}{3,})/iu.test(of) ? 2 : 0) + (of !== rest ? 0.5 : 0) + (/[:=]\s*$/.test(lead) ? 1 : 0)
+      const likely = (/%$/.test(x[0]) || /^\+? ?(?:[a-z]+ )?(?:left|available|seats?|spots?|tickets?|in stock|remaining|open|items?|results?|points?|pts|\p{L}{3,})/iu.test(of) ? 2 : 0) + (of !== rest ? 0.5 : 0) + (/(?:^|[^\d])[:=]\s*$/.test(lead) ? 1 : 0)
         - (/\b[A-Z]{2,5}[ -]?$|#\s*$|\bno\.? ?$|\p{L}$/u.test(lead) ? 3 : 0) - (/\p{L}\s*$/u.test(lead) ? 1 : 0) - (/^:\d|^\p{L}{1,2}\b/u.test(rest) || /\d:$/.test(lead) ? 2 : 0) - (/^(?:19|20)\d\d$/.test(x[0].trim()) ? 2 : 0);
       if (likely > most) { most = likely; p = x[0]; }
     }
-    const v = p == null ? null : toNumber(p);
+    const v = p == null || most <= -2 ? null : toNumber(p);
     return v == null ? null : { v, s: p.trim().replace(/[.,]+$/, ''), money: false };
   }
 
@@ -242,6 +288,8 @@
       const own = b.lines[j];
       for (let k = j - 1; k >= 0 && k >= j - 2; k--) {
         const t = b.lines[k];
+        // (past another number that's new too: the old price, before this one)
+        if (!kept[k] && !(t.length <= 24 && /\d/.test(t))) return '';
         if (!kept[k] || /(^|>)h[12]\b[^>]*$/.test(placeOf(b, k))) continue;
         return t.length <= 32 && !t.includes('\t') && !/[.!?]$/.test(t) && !/\d/.test(t) && own.length <= 60 && own.split(/\s+/).length <= 5 && (/:$/.test(t) || (placeOf(b, k).split('>').slice(0, -1).join('>') === placeOf(b, j).split('>').slice(0, -1).join('>') && t.split(/\s+/).length <= 4)) ? t.replace(/\s*:$/, '') : '';
       }
