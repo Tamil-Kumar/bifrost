@@ -1,5 +1,6 @@
-// Bifrost — History: every visit, grouped by day, searchable, with bulk delete.
-import { boot, wb, h, icon, faviconEl, displayUrl, hostOf, debounce, showMenu, confirmDialog, toast, openUrl, command, timeAgo } from '/_/common/page.js';
+// Bifrost — History: every visit, grouped by day, searchable, with bulk delete; and your tabs as they were (tabs.js).
+import { boot, wb, h, icon, faviconEl, displayUrl, hostOf, debounce, showMenu, confirmDialog, toast, openUrl, command, timeAgo, copyLink, segmented } from '/_/common/page.js';
+import * as Then from './tabs.js';
 
 const PAGE = 150;
 let rows = [];          // loaded visits
@@ -7,16 +8,11 @@ let before = null;      // paging cursor
 let loading = false;
 let done = false;
 const selected = new Set();
-let list, search, bulk, countEl, remote;
+let list, search, bulk, countEl, remote, clear, tabs, seg;
+let view = 'pages';   // or 'tabs'
 let devices = new Map();   // sync: computer id → name (visits from your other computers say where they were)
 
-function dayLabel(ts) {
-  const d = new Date(ts), now = new Date();
-  const start = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
-  const diff = Math.round((start(now) - start(d)) / 86400000);
-  const date = d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
-  return diff === 0 ? 'Today · ' + date : diff === 1 ? 'Yesterday · ' + date : date;
-}
+const { dayLabel } = Then;
 
 function build() {
   search = h('input.field', { type: 'search', placeholder: 'Search history', spellcheck: 'false', autofocus: true });
@@ -26,17 +22,33 @@ function build() {
     h('button.btn.small.danger', { type: 'button', onclick: removeSelected }, icon('trash'), 'Remove'));
   list = h('div.hist');
   remote = h('div.hist.remote', { hidden: true });
+  tabs = Then.build();
+  tabs.hidden = true;
+  seg = segmented([['pages', 'Pages', icon('clock')], ['tabs', 'Tabs', icon('layers')]], view, (v) => { history.replaceState(null, '', v === 'tabs' ? '#tabs' : '#'); show(v); });
+  clear = h('button.btn', { type: 'button', onclick: () => command('openSettings', { section: 'clear' }) }, icon('trash'), 'Clear browsing data…');
   document.body.append(h('div.pg', null,
     h('header.pg-head', null,
       h('h1.pg-title', null, h('span.pg-ico', null, icon('clock')), 'History'),
+      seg,
       h('div.pg-spacer'),
       bulk,
       h('label.pg-search', null, icon('search'), search),
-      h('button.btn', { type: 'button', onclick: () => command('openSettings', { section: 'clear' }) }, icon('trash'), 'Clear browsing data…')),
+      clear),
     remote,
-    list));
-  search.addEventListener('input', debounce(() => { reload(); drawRemote(); }, 150));
-  window.addEventListener('scroll', () => { if (window.innerHeight + window.scrollY > document.body.scrollHeight - 600) more(); }, { passive: true });
+    list,
+    tabs));
+  search.addEventListener('input', debounce(() => { if (view === 'tabs') Then.find(search.value); else { reload(); drawRemote(); } }, 150));
+  window.addEventListener('scroll', () => { if (view === 'pages' && window.innerHeight + window.scrollY > document.body.scrollHeight - 600) more(); }, { passive: true });
+}
+
+// The pages you visited, or the tabs you had.
+function show(v) {
+  view = v;
+  const t = v === 'tabs';
+  seg.choose(v);
+  tabs.hidden = !t; list.hidden = t; bulk.hidden = t || !selected.size;
+  search.placeholder = t ? 'Search the tabs you had' : 'Search history';
+  if (t) { remote.hidden = true; Then.find(search.value); } else { drawRemote(); reload(); }
 }
 
 async function reload() {
@@ -56,7 +68,7 @@ async function more(reset = false) {
 }
 
 function render() {
-  bulk.hidden = !selected.size;
+  bulk.hidden = !selected.size || view === 'tabs';
   countEl.textContent = selected.size + ' selected';
   if (!rows.length) {
     list.replaceChildren(h('div.empty-state', null, icon('clock'), h('div', null, search.value ? 'Nothing in your history matches.' : 'Pages you visit show up here.')));
@@ -88,7 +100,7 @@ function item(v) {
     showMenu([
       { label: 'Open in new tab', icon: 'plus', action: () => openUrl(v.url, { background: true }) },
       { label: 'Open in new window', icon: 'window', action: () => openUrl(v.url, { newWindow: true }) },
-      { label: 'Copy link', icon: 'link', action: () => navigator.clipboard.writeText(v.url) },
+      { label: 'Copy link', icon: 'link', action: () => copyLink(v.url) },
       '-',
       { label: 'More from this site', icon: 'search', action: () => { search.value = hostOf(v.url).replace(/^www\./, ''); reload(); } },
       { label: 'Remove this visit', icon: 'close', action: async () => { await wb.invoke('history:delete-visit', v.id); reload(); } },
@@ -110,9 +122,9 @@ async function removeSelected() {
 let remoteTabs = [];
 const collapsed = new Set();
 function drawRemote() {
-  const show = remoteTabs.length && !search.value.trim();
-  remote.hidden = !show;
-  if (!show) return;
+  const any = remoteTabs.length && !search.value.trim() && view === 'pages';
+  remote.hidden = !any;
+  if (!any) return;
   remote.replaceChildren(h('div.card-title.day', null, 'Tabs on your other computers'), ...remoteTabs.map((d) => {
     const tabs = d.windows.flatMap((w) => w.tabs);
     const open = !collapsed.has(d.id);
@@ -128,7 +140,7 @@ function drawRemote() {
         showMenu([
           { label: 'Open in new tab', icon: 'plus', action: () => openUrl(t.url, { background: true }) },
           { label: 'Open in new window', icon: 'window', action: () => openUrl(t.url, { newWindow: true }) },
-          { label: 'Copy link', icon: 'link', action: () => navigator.clipboard.writeText(t.url) },
+          { label: 'Copy link', icon: 'link', action: () => copyLink(t.url) },
         ], { x: e.clientX, y: e.clientY });
       });
       return row;
@@ -146,7 +158,9 @@ async function loadRemote() {
 await boot({ title: 'History' });
 build();
 await loadRemote();
-await reload();
-wb.on('history-changed', debounce(() => { if (!selected.size) reload(); }, 400));
-wb.on('sync-changed', debounce(async () => { await loadRemote(); if (!selected.size) render(); }, 300));
+if (location.hash === '#tabs') show('tabs'); else await reload();
+window.addEventListener('hashchange', () => { const v = location.hash === '#tabs' ? 'tabs' : 'pages'; if (v !== view) show(v); });
+wb.on('tab-history-changed', debounce(() => { if (view === 'tabs') Then.refresh(); }, 300));
+wb.on('history-changed', debounce(() => { if (view === 'pages' && !selected.size) reload(); }, 400));
+wb.on('sync-changed', debounce(async () => { await loadRemote(); if (view === 'pages' && !selected.size) render(); }, 300));
 search.focus();

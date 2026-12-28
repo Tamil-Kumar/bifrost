@@ -308,6 +308,10 @@ export function isEditingChord(e) {
 
 export function stop(e) { e.preventDefault(); e.stopPropagation(); }
 
+// What takes the tracking out of an address (shared/links.js), read the first time one's copied.
+let links = null;
+export const linkCleaner = () => (links = links || import('/_/shared/links.js').then(() => window.WBLinks));
+
 export async function copyText(text) {
   try { await navigator.clipboard.writeText(String(text)); return true; } catch { /* not focused */ }
   const ta = h('textarea', { style: { position: 'fixed', opacity: '0', pointerEvents: 'none' } });

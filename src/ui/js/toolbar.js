@@ -7,6 +7,7 @@ import { showMenu } from './menus.js';
 import * as V from './views.js';
 import * as T from './tabs.js';
 import * as Omni from './omnibox.js';
+import * as Speed from './speed.js';
 import * as Tr from '/_/common/translate.js';
 
 const wb = window.wb;
@@ -68,16 +69,18 @@ const ITEMS = {
     const readerB = h('button.addr-btn.readerb', { type: 'button', title: tip('Reader view', 'readerMode'), hidden: true, onclick: () => emit('command', 'readerMode') }, icon('reader'));
     // Shown on pages in another language than yours (and on translated ones, to go back); right-click
     // for another language or to stop offering for this one.
+    // On pages with a video or sound: how fast it plays (speed.js), said when it isn't the usual.
+    const speedB = h('button.addr-btn.speedb', { type: 'button', hidden: true, 'aria-haspopup': 'dialog', onclick: (e) => Speed.open(activeTab(), e.currentTarget), oncontextmenu: (e) => { e.preventDefault(); Speed.step(activeTab(), 0); } }, icon('gauge'), h('span'));
     const translateB = h('button.addr-btn.translateb', { type: 'button', hidden: true, onclick: () => emit('command', 'translatePage'), oncontextmenu: (e) => { e.preventDefault(); translateMenu(e.currentTarget); } }, icon('translate'));
     // The site's permissions (notifications, camera, location…): what it may do, changed right here. A
     // shield at the start of the address bar (as in Firefox), and of the title pill with the compact
     // toolbar; it stands out when the page was just refused something.
     const shield = (cls) => h('button.' + cls + '.permsb', { type: 'button', title: 'Site permissions', 'aria-label': 'Site permissions', hidden: true, onclick: (e) => emit('site-permissions', e.currentTarget) }, icon('shield'));
     const permsB = shield('addr-btn');
-    for (const b of [zoom, star, splitB, readerB, translateB, permsB]) b.addEventListener('mousedown', (e) => e.preventDefault());
-    actions.append(translateB, readerB, zoom, splitB, star);
+    for (const b of [zoom, star, splitB, readerB, translateB, speedB, permsB]) b.addEventListener('mousedown', (e) => e.preventDefault());
+    actions.append(translateB, readerB, zoom, splitB, speedB, star);
     root.prepend(permsB);
-    btn.zoom = zoom; btn.star = star; btn.readerB = readerB; btn.translateB = translateB; btn.permsB = permsB;
+    btn.zoom = zoom; btn.star = star; btn.readerB = readerB; btn.translateB = translateB; btn.speedB = speedB; btn.permsB = permsB;
     // The compact toolbar's title pill: the shield, and the page (click to edit the address).
     const pillPerms = shield('pill-perms');
     pillMain = h('button.pill-main', { type: 'button', title: tip('Edit the address', 'focusAddress'), onclick: () => emit('command', 'focusAddress') });
@@ -366,6 +369,7 @@ export function update() {
     btn.zoom.textContent = Math.round(Math.pow(1.2, z) * 100) + '%';
   }
   if (btn.readerB) btn.readerB.hidden = !t || !/^https?:/i.test(url);
+  updateSpeed(t);
   updatePermsButton(t, url);
   if (btn.translateB) {
     const translated = !!t && Tr.isTranslated(url);
@@ -381,6 +385,20 @@ export function update() {
       t && !isNewTab(url) && !isInternal(url) && t.title ? h('span.pill-title', null, t.title) : '');
   }
   Omni.refresh();
+}
+
+// The speed button. (Its speed is what plays: a site's own too, or an extension's.)
+function updateSpeed(t = activeTab()) {
+  const b = btn.speedB;
+  if (!b) return;
+  const o = setting('media.speed.enabled') ? Speed.of(t) : null, r = o ? o.rate : 1;
+  b.hidden = !o;
+  if (!o) return;
+  const said = Math.abs(r - 1) < 0.005 ? '' : window.WBDefaults.speedText(r);
+  if (b.lastChild.textContent !== said) b.lastChild.textContent = said;
+  b.classList.toggle('on', !!said);
+  b.title = said ? `Playing at ${said}. Right-click for normal speed` : tip('Speed', 'speed');
+  b.setAttribute('aria-label', said ? `Speed: ${said}` : 'Speed');
 }
 
 // The permissions shield (address bar and title pill): on web pages. When the page was just refused
@@ -449,6 +467,7 @@ export function bump(id) {
 export function init() {
   build();
   on('active', () => update());
+  on('speed', () => updateSpeed());
   on('workspace', () => update());
   on('tab', (t, patch) => {
     if (t !== activeTab()) return;

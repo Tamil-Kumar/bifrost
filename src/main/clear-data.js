@@ -20,6 +20,7 @@ async function clear(what, since = 0, { local = false } = {}) {
   }
   if (what.cache) {
     await ses.clearCache();
+    await require('electron').session.defaultSession.clearCache();   // (Bifrost's windows' own: the sites' icons in them)
     await ses.clearCodeCaches({}).catch(() => {});
     await ses.clearHostResolverCache().catch(() => {});
     if (!since) ctx.db.clearSiteIcons();

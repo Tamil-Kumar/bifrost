@@ -8,6 +8,8 @@ class SessionStore {
   constructor(dir) {
     this.file = path.join(dir, 'session.json');
     this.state = this.read() || { version: 1, windows: {} };
+    // (as it was when Bifrost last ran, for tab-history.js: this one starts on its own from here)
+    this.before = Object.values(this.state.windows).map((w) => ({ ui: w.ui, savedAt: w.savedAt }));
     this.timer = null;
   }
 
@@ -33,6 +35,7 @@ class SessionStore {
     const prev = this.state.windows[key] || {};
     this.state.windows[key] = Object.assign(prev, extra, { ui, savedAt: Date.now() });
     this.writeSoon();
+    if (this.onSave) this.onSave();
   }
 
   touch(key) {
@@ -42,6 +45,7 @@ class SessionStore {
   removeWindow(key) {
     delete this.state.windows[key];
     this.writeSoon();
+    if (this.onSave) this.onSave();
   }
 
   clear() { this.state.windows = {}; this.writeNow(); }

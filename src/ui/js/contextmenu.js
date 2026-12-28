@@ -1,12 +1,14 @@
 // Bifrost browser UI — the right-click menu for pages (links, images, media, text, editing).
 import { S, emit, tabByWc, accelFor, setting } from './state.js';
-import { copyText } from './util.js';
+import { copyText, linkCleaner } from './util.js';
 import { showMenu } from './menus.js';
 import { toast } from './prompts.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
 import { panelWebview } from './panels.js';
 import * as Peek from './peek.js';
+import { copyLink, linkItems } from './links.js';
+import * as Speed from './speed.js';
 import * as Tr from '/_/common/translate.js';
 
 const wb = window.wb;
@@ -99,7 +101,7 @@ function panelMenu(wv, p) {
     items.push(
       /^(https?|ftp):/i.test(link) ? { label: 'Open link in new tab', icon: 'plus', action: () => T.openTab({ url: link, active: !!setting('tabs.switchToNewTabs') }) } : null,
       web && /^https?:/i.test(link) ? { label: 'Open link here', icon: 'sidebar', action: () => wv.loadURL(link) } : null,
-      { label: 'Copy link address', icon: 'link', action: () => copyText(link) }, '-');
+      ...linkItems(link, 'Copy link address', copyText), '-');
   }
   if (web && (p.mediaType === 'image' || p.hasImageContents) && /^(https?|data):/i.test(src)) {
     items.push({ label: 'Open image in new tab', icon: 'external', action: () => T.openTab({ url: src, active: false }) }, { label: 'Copy image address', icon: 'link', action: () => copyText(src) }, '-');
@@ -127,7 +129,7 @@ function panelMenu(wv, p) {
       { label: 'Reload', icon: 'reload', action: () => wv.reload() },
       '-',
       { label: 'Open page in new tab', icon: 'external', disabled: !/^https?:/i.test(url), action: () => T.openTab({ url, active: true }) },
-      { label: 'Copy page address', icon: 'link', disabled: !url, action: () => copyText(url) });
+      { label: 'Copy page address', icon: 'link', disabled: !url, action: () => copyLink(url, '') });
   } else {
     items.push({ label: 'Reload', icon: 'reload', action: () => wv.reload() });
   }
@@ -137,6 +139,8 @@ function panelMenu(wv, p) {
 }
 
 export function showPageMenu(p) {
+  // (on a link: what cleans one is read first, the first time)
+  if (p.linkURL && !window.WBLinks && !p.waited) { p.waited = true; linkCleaner().catch(() => {}).then(() => showPageMenu(p)); return; }
   const tab = tabByWc(p.wcId);
   if (!tab || !tab.wv) {
     const wv = panelWebview(p.wcId);
@@ -168,7 +172,7 @@ export function showPageMenu(p) {
       { label: 'Open link in new window', icon: 'window', action: () => T.openUrl(link, { where: 'window' }) },
       S.isPrivate ? null : { label: 'Open link in private window', icon: 'mask', action: () => T.openUrl(link, { where: 'private' }) },
       '-',
-      { label: 'Copy link address', icon: 'link', action: () => copy(tab, link) },
+      ...linkItems(link, 'Copy link address', (text) => copy(tab, text)),
       p.linkText && p.linkText.trim() ? { label: 'Copy link text', action: () => copy(tab, p.linkText.trim()) } : null,
       /^(https?|ftp|data):/i.test(link) ? { label: 'Save link as…', icon: 'download', action: () => V.guest(tab, 'download', { url: link }) } : null,
       '-');
@@ -186,6 +190,7 @@ export function showPageMenu(p) {
 
   if ((video || audio) && src) {
     items.push(
+      Speed.of(tab) && setting('media.speed.enabled') ? { label: 'Speed', icon: 'gauge', submenu: () => Speed.menu(tab) } : null,
       video ? { label: 'Picture-in-picture', icon: 'pip', action: () => V.guest(tab, 'pip') } : null,
       /^https?:/i.test(src) ? { label: `Save ${video ? 'video' : 'audio'} as…`, icon: 'download', action: () => V.guest(tab, 'download', { url: src }) } : null,
       /^https?:/i.test(src) ? { label: `Copy ${video ? 'video' : 'audio'} address`, icon: 'link', action: () => copy(tab, src) } : null,
@@ -227,10 +232,10 @@ export function showPageMenu(p) {
       { label: 'Reload', icon: 'reload', accel: accelFor('reload'), action: () => V.reload(tab) },
       '-',
       { label: 'Bookmark this page', icon: 'star', accel: accelFor('bookmarkPage'), action: cmd('bookmarkPage') },
-      { label: 'Copy page address', icon: 'link', action: () => copy(tab, tab.url, 'Address copied') },
+      { label: 'Copy page address', icon: 'link', action: () => copyLink(tab.url, 'Address copied', (text) => copy(tab, text)) },
       { label: 'Save page as…', icon: 'save', accel: accelFor('savePage'), action: cmd('savePage') },
       { label: 'Print…', icon: 'print', accel: accelFor('print'), action: cmd('print') },
-      { label: 'Take a screenshot', icon: 'camera', accel: accelFor('screenshot'), action: cmd('screenshot') },
+      { label: 'Take a screenshot…', icon: 'camera', accel: accelFor('screenshot'), action: cmd('screenshot') },
       /^https?:/i.test(tab.url) ? { label: 'Reader view', icon: 'reader', accel: accelFor('readerMode'), action: cmd('readerMode') } : null,
       Tr.isTranslated(tab.url) ? { label: 'Show the original page', icon: 'translate', action: cmd('translatePage', { wcId: tab.wcId }) }
         : Tr.canTranslate(tab.url) ? { label: `Translate into ${Tr.languageName(targetLanguage())}`, icon: 'translate', accel: accelFor('translatePage'), action: cmd('translatePage', { wcId: tab.wcId }) } : null,

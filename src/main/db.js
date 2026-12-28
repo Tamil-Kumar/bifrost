@@ -15,7 +15,7 @@ process.emitWarning = function (w, ...rest) {
 };
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const ROOT = 1, BAR = 2, OTHER = 3, MOBILE = 4;
 // A bookmark's lasting id, the same on every computer it syncs to (the fixed folders use their role).
 const newGuid = () => crypto.randomBytes(9).toString('base64url');
@@ -113,6 +113,12 @@ class Database extends EventEmitter {
         if (!cols('visits').has('source')) this.db.exec("ALTER TABLE visits ADD COLUMN source TEXT NOT NULL DEFAULT ''");
         this.db.exec('CREATE INDEX IF NOT EXISTS visits_source ON visits(source, time)');
       });
+    }
+    if (v < 6) {
+      // Your tabs as they were, from time to time (tab-history.js): each time's layout, and the pages in them.
+      this.db.exec(`CREATE TABLE IF NOT EXISTS tab_pages (id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL DEFAULT '', favicon TEXT NOT NULL DEFAULT '');
+        CREATE TABLE IF NOT EXISTS tab_states (id INTEGER PRIMARY KEY, time INTEGER NOT NULL, sig TEXT NOT NULL, tabs INTEGER NOT NULL, layout TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS tab_states_time ON tab_states(time DESC);`);
     }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }

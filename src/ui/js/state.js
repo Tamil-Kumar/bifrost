@@ -98,6 +98,7 @@ export function makeTab(p = {}) {
     loading: false,
     crashed: null,
     error: null,
+    speed: p.speed || null,           // how fast what's in it plays, when that's its own (speed.js)
     history: p.history || null,       // { entries: [{url,title}], index } for restoring
     lastActive: p.lastActive || 0,
     created: Date.now(),
@@ -326,7 +327,7 @@ export function serialize() {
     workspaces: S.workspaces.map((w) => ({ id: w.id, name: w.name, icon: w.icon, color: w.color, activeTabId: w.activeTabId })),
     tabs: S.tabs.filter((t) => !t.transient).map((t) => ({
       id: t.id, workspaceId: t.workspaceId, url: t.url, title: (t.title || '').slice(0, 300), favicon: (t.favicon || '').length < 2048 ? t.favicon : '',
-      pinned: t.pinned, groupId: t.groupId, splitId: t.splitId, muted: t.muted, lastActive: t.lastActive, history: cleanHistory(t.history),
+      pinned: t.pinned, groupId: t.groupId, splitId: t.splitId, muted: t.muted, speed: t.speed || undefined, lastActive: t.lastActive, history: cleanHistory(t.history),
     })),
     groups: S.groups.map((g) => ({ id: g.id, title: g.title, color: g.color, collapsed: g.collapsed, workspaceId: g.workspaceId })),
     splits: S.splits.map((s) => ({ id: s.id, tabIds: s.tabIds.slice(), orientation: s.orientation, sizes: s.sizes.slice(), workspaceId: s.workspaceId })),
@@ -354,7 +355,7 @@ export function syncPayload() {
     return {
       id: t.id, wcId: t.wcId, url: t.url, title: t.title || '', favicon: t.favicon || '', pinned: t.pinned,
       groupId: t.groupId, groupNumeric: g ? g.numeric : null, group: g ? { title: g.title || '', color: g.color, collapsed: !!g.collapsed } : null, workspaceId: t.workspaceId, splitId: t.splitId,
-      active: t === act, lastActive: t.lastActive || 0, audible: !!t.audible, muted: !!t.muted, discarded: !t.wv, index,
+      speed: t.speed || null, active: t === act, lastActive: t.lastActive || 0, audible: !!t.audible, muted: !!t.muted, discarded: !t.wv, index,
     };
   });
 }
@@ -362,7 +363,7 @@ export function syncPayload() {
 // (Pages that keep changing their title, like chats flashing "(1) New message", never let the debounces
 // settle: the snapshot still goes out every quarter second, and the session is still saved every few.)
 // (with the page you're peeking at, which isn't a tab yet)
-const peekPayload = () => { const t = S.peek && S.peek.tab; return t && t.wcId != null ? { wcId: t.wcId, url: t.url, title: t.title || '', favicon: t.favicon || '', index: S.tabs.length, active: false, pinned: false, lastActive: Date.now() } : null; };
+const peekPayload = () => { const t = S.peek && S.peek.tab; return t && t.wcId != null ? { wcId: t.wcId, url: t.url, title: t.title || '', favicon: t.favicon || '', index: S.tabs.length, speed: t.speed || null, active: false, pinned: false, lastActive: Date.now() } : null; };
 const sendSync = debounce(() => { if (S.ready) wb.send('tabs:sync', syncPayload(), peekPayload()); }, 50, 250);
 const sendSave = debounce(() => { if (S.ready && !S.isPrivate) wb.send('session:save', serialize()); }, 900, 5000);
 export function syncSoon() { sendSync(); }

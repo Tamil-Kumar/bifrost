@@ -127,6 +127,7 @@ function start() {
     const { SearchService } = require('./search');
     ctx.search = new SearchService();
     ctx.pageText = new (require('./page-text').PageText)();
+    ctx.tabHistory = new (require('./tab-history').TabHistory)();
     ctx.downloads = require('./downloads');
     const { WebStyles } = require('./web-styles');
     ctx.webStyles = new WebStyles();
@@ -159,8 +160,10 @@ function start() {
     try { ctx.sync.init(); } catch (e) { console.error('[sync] couldn’t start', e); }
     ctx.search.init();
     ctx.pageText.init();
+    try { ctx.tabHistory.init(); } catch (e) { console.error('[tab history] couldn’t start', e); }
     timing.mark('search');
     guests.init();
+    require('./speed').init();
     // (how many fingers are on the touchpad, for swipes: Windows' precision touchpads)
     require('./touchpad').init(ctx);
     // Dark mode for websites and your userstyles (before the tabs' color schemes: they ask it).
@@ -202,6 +205,8 @@ function start() {
     // (what's been compiled so far kept now, not only when Bifrost quits: a start that ends otherwise, an update's
     // restart, still finds it)
     setTimeout(() => { try { require('node:module').flushCompileCache(); } catch { /* not this Node */ } }, 10000).unref();
+    // (once: private windows before 0.56.1 left their pages' icons in the windows' own cache)
+    if (!ctx.db.kvGet('windowsCacheCleared', 0)) setTimeout(() => { session.defaultSession.clearCache().then(() => ctx.db.kvSet('windowsCacheCleared', 1)).catch(() => {}); }, 15000).unref();
 
     app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) ctx.windows.create(); });
   }).catch((e) => {
@@ -216,6 +221,7 @@ function start() {
   app.on('before-quit', (e) => {
     ctx.quitting = true;
     try { ctx.sessionStore && ctx.sessionStore.writeNow(); } catch { /* ignore */ }
+    if (!exitCleared && ctx.tabHistory) ctx.tabHistory.finish();
     try { ctx.settings && ctx.settings.saveNow(); } catch { /* ignore */ }
     try { ctx.webStyles && ctx.webStyles.saveNow(); } catch { /* ignore */ }
     try { ctx.sync && ctx.sync.flushSync(); } catch { /* ignore */ }

@@ -6,7 +6,8 @@ import {
 } from './state.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
-import { h, faviconEl, displayUrl, hostOf, syncChildren, animate, anim, dur, flip, copyText, isNewTab } from './util.js';
+import { h, faviconEl, displayUrl, hostOf, syncChildren, animate, anim, dur, flip, isNewTab } from './util.js';
+import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { showMenu, popover, place } from './menus.js';
 import { glide } from '/_/common/light.js';
@@ -465,7 +466,7 @@ export function tabMenu(t, pos) {
     } },
     '-',
     { label: multi ? 'Bookmark tabs…' : 'Bookmark', icon: 'star', action: () => emit('bookmark-tabs', sel) },
-    { label: 'Copy link' + (multi ? 's' : ''), icon: 'link', action: () => copyText(sel.map((x) => x.url).join('\n')).then(() => toast({ text: multi ? 'Links copied' : 'Link copied', iconName: 'check', timeout: 1600 })) },
+    { label: 'Copy link' + (multi ? 's' : ''), icon: 'link', action: () => copyLink(sel.map((x) => x.url).join('\n'), multi ? 'Links copied' : 'Link copied') },
     !multi && /^https?:/i.test(t.url || '') ? { label: 'Add to the side panel', icon: 'sidebar', action: () => emit('panel-add-web', { url: t.url, title: t.title }) } : null,
     '-',
     { label: multi ? `Close ${sel.length} tabs` : 'Close', icon: 'close', accel: multi ? '' : accelFor('closeTab'), action: () => { selection.clear(); T.requestClose(sel); } },

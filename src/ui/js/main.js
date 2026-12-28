@@ -19,6 +19,9 @@ import * as Swipe from './swipe.js';
 import * as Peek from './peek.js';
 import * as Media from './media.js';
 import { init as initZap } from './zap.js';
+import * as Speed from './speed.js';
+import { copyLink } from './links.js';
+import { init as initShot } from './shot.js';
 import * as BM from './bookmarks.js';
 import * as DL from './downloads.js';
 import * as EXT from './extensions.js';
@@ -129,6 +132,7 @@ async function handleRequest(method, args) {
   switch (method) {
     // The window is about to be rebuilt (main/windows.js rebuild): everything it has, to restore.
     case 'session-state': return serialize();
+    case 'bring-tabs': return T.bringBack(args.spaces || []);
     case 'extension-create-tab': {
       const t = T.openTab({ url: args.url || T.newTabUrl(), active: args.active !== false, index: args.index, pinned: !!args.pinned, position: 'end' });
       const wcId = await V.waitForWc(t);
@@ -214,7 +218,7 @@ function onGuestMessage(tab, channel, args) {
     if (o.split) { T.selectTab(tab, { focus: false }); T.openUrl(url, { where: 'split' }); }
     else T.openTab({ url, active: !o.background, opener: tab });
   } else if (channel === 'wb-copy') {
-    V.guest(tab, 'copyText', { text: String(args[0] || '') }).catch(() => {});
+    copyLink(String(args[0] || ''), '', (text) => V.guest(tab, 'copyText', { text }).catch(() => {}));
   } else if (channel === 'wb-pointer') {
     const o = args[0] || {};
     tab.lastPointer = { shift: !!o.shift, button: Number(o.button) || 0, fx: typeof o.fx === 'number' ? o.fx : null, fy: Number(o.fy) || 0, at: performance.now() };
@@ -356,7 +360,7 @@ async function start() {
   TabSwitch.init();
   Flyouts.init(); Typing.init(); Loading.init();
   Ambient.init();
-  Swipe.init(); Peek.init(); Media.init(); initZap();
+  Swipe.init(); Peek.init(); Media.init(); Speed.init(); initZap(); initShot();
   window.addEventListener('beforeunload', () => flushSave());
 
   // First tabs: the restored session, links this window was opened with, or a new tab.

@@ -57,6 +57,7 @@ async function recentlyClosed() {
     ...(items.length ? items : [{ label: 'Nothing closed yet', disabled: true }]),
     ...(await otherComputers()),
     '-',
+    S.isPrivate ? null : item('Your tabs as they were…', 'rotate', 'openTabHistory'),
     item('Full history', 'clock', 'openHistory'),
     item('History panel', 'sidebar', 'panelHistory'),
     item('Clear browsing data…', 'trash', 'clearData'),
@@ -108,8 +109,8 @@ export function appMenu(anchor) {
     item('Reader view', 'reader', 'readerMode'),
     item(activeTab() && Tr.isTranslated(activeTab().url) ? 'Show the original page' : 'Translate page', 'translate', 'translatePage'),
     { label: 'Screenshot', icon: 'camera', submenu: [
-      item('Visible area', 'camera', 'screenshot'),
-      { label: 'Whole page', icon: 'file', action: cmd('screenshot', { full: true }) },
+      item('Part of the page…', 'camera', 'screenshot'),
+      item('Whole page…', 'file', 'screenshotPage'),
     ] },
     item('Print…', 'print', 'print'),
     item('Save page as…', 'save', 'savePage'),

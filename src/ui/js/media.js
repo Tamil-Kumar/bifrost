@@ -10,6 +10,7 @@ import { toast } from './prompts.js';
 import { lap } from '/_/common/light.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
+import * as Speed from './speed.js';
 
 const root = document.documentElement;
 const STEP = 10;   // seconds, where a site has nothing to skip to
@@ -64,6 +65,7 @@ function build() {
   const close = h('button.m-btn.m-x', { type: 'button', title: 'Stop and put away', 'aria-label': 'Stop and put away', onclick: () => { if (shown && shown.playing) tell('toggle', { playing: true }); if (shownTab) shownTab.mediaOn = false; if (pop) pop.close(); render(); } }, icon('close'));
   const prev = btn('m-prev', () => act('prev')), play = btn('m-play', () => act('toggle')), next = btn('m-next', () => act('next'));
   const pip = h('button.m-btn.m-pip', { type: 'button', title: 'Picture-in-picture', 'aria-label': 'Picture-in-picture', onclick: () => { if (shown.pip) tell('pip-out'); else V.guest(shownTab, 'pipAway', { frame: shown.frame, asked: true }).then(() => { lastPip = performance.now(); }).catch(() => {}); } }, icon('pip'));
+  const speed = h('button.m-btn.m-speed', { type: 'button', 'aria-haspopup': 'dialog', onclick: (e) => { if (shownTab) Speed.open(shownTab, e.currentTarget); } }, icon('gauge'), h('span'));
   const mute = btn('m-mute', () => { if (shownTab) V.setMuted(shownTab, !shownTab.muted); });
   const slide = (cls, label, o) => {
     const el = h('input.m-range.' + cls, Object.assign({ type: 'range', min: 0, step: 'any', 'aria-label': label }, o));
@@ -78,10 +80,10 @@ function build() {
   for (const el of [vol, mute]) el.addEventListener('wheel', wheel, { passive: false });
   seek.addEventListener('input', () => { fill(seek, Number(seek.value)); seek.title = clock(Number(seek.value)); });
   seek.addEventListener('change', () => { if (shown) { shown.time = Number(seek.value); shown.at = Date.now(); } tell('seek', { to: Number(seek.value) }); });
-  card = h('div.media-card', { role: 'region', 'aria-label': 'Now playing' }, h('div.m-top', null, main, close), h('div.m-row', null, prev, play, next, h('span.m-gap'), pip, mute, vol), seek);
+  card = h('div.media-card', { role: 'region', 'aria-label': 'Now playing' }, h('div.m-top', null, main, close), h('div.m-row', null, prev, play, next, h('span.m-gap'), speed, pip, mute, vol), seek);
   mini = h('button.media-mini.no-drag', { type: 'button', 'aria-haspopup': 'dialog', onclick: () => openPop(), onauxclick: (e) => { if (e.button === 1) { e.preventDefault(); act('toggle'); } } });
   dock = h('div#media-dock');
-  ui = { art, title, sub, main, prev, play, next, pip, mute, vol, seek };
+  ui = { art, title, sub, main, prev, play, next, speed, pip, mute, vol, seek };
 }
 function fill(el, v) { const max = Number(el.max) || 1; el.value = v; el.style.setProperty('--p', (Math.max(0, Math.min(1, v / max)) * 100).toFixed(2) + '%'); }
 function openPop() {
@@ -126,6 +128,11 @@ function draw(all) {
     setIcon(ui.next, m.next ? 'skipNext' : 'fastForward', m.next ? 'Next' : `Forward ${STEP} seconds`);
     ui.prev.hidden = !m.prev && !steps; ui.next.hidden = !m.next && !steps;
     ui.pip.hidden = !m.video && !m.pip; ui.pip.classList.toggle('on', !!m.pip);
+    const o = setting('media.speed.enabled') ? Speed.of(t) : null, rate = o ? o.rate : m.rate, said = o && Math.abs(rate - 1) >= 0.005 ? window.WBDefaults.speedText(rate) : '';
+    ui.speed.hidden = !o;
+    ui.speed.classList.toggle('on', !!said);
+    if (ui.speed.lastChild.textContent !== said) ui.speed.lastChild.textContent = said;
+    ui.speed.title = said ? `Speed: ${said}` : 'Speed'; ui.speed.setAttribute('aria-label', ui.speed.title);
     const off = t.muted || m.muted;
     setIcon(ui.mute, off ? 'volumeOff' : 'volume', off ? 'Unmute' : 'Mute');
     if (dragging !== 'm-vol') fill(ui.vol, off ? 0 : m.volume);
@@ -243,6 +250,7 @@ export function init() {
   });
   on('layout', () => { look(); if (shownTab || pages().some((t) => t.media && t.media.size)) soon(); });
   on('structure', () => { if (shownTab) soon(); });
+  on('speed-of', (t) => { if (t === shownTab) soon(); });
   on('settings', (path) => { if (!path || /^(media|appearance)/.test(path)) soon(); });
 }
 

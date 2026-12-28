@@ -2,7 +2,8 @@
 // WhatsApp…) and extensions. The side bar has a button for each, as in Firefox: a column at the window's
 // edge with horizontal tabs, a row at the bottom of the sidebar with vertical tabs.
 import { S, on, emit, activeTab, setting, accelFor } from './state.js';
-import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo, copyText } from './util.js';
+import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo } from './util.js';
+import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { showMenu, popover } from './menus.js';
 import { dialog, toast, setPanelPrompts, refreshPrompts, forgetOwner } from './prompts.js';
@@ -174,7 +175,7 @@ function entryMenu(e, pos) {
       { label: 'Open in a new tab', icon: 'external', action: () => T.openUrl(pageUrl(e.w), { where: 'newtab' }) },
       { label: 'Reload', icon: 'reload', disabled: !rec, action: () => rec.el.reload() },
       { label: 'Back to the start', icon: 'home', disabled: !rec || urlKey(rec.url) === urlKey(e.w.url), action: () => rec.el.loadURL(e.w.url) },
-      { label: 'Copy address', icon: 'link', action: () => copyText(pageUrl(e.w)) },
+      { label: 'Copy address', icon: 'link', action: () => copyLink(pageUrl(e.w), 'Address copied') },
       '-',
       { label: 'Edit…', icon: 'edit', action: () => editWeb(e.w) },
       { label: 'Move up', icon: 'arrowUp', disabled: i <= 0, action: () => moveWeb(e.w.id, -1) },
@@ -578,7 +579,7 @@ function onPageMessage(rec, channel, args) {
     if (o.split) T.openUrl(url, { where: 'split' });
     else T.openTab({ url, active: !o.background });
   } else if (channel === 'wb-copy') {
-    copyText(String(args[0] || '')).catch(() => {});
+    copyLink(String(args[0] || ''), '');
   } else if (channel === 'wb-popup-blocked') {
     const url = String(args[0] || ''), from = String(args[1] || rec.url);
     if (!/^(https?|ftp):/i.test(url) && url !== '') return;
@@ -711,7 +712,7 @@ function linkRow(url, title, favicon, extra = {}) {
       { label: 'Open in split view', icon: 'split', action: () => T.openUrl(url, { where: 'split' }) },
       /^https?:/i.test(url) ? { label: 'Add to the side panel', icon: 'sidebar', action: () => addWeb(url, title) } : null,
       '-',
-      { label: 'Copy link', icon: 'link', action: () => navigator.clipboard.writeText(url).catch(() => {}) },
+      { label: 'Copy link', icon: 'link', action: () => copyLink(url) },
       ...(extra.menu || []),
     ], { x: e.clientX, y: e.clientY });
   });

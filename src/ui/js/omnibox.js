@@ -1,8 +1,9 @@
 // Bifrost browser UI — the address bar: shows the page address, and searches like the launcher as
 // you type (results drop down under it).
 import { S, on, emit, activeTab, setting } from './state.js';
-import { h, displayUrl, isInternal, isNewTab, pageName, hostOf, animate, anim } from './util.js';
+import { h, displayUrl, isInternal, isNewTab, pageName, hostOf, animate, anim, linkCleaner } from './util.js';
 import { icon } from './icons.js';
+import { copyLink, cleaning } from './links.js';
 import { ResultList, SearchBox, makeSearcher, openResult, howFromEvent } from './results.js';
 import { place } from './menus.js';
 
@@ -28,7 +29,18 @@ export function build() {
     if (r.items.length) showDrop(); else hideDrop();
   }, { answers: false });
 
+  // The page's address, all of it, copied: without what follows you in it.
+  input.addEventListener('copy', (e) => {
+    const all = input.value;
+    if (editing || input.selectionStart !== 0 || input.selectionEnd !== all.length || !cleaning() || !window.WBLinks) return;
+    const to = window.WBLinks.clean(all);
+    if (to === all) return;
+    e.preventDefault();
+    copyLink(all, 'Address copied', async () => {});
+    e.clipboardData.setData('text/plain', to);
+  });
   input.addEventListener('focus', () => {
+    if (cleaning()) linkCleaner().catch(() => {});
     root.classList.add('focused');
     if (!editing) {
       const t = activeTab();

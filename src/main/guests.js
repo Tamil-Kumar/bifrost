@@ -187,6 +187,11 @@ function init() {
   // …and a page Catppuccin's style for it doesn't take on (preload/recolor.js makeStyleWatch).
   ipcMain.on('tab:style-missed', (event) => { try { if (ctx.webStyles) ctx.webStyles.styleMissed(event); } catch (e) { console.warn('[styles] missed', e.message); } });
 
+  // An address a site's own "Copy link" button copies (preload/tab.js), without what follows you in it (shared/links.js).
+  const cleaned = (text) => (ctx.settings.get('privacy.cleanLinks') === false ? String(text || '') : require('../shared/links').cleanText(text));
+  ipcMain.handle('tab:clean-link', (_e, text) => cleaned(text));
+  ipcMain.on('tab:clean-link', (event, text) => { try { event.returnValue = cleaned(text); } catch { event.returnValue = ''; } });
+
   // Where the sponsors are in the YouTube video a page is on (sponsors.js).
   ipcMain.handle('tab:sponsors', (event, id) => {
     const f = event.senderFrame;
@@ -899,7 +904,11 @@ function guestAction(wcId, action, args = {}) {
     case 'captureKeyboard': if (args.on) capturing.add(guest.id); else capturing.delete(guest.id); return true;
     case 'isAudible': return guest.isCurrentlyAudible();
     case 'openExternal': if (/^(mailto|tel|https?):/i.test(args.url || '')) shell.openExternal(args.url); return true;
+    case 'speedInfo': return require('./speed').info(guest);
+    case 'speedSet': return require('./speed').set(guest, args.rate, String(args.scope || ''), args.from);
     case 'screenshot': return screenshot(guest, args);
+    case 'shotTake': return takeShot(guest, args);
+    case 'shotKeep': return keepShot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
     case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
     default: throw new Error('unknown action ' + action);
@@ -944,18 +953,43 @@ function screenshotDir() {
   return path.join(base, 'Bifrost Screenshots');
 }
 
+// The whole page, however much of it is out of sight, as plain pixels. It's taken a screenful at a time, each from its own
+// place on the page without going there (so a bar that stays at the top is at the top once): asked for more than a
+// screenful at once, a page in a window like Bifrost's gives what's visible, again and again, all the way down.
+const MOST = 80e6;   // pixels: some 320 MB while it's worked on
 async function fullPageCapture(guest) {
   const dbg = guest.debugger;
-  let attached = false;
+  let attached = false, back = null;
   if (!dbg.isAttached()) { dbg.attach('1.3'); attached = true; }
   try {
+    // (from its top: what's fixed in place is where it is when you open the page)
+    back = await guest.executeJavaScriptInIsolatedWorld(1013, [{ code: '(()=>{const p=[scrollX,scrollY];if(p[0]||p[1])scrollTo({left:0,top:0,behavior:"instant"});return p})()' }]).catch(() => null);
+    if (back && (back[0] || back[1])) await new Promise((r) => setTimeout(r, 150));
     const m = await dbg.sendCommand('Page.getLayoutMetrics');
-    const size = m.cssContentSize || m.contentSize;
-    const width = Math.max(1, Math.min(Math.ceil(size.width), 10000));
-    const height = Math.max(1, Math.min(Math.ceil(size.height), 16000));
-    const r = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
-    return nativeImage.createFromBuffer(Buffer.from(r.data, 'base64'));
+    // (in the window's pixels: the page's own, times its zoom)
+    const zoom = guest.getZoomFactor() || 1, size = { width: m.cssContentSize.width * zoom, height: m.cssContentSize.height * zoom }, seen = { clientWidth: m.cssLayoutViewport.clientWidth * zoom, clientHeight: m.cssLayoutViewport.clientHeight * zoom };
+    // (in steps of 20, a whole number of the screen's pixels at any size of them)
+    const step = (n) => Math.max(20, Math.floor(n / 20) * 20), tw = step(seen.clientWidth), th = step(seen.clientHeight);
+    const W = Math.max(1, Math.min(Math.round(size.width), 10000)), all = Math.max(1, Math.round(size.height));
+    let H = all, k = 0, out = null, w = 0, h = 0;
+    for (let y = 0; y < H; y += th) {
+      for (let x = 0; x < W; x += tw) {
+        const clip = { x, y, width: Math.min(tw, W - x), height: Math.min(th, H - y), scale: 1 };
+        const r = await dbg.sendCommand('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, fromSurface: true, clip });
+        const img = nativeImage.createFromBuffer(Buffer.from(r.data, 'base64')), part = img.getSize(), px = img.toBitmap();
+        if (!out) {
+          k = part.width / clip.width;
+          H = Math.min(all, Math.floor(16000 / Math.max(1, k)) * 2, Math.floor(MOST / (W * W * k * k) * W));
+          w = Math.round(W * k); h = Math.round(H * k);
+          out = Buffer.alloc(w * h * 4, 255);
+        }
+        const x0 = Math.round(x * k), y0 = Math.round(y * k), n = Math.min(part.width, w - x0) * 4;
+        for (let i = 0; i < part.height && y0 + i < h; i++) px.copy(out, ((y0 + i) * w + x0) * 4, i * part.width * 4, i * part.width * 4 + n);
+      }
+    }
+    return { data: out, width: w, height: h, short: H < all };
   } finally {
+    if (back && (back[0] || back[1])) guest.executeJavaScriptInIsolatedWorld(1013, [{ code: `scrollTo({left:${Number(back[0]) || 0},top:${Number(back[1]) || 0},behavior:"instant"})` }]).catch(() => {});
     if (attached) { try { dbg.detach(); } catch { /* already detached */ } }
   }
 }
@@ -1050,28 +1084,63 @@ function edgesOf({ left, right, top }, w, h) {
   return { left: l.color, right: r.color, top: t.color, mixed: { left: l.mixed, right: r.mixed, top: t.mixed } };
 }
 
-async function screenshot(guest, { full = false } = {}) {
-  let img = null;
-  if (full) img = await fullPageCapture(guest).catch(() => null);
-  if (!img || img.isEmpty()) img = await capture(guest);
+// A picture of the page, for the window to pick a part of and draw on (ui/js/shot.js): what's on the screen as plain pixels, or
+// the whole page.
+// bg: the color behind the page where it has none of its own (its window's: white, for a web page), which its picture leaves
+// out: seen through, on most pages.
+function onto(data, bg) {
+  const [r, g, b] = Array.isArray(bg) && bg.length === 3 ? bg.map((v) => Math.max(0, Math.min(255, Number(v) || 0))) : [255, 255, 255];
+  for (let i = 3; i < data.length; i += 4) {
+    const a = data[i];
+    if (a === 255) continue;
+    const k = 255 - a;
+    data[i - 3] += (b * k + 127) / 255; data[i - 2] += (g * k + 127) / 255; data[i - 1] += (r * k + 127) / 255; data[i] = 255;
+  }
+  return data;
+}
+async function takeShot(guest, { full = false, bg = null } = {}) {
+  if (full) {
+    const r = await fullPageCapture(guest).catch((e) => { console.warn('[screenshot] the whole page:', e.message); return null; });
+    if (r && r.data) { onto(r.data, bg); return r; }
+  }
+  const img = await capture(guest);
   if (!img || img.isEmpty()) throw new Error('there was nothing to capture');
+  const { width, height } = img.getSize(), data = img.toBitmap();
+  return data.length === width * height * 4 ? { data: onto(data, bg), width, height } : { png: img.toPNG() };
+}
+// The picture, copied and/or kept in Pictures/Bifrost Screenshots. png: what the window made of it.
+async function keepShot(guest, { png, copy = true, save = true } = {}) {
+  const bytes = Buffer.from(png instanceof ArrayBuffer ? new Uint8Array(png) : png || []);
+  if (bytes.length < 60 || bytes.readUInt32BE(0) !== 0x89504e47) throw new Error('there was no picture');
+  let copied = false, file = null;
   // (this Electron's clipboard takes items, as the web's does: the picture as a PNG. It refuses write({ image })
   // as it was written before, and the screenshot was saved but never copied)
-  let copied = true;
-  try {
-    const { ClipboardItem } = require('electron');
-    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([img.toPNG()], { type: 'image/png' }) })]);
-  } catch (e) { copied = false; console.warn('[screenshot] not copied:', e.message); }
-  const dir = screenshotDir();
-  fs.mkdirSync(dir, { recursive: true });
-  let host = 'page';
-  try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
-  const file = path.join(dir, `${host.replace(/[^\w.-]+/g, '_')} ${stamp}.png`);
-  fs.writeFileSync(file, img.toPNG());
+  if (copy) {
+    try {
+      const { ClipboardItem } = require('electron');
+      await clipboard.write([new ClipboardItem({ 'image/png': new Blob([bytes], { type: 'image/png' }) })]);
+      copied = true;
+    } catch (e) { console.warn('[screenshot] not copied:', e.message); }
+  }
+  if (save || !copied) {
+    const dir = screenshotDir();
+    fs.mkdirSync(dir, { recursive: true });
+    let host = 'page';
+    try { host = new URL(guest.getURL()).hostname.replace(/^www\./, '') || 'page'; } catch { /* keep */ }
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const stamp = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}.${pad(d.getSeconds())}`;
+    const name = `${host.replace(/[^\w.-]+/g, '_')} ${stamp}`;
+    file = path.join(dir, name + '.png');
+    for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${name} (${i}).png`);   // (two in a second)
+    await fs.promises.writeFile(file, bytes);
+  }
   return { file, copied };
+}
+// All at once, with nothing asked (a macro's step).
+async function screenshot(guest, { full = false, bg = null } = {}) {
+  const r = await takeShot(guest, { full, bg });
+  return keepShot(guest, { png: r.png || nativeImage.createFromBitmap(r.data, { width: r.width, height: r.height }).toPNG() });
 }
 
 // ------------------------------------------------------------------ reader view
