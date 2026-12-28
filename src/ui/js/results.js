@@ -6,6 +6,7 @@ import { icon, ICONS } from './icons.js';
 import { toast } from '/_/common/dialogs.js';
 import { glide } from '/_/common/light.js';
 import * as T from './tabs.js';
+import * as V from './views.js';
 
 const wb = window.wb;
 
@@ -292,7 +293,7 @@ function iconFor(it, favicons = 'browser') {
     box.classList.add('fav');
     if (ICON_SERVICE[favicons] && host) {
       // (an open tab's own icon first, as Waypoint did)
-      const own = it.type === 'tab' && /^(https?|data):/i.test(it.favicon || '') ? it.favicon : '';
+      const own = it.type === 'tab' && /^(https?|data|bifrost):/i.test(it.favicon || '') ? it.favicon : '';
       box.append(faviconEl(it.url, own || ICON_SERVICE[favicons](host), icon, 'fav'));
     } else box.append(faviconEl(it.url, it.favicon, icon, 'fav', { hi: true }));
   } else if (it.type === 'command') {
@@ -360,7 +361,8 @@ export function openResult(it, how = 'current', typed = '') {
     if (it.tab.windowId === S.windowId) {
       const t = tabById(it.tab.tabId);
       if (t) {
-        if (how !== 'split') { T.selectTab(t); return; }
+        // (what a page said: to those words in it)
+        if (how !== 'split') { T.selectTab(t); if (it.type === 'said' && t.wv && t.url === it.page && it.url !== it.page) V.loadUrl(t, it.url); return; }
         // (the tab in front itself, beside itself: a copy of it)
         if (t !== activeTab()) { T.splitWith(t); return; }
       }

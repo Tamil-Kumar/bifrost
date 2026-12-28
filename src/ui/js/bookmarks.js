@@ -206,8 +206,7 @@ async function editDialog(b) {
 }
 
 // The star: bookmarks the page right away, then offers to rename, move or remove it.
-async function starPopover(anchor) {
-  const t = activeTab();
+async function starPopover(anchor, t = activeTab()) {
   if (!t || isNewTab(t.url)) return;
   let [b] = await wb.invoke('bookmarks:by-url', t.url).catch(() => []);
   const isNew = !b;
@@ -278,7 +277,7 @@ export function init() {
   on('toolbar-built', () => refreshStar());
   on('settings', (path) => { if (!path || path.startsWith('appearance.showBookmarksBar') || path.startsWith('appearance.bookmarksBar') || path === 'appearance') renderBar(); });
   on('bookmark-star', (anchor) => starPopover(anchor));
-  on('bookmark-page', () => { const b = TB.button('star'); if (b && b.offsetParent) starPopover(b); else bookmarkTabs([activeTab()].filter(Boolean)); });
+  on('bookmark-page', (t = activeTab()) => { const b = TB.button('star'); if (b && b.offsetParent) starPopover(b, t); else bookmarkTabs([t].filter(Boolean)); });
   on('bookmark-tabs', (tabs) => bookmarkTabs(tabs));
   // A sharper icon was found for a site on the bar: redraw the bar (once for a burst of them).
   const iconsArrived = debounce(() => renderBar(), 250);

@@ -2,7 +2,7 @@
 // looking at (its page says what it plays: preload/tab.js setupMedia), in a button's popover where there's no room for
 // it (a narrow sidebar, tabs across the top); and a video you leave playing goes on in a small window of its own
 // (picture-in-picture) till you're back at its tab.
-import { S, on, setting, visibleTabs, peekTab } from './state.js';
+import { S, on, setting, visibleTabs, peekTab, picture } from './state.js';
 import { h, hostOf, faviconEl, animate, anim } from './util.js';
 import { icon } from './icons.js';
 import { popover } from './menus.js';
@@ -19,6 +19,8 @@ let ticker = 0, dragging = '', lastPip = -1e9;
 
 // ------------------------------------------------------------ what's playing
 const inSight = (t) => visibleTabs().includes(t) || t === peekTab();
+// (a page you're peeking at plays on when you go to another tab: it's one of them)
+const pages = () => (S.peek ? S.tabs.concat(S.peek.tab) : S.tabs);
 // Of a page's frames, the one that plays (or did last).
 function mediaOf(t) {
   let best = null;
@@ -29,7 +31,7 @@ function pick() {
   const mode = setting('media.player');
   if (mode === 'off') return null;
   let best = null;
-  for (const t of S.tabs) {
+  for (const t of pages()) {
     const m = mediaOf(t);
     if (!m || !t.wv || !t.mediaOn || (mode !== 'always' && inSight(t))) continue;
     if (!best || (m.playing && !best.m.playing) || (m.playing === best.m.playing && m.since > best.m.since)) best = { t, m };
@@ -44,12 +46,12 @@ function tell(what, more = {}) {
   try { shownTab.wv.sendToFrame(shown.frame, 'tab-media', Object.assign({ do: what }, more)); } catch { /* the page went away */ }
 }
 export function act(what) {
-  if (!shownTab) { const t = [...S.tabs].map((t) => ({ t, m: mediaOf(t) })).filter((o) => o.m && o.t.wv).sort((a, b) => b.m.playing - a.m.playing || b.m.since - a.m.since)[0]; if (!t) return false; shownTab = t.t; shown = t.m; }
+  if (!shownTab) { const t = pages().map((t) => ({ t, m: mediaOf(t) })).filter((o) => o.m && o.t.wv).sort((a, b) => b.m.playing - a.m.playing || b.m.since - a.m.since)[0]; if (!t) return false; shownTab = t.t; shown = t.m; }
   if (what === 'toggle') tell('toggle', { playing: shown.playing });
   else if (what === 'tab') T.selectTab(shownTab);
   else if (what === 'next') { if (shown.next) tell('next'); else tell('seek', { to: now(shown) + STEP }); }
   else if (what === 'prev') { if (shown.prev) tell('prev'); else tell('seek', { to: Math.max(0, now(shown) - STEP) }); }
-  if (!card || !card.isConnected) { shownTab = shown = null; }
+  if (!dock || !dock.isConnected) { shownTab = shown = null; }
   return true;
 }
 
@@ -61,7 +63,7 @@ function build() {
   const main = h('button.m-main', { type: 'button', title: 'Go to its tab', onclick: () => { if (pop) pop.close(); if (shownTab) T.selectTab(shownTab); } }, art, h('span.m-text', null, title, sub));
   const close = h('button.m-btn.m-x', { type: 'button', title: 'Stop and put away', 'aria-label': 'Stop and put away', onclick: () => { if (shown && shown.playing) tell('toggle', { playing: true }); if (shownTab) shownTab.mediaOn = false; if (pop) pop.close(); render(); } }, icon('close'));
   const prev = btn('m-prev', () => act('prev')), play = btn('m-play', () => act('toggle')), next = btn('m-next', () => act('next'));
-  const pip = h('button.m-btn.m-pip', { type: 'button', title: 'Picture-in-picture', 'aria-label': 'Picture-in-picture', onclick: () => { if (shown.pip) tell('pip-out'); else V.guest(shownTab, 'pipAway', { frame: shown.frame }).then(() => { lastPip = performance.now(); }).catch(() => {}); } }, icon('pip'));
+  const pip = h('button.m-btn.m-pip', { type: 'button', title: 'Picture-in-picture', 'aria-label': 'Picture-in-picture', onclick: () => { if (shown.pip) tell('pip-out'); else V.guest(shownTab, 'pipAway', { frame: shown.frame, asked: true }).then(() => { lastPip = performance.now(); }).catch(() => {}); } }, icon('pip'));
   const mute = btn('m-mute', () => { if (shownTab) V.setMuted(shownTab, !shownTab.muted); });
   const slide = (cls, label, o) => {
     const el = h('input.m-range.' + cls, Object.assign({ type: 'range', min: 0, step: 'any', 'aria-label': label }, o));
@@ -103,7 +105,7 @@ function setArt(el, t, m) {
   const img = h('img', { alt: '', decoding: 'async', draggable: 'false' });
   img.addEventListener('error', () => { if (el.dataset.sig === sig) plain(); }, { once: true });
   img.addEventListener('load', () => { if (el.dataset.sig === sig) { el.classList.add('pic'); el.replaceChildren(img); } }, { once: true });
-  img.src = m.art;
+  img.src = picture(m.art);
   if (!el.firstChild) plain();
 }
 
@@ -189,7 +191,8 @@ function look() {
 }
 function left(t) {
   const m = mediaOf(t);
-  if (m && m.playing) t.mediaOn = true;
+  // (paused before you left it, it's not something to go on with from elsewhere)
+  if (m && setting('media.player') !== 'always') t.mediaOn = m.playing;
   if (!setting('media.autoPip') || !t.wv || !m || !m.playing || !m.video || m.pip || m.muted || t.muted) return;
   V.guest(t, 'pipAway', { frame: m.frame }).then((r) => {
     if (r !== 'entered') return;
@@ -238,10 +241,10 @@ export function init() {
     if ('wcId' in patch && patch.wcId == null && t.media) { t.media = null; soon(); }
     if (t === shownTab && ('muted' in patch || 'title' in patch || 'favicon' in patch)) soon();
   });
-  on('layout', () => { look(); if (shownTab || S.tabs.some((t) => t.media && t.media.size)) soon(); });
+  on('layout', () => { look(); if (shownTab || pages().some((t) => t.media && t.media.size)) soon(); });
   on('structure', () => { if (shownTab) soon(); });
   on('settings', (path) => { if (!path || /^(media|appearance)/.test(path)) soon(); });
 }
 
 // For tests.
-export const _state = () => ({ tab: shownTab ? shownTab.url : null, playing: !!(shown && shown.playing), narrow: !!(dock && dock.classList.contains('narrow')), on: !!(dock && dock.isConnected), pip: S.tabs.filter((t) => t.pipAway).map((t) => t.url) });
+export const _state = () => ({ tab: shownTab ? shownTab.url : null, playing: !!(shown && shown.playing), narrow: !!(dock && dock.classList.contains('narrow')), on: !!(dock && dock.isConnected), pip: pages().filter((t) => t.pipAway).map((t) => t.url) });

@@ -196,7 +196,7 @@ function duplicateNav(id, args) {
 }
 
 // What works on the page you're at works on the one you're peeking at, while there is one.
-const ON_PEEK = new Set(['closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'devtools', 'copyUrl', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
+const ON_PEEK = new Set(['closeTab', 'muteTab', 'back', 'forward', 'reload', 'hardReload', 'stop', 'find', 'findNext', 'findPrev', 'zoomIn', 'zoomOut', 'zoomReset', 'translatePage', 'screenshot', 'pictureInPicture', 'print', 'savePage', 'viewSource', 'devtools', 'copyUrl', 'bookmarkPage', 'readerMode', 'toggleAdblockSite', 'toggleVimSite', 'toggleWebDarkSite', 'toggleRecolorSite', 'zap']);
 function closeFront(t) { if (t && t === peekTab()) Peek.close(); else if (t) T.requestClose(t); }
 
 export function run(id, args = {}) {
@@ -270,7 +270,7 @@ export function run(id, args = {}) {
     case 'zoomIn': if (t) V.guest(t, 'zoomBy', { delta: 0.5 }).catch(() => {}); return;
     case 'zoomOut': if (t) V.guest(t, 'zoomBy', { delta: -0.5 }).catch(() => {}); return;
     case 'zoomReset': if (t) V.guest(t, 'setZoom', { level: 0 }).catch(() => {}); return;
-    case 'bookmarkPage': emit('bookmark-page'); return;
+    case 'bookmarkPage': emit('bookmark-page', t); return;
     case 'readerMode': reader(t); return;
     case 'translatePage': translate(args.wcId != null ? (S.tabs.find((x) => x.wcId === args.wcId) || t) : t, args.to); return;
     case 'screenshot': screenshot(t, !!args.full); return;

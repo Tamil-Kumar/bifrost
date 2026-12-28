@@ -421,7 +421,6 @@ body {
 
 /* Zap (zap.js): a pane over the page takes the pointer; the light is on what a click would take out. */
 .zap { position: absolute; z-index: 8; overflow: hidden; cursor: crosshair; outline: none; pointer-events: auto; border-radius: var(--r-page); }
-.zap.waiting { cursor: progress; }
 .zap-box { position: absolute; left: 0; top: 0; border-radius: 7px; pointer-events: none; background: color-mix(in srgb, var(--accent) 16%, transparent); box-shadow: 0 0 0 2px var(--accent); }
 .zap-box.main { transition: transform .11s cubic-bezier(.2, .8, .2, 1), width .11s cubic-bezier(.2, .8, .2, 1), height .11s cubic-bezier(.2, .8, .2, 1), opacity .1s; }
 :root.no-buttons .zap-box.main { transition: none; }

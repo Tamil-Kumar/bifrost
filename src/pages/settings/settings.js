@@ -712,7 +712,7 @@ function launcherShortcuts() {
       stop();
       save('keyboard.shortcuts.' + id, [acc]);
       const label = D.chordToString(chord);
-      const other = D.COMMANDS.find((c) => c.id !== id && (D.shortcutMap(page.settings)[c.id] || []).some((a) => { const p = D.parseAccelerator(a); return p && D.chordToString(p) === label; }));
+      const other = boundTo(label, id);
       if (other) toast({ text: `${label} is also bound to “${other.title}”. Remove one of them to avoid a clash.`, iconName: 'warn', timeout: 6000 });
     };
     function stop() {
@@ -1001,6 +1001,12 @@ function sponsorKinds() {
 }
 
 // ------------------------------------------------------------ keyboard
+// The other command, or macro of yours, that has a key already.
+function boundTo(label, id) {
+  const map = D.shortcutMap(page.settings);
+  const all = D.COMMANDS.concat((get('macros') || []).filter((m) => m && m.id).map((m) => ({ id: 'macro:' + m.id, title: m.name || 'a macro' })));
+  return all.find((c) => c.id !== id && (map[c.id] || []).some((a) => { const p = D.parseAccelerator(a); return p && D.chordToString(p) === label; }));
+}
 function shortcutsEditor() {
   const box = h('div');
   let recording = null;
@@ -1069,7 +1075,7 @@ function shortcutsEditor() {
       stop();
       save('keyboard.shortcuts.' + id, list);
       const label = D.chordToString(chord);
-      const other = D.COMMANDS.find((c) => c.id !== id && (D.shortcutMap(page.settings)[c.id] || []).some((a) => { const p = D.parseAccelerator(a); return p && D.chordToString(p) === label; }));
+      const other = boundTo(label, id);
       if (other) toast({ text: `${label} is also bound to “${other.title}”. Remove one of them to avoid a clash.`, iconName: 'warn', timeout: 6000 });
     };
     function stop() {

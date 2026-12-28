@@ -11,6 +11,7 @@ async function clear(what, since = 0, { local = false } = {}) {
   if (what.history) {
     if (since) ctx.db.deleteHistoryRange(since, Date.now() + 1, { local }); else ctx.db.clearHistory({ local });
     require('./predictor').forget();   // which sites use which servers is history too
+    if (ctx.pageText) await ctx.pageText.settled();   // (what its pages said goes with it, on a thread of its own)
     done.push('history');
   }
   if (what.cookies) {

@@ -14,7 +14,8 @@ const KINDS = {
 const copy = (x) => JSON.parse(JSON.stringify(x));
 // (what you've just changed counts before it's saved: leaving a field by pressing a button changes both, one right after the other)
 let unsaved = null;
-const all = () => (unsaved || get('macros') || []).filter((m) => m && m.id);
+// (one that came in from a file may not have all its parts)
+const all = () => (unsaved || get('macros') || []).filter((m) => m && m.id).map((m) => (m.name && Array.isArray(m.steps) ? m : Object.assign({}, m, { name: m.name || 'Untitled', steps: Array.isArray(m.steps) ? m.steps : [] })));
 function keepAll(list) {
   unsaved = list;
   return set('macros', list).catch((e) => toast({ text: e.message, iconName: 'warn' })).finally(() => setTimeout(() => { if (unsaved === list) unsaved = null; }, 600));   // (the page hears of its own change a moment later)
@@ -113,7 +114,7 @@ export function macrosEditor() {
     const key = (m.keys || [])[0], parsed = key && D.parseAccelerator(key);
     const chip = parsed ? h('span.kb-chip', null, D.chordToString(parsed), on ? h('button', { type: 'button', title: 'Remove', onclick: () => change(m.id, (x) => { x.keys = []; }).then(draw) }, icon('close')) : null) : null;
     const head = h('div.mc-head', null,
-      h('button.mc-open', { type: 'button', 'aria-expanded': String(on), onclick: () => { open = on ? null : m.id; draw(); } }, h('span.mc-ico', null, icon('macro')), h('span.mc-name', null, h('b', null, m.name || 'Untitled'), h('small', null, says(m)))),
+      h('button.mc-open', { type: 'button', 'aria-expanded': String(on), onclick: () => { open = on ? null : m.id; draw(); } }, h('span.mc-ico', null, icon('macro')), h('span.mc-name', null, h('b', null, m.name), h('small', null, says(m)))),
       on ? null : chip,
       h('button.btn.small', { type: 'button', title: 'Run it now', onclick: () => command('macro:' + m.id) }, icon('play'), 'Run'));
     if (!on) return h('div.mc-item', { dataset: { id: m.id } }, head);

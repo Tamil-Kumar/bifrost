@@ -16,7 +16,7 @@ const WORLD = 999;       // (Bifrost's own world in each page, the preloads': on
 const MAX = 60000;       // characters kept of a page
 const MIN = 200;         // …and a page that says less isn't worth finding
 // (banks and health portals, by what they're called: whatever they show, it's not for keeping)
-const PRIVATE_HOST = /(^|[.-])(bank|banking|onlinebanking|creditunion|paypal|venmo|mychart|patientportal|login|signin|accounts?|auth|sso)([.-]|$)|bank\.|(chase|wellsfargo|capitalone|bankofamerica|citi|usbank|discover|americanexpress|fidelity|schwab|vanguard)\.com$/i;
+const PRIVATE_HOST = /(^|[.-])(bank|banking|onlinebanking|creditunion|paypal|venmo|mychart|patientportal|login|signin|accounts?|auth|sso)([.-]|$)|bank\.|(^|\.)(chase|wellsfargo|capitalone|bankofamerica|citi|usbank|discover|americanexpress|fidelity|schwab|vanguard)\.com$/i;
 
 // In the page: its words, from its main part when it says which that is; nothing you've typed in it.
 const READ = `(async () => {
@@ -47,18 +47,29 @@ const READ = `(async () => {
 })()`;
 
 class PageText {
-  constructor() { this.worker = null; this.waiting = new Map(); this.seq = 0; this.at = new WeakMap(); this.epoch = 0; }
+  constructor() { this.worker = null; this.waiting = new Map(); this.seq = 0; this.at = new WeakMap(); this.open = new Set(); this.empty = false; }
   get on() { const s = ctx.settings.get('privacy.pageText'); return !!(s && s.enabled); }
 
   init() {
     const t = setTimeout(() => this.warm(), 8000);
     if (t.unref) t.unref();
-    // (and a page open as you clear it isn't kept after all, till you go to it again: epoch)
-    // (what leaves your history goes from here too, whichever of your computers it was taken out on)
-    ctx.db.on('history-changed', (e) => { this.epoch++; if (!this.kept()) return; if (e.all) this.tell({ do: 'clear' }); else for (const u of e.urls || []) this.forget(u); });
-    ctx.db.on('history-deleted', (e) => { this.epoch++; if (e.kind === 'range' && this.kept()) this.tell({ do: 'forget-range', start: e.start, end: e.end }); });
-    // (turned off, what it kept goes)
-    ctx.settings.on('changed', ({ path: p }) => { if (p && p.startsWith('privacy.pageText') && !this.on && this.kept()) this.tell({ do: 'clear' }); });
+    // What leaves your history goes from here too, whichever of your computers it was taken out on. (It also changes as visits
+    // come in, from another browser or your other computers: nothing leaves then.)
+    ctx.db.on('history-changed', (e) => {
+      if (!e || !(e.all || (e.urls && e.urls.length))) return;
+      this.miss(e.all ? null : e.urls);
+      if (!this.kept()) return;
+      if (e.all) this.clear(); else this.forget(e.urls);
+    });
+    ctx.db.on('history-deleted', (e) => { if (e.kind !== 'range') return; this.miss(null); if (this.kept()) this.tell({ do: 'forget-range', start: e.start, end: e.end }); });
+    // Turned off, what it kept goes; so does what it kept of a site you leave out.
+    let out = this.out();
+    ctx.settings.on('changed', ({ path: p }) => {
+      if (p && !p.startsWith('privacy')) return;
+      if (!this.on) { if (!this.empty && this.kept()) this.clear(); return; }
+      const was = out, more = (out = this.out()).filter((h) => !was.includes(h));
+      if (more.length && this.kept()) this.tell({ do: 'forget-sites', hosts: more });
+    });
     app.on('will-quit', () => { if (this.worker) { try { this.worker.postMessage({ do: 'close' }); } catch { /* gone */ } } });
   }
 
@@ -76,28 +87,49 @@ class PageText {
     w.on('exit', () => lost());
     return w;
   }
-  // (some time after Bifrost has started, so the launcher's first search doesn't wait for it to)
-  warm() { if (this.on && !this.worker && this.kept()) this.tell({ do: 'stats' }); }
+  // (some time after Bifrost has started, so the launcher's first search doesn't wait for it to; turned off, no file is left)
+  warm() {
+    if (this.worker || !this.kept()) return;
+    if (this.on) this.tell({ do: 'stats' }); else for (const x of ['', '-wal', '-shm']) fs.rm(this.file() + x, { force: true }, () => {});
+  }
   tell(m) { try { this.start().postMessage(m); } catch (e) { console.warn('[pages]', e.message); } }
   ask(m) { return new Promise((resolve, reject) => { const id = ++this.seq; this.waiting.set(id, { resolve, reject }); try { this.start().postMessage(Object.assign({ id }, m)); } catch (e) { this.waiting.delete(id); reject(e); } }); }
 
   // ---------------------------------------------------------------- reading
+  // The sites you've left out, by name (as typed in Settings: an address will do).
+  out() { return (ctx.settings.get('privacy.pageText.excluded') || []).map((h) => String(h).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/^(\*\.|www\.)/, '').replace(/[/:].*$/, '')).filter(Boolean); }
   allowed(url) {
     let host = '';
     try { const u = new URL(url); if (!/^https?:$/.test(u.protocol)) return false; host = u.hostname; } catch { return false; }
-    if (PRIVATE_HOST.test(host)) return false;
-    return !(ctx.settings.get('privacy.pageText.excluded') || []).some((h) => { h = String(h).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); return h && (host === h || host.endsWith('.' + h)); });
+    return !PRIVATE_HOST.test(host) && !this.out().some((h) => host === h || host.endsWith('.' + h)) && !this.results(url);
+  }
+  // (a search engine's results: they have the words of everything you ever searched for, and aren't what you'd be looking for)
+  results(url) {
+    const u = new URL(url), bare = (h) => h.replace(/^www\./, '');
+    return (ctx.settings.get('search.engines') || []).some((e) => {
+      try {
+        const t = new URL(String(e.url).replace(/%s/g, 'bifrostquery'));
+        const key = [...t.searchParams].find(([, v]) => v === 'bifrostquery');
+        return !!key && bare(t.hostname) === bare(u.hostname) && t.pathname === u.pathname && u.searchParams.has(key[0]);
+      } catch { return false; }
+    });
   }
   // A tab's page (guests.js): looked at once it's been in front of you a while, again as it goes on (a page that adds to
   // itself, a chat), and as you leave it.
   attach(guest, shown) {
-    const s = { t: 0, n: 0, last: 0, wait: false, shown };
+    // (turn: which page it's at; off: that one isn't kept)
+    const s = { url: '', turn: 0, off: false, t: 0, n: 0, last: 0, wait: false, shown };
     this.at.set(guest, s);
-    const fresh = () => { clearTimeout(s.t); s.n = 0; s.last = 0; s.wait = false; s.epoch = this.epoch; if (this.on && this.allowed(guest.getURL())) this.soon(guest, s, READ_MS); };
-    let was = '';
-    guest.on('did-navigate', (_e, url) => { was = plain(url); fresh(); });
-    guest.on('did-navigate-in-page', (_e, url, main) => { if (main === false || plain(url) === was) return; was = plain(url); fresh(); });
-    guest.once('destroyed', () => clearTimeout(s.t));
+    this.open.add(s);
+    const fresh = (url) => { clearTimeout(s.t); s.url = plain(url); s.turn++; s.off = false; s.n = 0; s.last = 0; s.wait = false; if (this.on && this.allowed(url)) this.soon(guest, s, READ_MS); };
+    guest.on('did-navigate', (_e, url) => fresh(url));
+    guest.on('did-navigate-in-page', (_e, url, main) => { if (main !== false && plain(url) !== s.url) fresh(url); });
+    guest.once('destroyed', () => { clearTimeout(s.t); this.open.delete(s); });
+  }
+  // A page that's open as it leaves your history (these addresses, or all) isn't kept after all, till you go to it again.
+  miss(urls) {
+    const gone = urls && new Set(urls.map(plain));
+    for (const s of this.open) if (!gone || gone.has(s.url)) { s.off = true; s.turn++; }
   }
   soon(guest, s, ms) { clearTimeout(s.t); s.t = setTimeout(() => this.look(guest, s), ms); if (s.t.unref) s.t.unref(); }
   look(guest, s) {
@@ -113,10 +145,13 @@ class PageText {
     if (on) { if (s.wait) { s.wait = false; this.soon(guest, s, Math.min(READ_MS, 4000)); } } else if (s.n && Date.now() - s.last > 20000) this.read(guest, s).catch(() => {});
   }
   async read(guest, s) {
-    if (s.epoch !== this.epoch || guest.isDestroyed() || guest.isCrashed() || !this.allowed(guest.getURL())) return;
+    if (s.off || guest.isDestroyed() || guest.isCrashed() || !this.allowed(guest.getURL())) return;
     s.last = Date.now();
+    const turn = s.turn;
     const got = await guest.executeJavaScriptInIsolatedWorld(WORLD, [{ code: READ }]);
-    if (!got || typeof got.text !== 'string' || got.text.length < MIN || s.epoch !== this.epoch || !this.on || !this.allowed(got.url)) return;
+    // (it's at another page by now, or out of your history)
+    if (turn !== s.turn || !got || typeof got.text !== 'string' || got.text.length < MIN || !this.on || !this.allowed(got.url)) return;
+    this.empty = false;
     this.tell({ do: 'put', url: plain(got.url), title: String(got.title || '').slice(0, 300), text: got.text, sum: crypto.createHash('sha1').update(got.text).digest('base64').slice(0, 16), at: Date.now() });
   }
 
@@ -127,7 +162,10 @@ class PageText {
     return rows.map((r) => ({ url: r.url, title: r.title, at: r.at, snip: r.snip, open: withText(r.url, r.snip) }));
   }
   stats() { return this.ask({ do: 'stats' }); }
-  forget(url) { this.tell({ do: 'forget', url: plain(url) }); }
+  // Once what it's been told so far is done (clearing as Bifrost quits waits for that, or it wouldn't be).
+  settled(ms = 5000) { return this.worker ? Promise.race([this.stats().catch(() => null), new Promise((r) => setTimeout(r, ms))]) : Promise.resolve(); }
+  forget(urls) { this.tell({ do: 'forget', urls: [].concat(urls).map(plain) }); }
+  clear() { this.empty = true; this.tell({ do: 'clear' }); }
 }
 
 const plain = (u) => String(u || '').replace(/#.*$/, '');

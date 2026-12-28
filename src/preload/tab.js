@@ -37,6 +37,9 @@ function frameStartOnce() {
 }
 const frameStart = !isTop && isWeb ? frameStartOnce() : null;
 
+// What the main process runs in a page that's still loading (main/guests.js runNow).
+if (isTop) ipcRenderer.on('tab-run', (_e, id, world, code) => { webFrame.executeJavaScriptInIsolatedWorld(world, [{ code }]).catch(() => null).then((r) => ipcRenderer.send('tab:ran', id, r)); });
+
 if (isInternal && isTop) {
   contextBridge.exposeInMainWorld('wb', {
     invoke: (channel, ...args) => (ours(channel) ? ipcRenderer.invoke(channel, ...args).catch(rethrow) : Promise.reject(new Error('Not allowed: ' + channel))),
@@ -618,7 +621,8 @@ function setupMedia() {
   const EVENTS = ['playing', 'pause', 'ended', 'emptied', 'volumechange', 'durationchange', 'seeked', 'ratechange'];
   let el = null, watching = false, sent = '', timer = 0, looks = [];
   const run = (what, arg) => { try { return mediaHooks.run ? mediaHooks.run(what, arg) : null; } catch { return null; } };
-  const counts = (m) => !m.paused && !m.muted && m.volume > 0 && !(m.duration < 8);
+  // (nor is a call, whose sound comes live from the others in it: there's nothing in one to pause or go on with)
+  const counts = (m) => !m.paused && !m.muted && m.volume > 0 && !(m.duration < 8) && !(m.srcObject instanceof MediaStream);
   const num = (n) => (Number.isFinite(n) ? n : null);
   const say = (o) => { const s = o ? JSON.stringify(o) : ''; if (s === sent) return; sent = s; try { ipcRenderer.sendToHost('wb-media', o); } catch { /* host gone */ } };
   const tell = () => {
@@ -697,7 +701,8 @@ function setupSponsors() {
     const u = new URL(location.href), m = /^\/(?:embed|live)\/([\w-]{11})/.exec(u.pathname);
     return m ? m[1] : u.pathname === '/watch' ? u.searchParams.get('v') || '' : '';
   };
-  const main = (e) => { const v = e && e.target; return v instanceof HTMLVideoElement && v.closest('#movie_player, .html5-video-player') ? v : null; };
+  // (the page's own video: not one of the previews that play as you point at others)
+  const main = (e) => { const v = e && e.target; return v instanceof HTMLVideoElement && v.closest('#movie_player') ? v : null; };
   const player = (v) => v.closest('.html5-video-player') || document.getElementById('movie_player');
   const inAd = (v) => { const p = player(v); return !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')); };
   const fits = (v, s) => !s.length || !Number.isFinite(v.duration) || Math.abs(v.duration - s.length) < 4;
@@ -754,7 +759,7 @@ function setupSponsors() {
     for (const s of parts) if (v.currentTime > s.from + 0.3 && v.currentTime < s.to) left.add(s.id);
   }, o);
   ipcRenderer.on('tab-unskip', (_e, sid) => {
-    const s = parts.find((x) => x.id === sid), v = document.querySelector('#movie_player video, .html5-video-player video');
+    const s = parts.find((x) => x.id === sid), v = document.querySelector('#movie_player video');
     if (!s || !v) return;
     left.add(s.id);
     mine = Date.now();

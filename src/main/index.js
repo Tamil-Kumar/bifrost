@@ -101,7 +101,7 @@ function start() {
     ctx.windows = require('./windows');
     const guests = require('./guests');
     // The browser UI runs in the default session; pages run in persist:main (or private sessions).
-    protocol.attach(session.defaultSession);
+    protocol.attach(session.defaultSession, { windows: true });
     protocol.setWallpaperGetter(() => settings.get('appearance.newTab.image'));
     session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(['fullscreen', 'clipboard-sanitized-write', 'clipboard-read'].includes(perm)));
     ctx.mainSession = session.fromPartition('persist:main');
