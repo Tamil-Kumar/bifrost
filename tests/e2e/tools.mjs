@@ -352,7 +352,7 @@ try {
     const whole = (await sel()).split(' × ').map(Number); assert(whole[1] === 2680, 'its size: ' + whole); await t.shot('shot-whole');
     await x.move(pt(400, 300).x, pt(400, 300).y); await x.wheel('down', 40); await sleep(400); await t.shot('shot-whole-end');
     await x.key('Return'); await until(() => shots().length === had + 1, 5000, 'the file');
-    const w = await picture(shots().pop(), [[300, 2640], [250, 200]]); assert(w.height === 2680 && near(w.px[0], [170, 0, 0]) && near(w.px[1], [0, 170, 0]), 'the whole page: ' + JSON.stringify(w));
+    const w = await until(() => picture(shots().pop(), [[300, 2640], [250, 200]]), 4000, 'the file to be written'); assert(w.height === 2680 && near(w.px[0], [170, 0, 0]) && near(w.px[1], [0, 170, 0]), 'the whole page: ' + JSON.stringify(w));
     // Closing it: Esc, twice with a tool in hand; a right-click; the keyboard's the page's again.
     await press('s', ['Control_L', 'Shift_L']); await until(() => inUi('.shot-tip'), 4000, 'the still'); await drag(pt(100, 100), pt(300, 300)); await x.key('1'); await x.key('Escape');
     assert(await sel(), 'Esc with a tool in hand closed it'); await x.key('Escape'); await sleep(150); assert(await t.ui(() => !document.querySelector('.shot')), 'Esc didn’t close it');
