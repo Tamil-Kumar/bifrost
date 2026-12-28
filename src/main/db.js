@@ -15,7 +15,7 @@ process.emitWarning = function (w, ...rest) {
 };
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 const ROOT = 1, BAR = 2, OTHER = 3, MOBILE = 4;
 // A bookmark's lasting id, the same on every computer it syncs to (the fixed folders use their role).
 const newGuid = () => crypto.randomBytes(9).toString('base64url');
@@ -126,6 +126,8 @@ class Database extends EventEmitter {
         CREATE TABLE IF NOT EXISTS watch_changes (id INTEGER PRIMARY KEY, watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE, time INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes(watch_id, time DESC);`);
     }
+    // (Google's icon may be Maps', from when all of google.com had one: icons.js siteKey. The next search brings the right one)
+    if (v >= 4 && v < 8) this.db.exec("DELETE FROM site_icons WHERE host LIKE 'google.%'");
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 

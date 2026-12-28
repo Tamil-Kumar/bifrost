@@ -26,11 +26,14 @@ const queue = [];
 let active = 0;
 const pageSeen = new Map();       // host -> time of the last visit-triggered check
 
-function hostKey(url) {
+// The site an icon is for: its host. (Google has several under one, each with an icon of its own: Maps' was shown for its
+// searches too. google.com is Search, google.com/maps is Maps.)
+function siteKey(url) {
   try {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol)) return '';
-    return u.hostname.toLowerCase().replace(/^www\./, '');
+    const host = u.hostname.toLowerCase().replace(/^www\./, ''), part = /^google\.(?:com?\.)?[a-z]{2,3}$/.test(host) ? u.pathname.split('/')[1].toLowerCase() : '';
+    return part && !/^(?:search|webhp|imghp|url|sorry|intl|preferences|advanced_search|index\.html)$/.test(part) ? `${host}/${part}` : host;
   } catch { return ''; }
 }
 
@@ -235,14 +238,15 @@ async function lookup(host, pageUrl, domLinks) {
   }
   const list = found.list.slice();
   if (found.manifest) list.push(...(await manifestCandidates(found.manifest)));
-  list.push({ url: origin + '/apple-touch-icon.png', size: 180, why: 'default' }, { url: origin + '/favicon.ico', size: 32, why: 'default' });
+  // (the host's own is another's, for a site that's only a part of it)
+  if (!host.includes('/')) list.push({ url: origin + '/apple-touch-icon.png', size: 180, why: 'default' }, { url: origin + '/favicon.ico', size: 32, why: 'default' });
   const best = await pickBest(list);
   const db = ctx.db;
   if (!db) return null;
   const cur = db.siteIcon(host);
   if (best && (!cur || !cur.data || quality(best) >= quality({ width: cur.width, mime: cur.mime }) || Date.now() - cur.updated > REFRESH_MS)) {
     db.setSiteIcon(host, best);
-    events.emit('changed', { host });
+    events.emit('changed', { host: host.split('/')[0] });
   } else if (!best && (!cur || !cur.data)) {
     db.setSiteIcon(host, null); // remember the miss, so tiles don't trigger a lookup on every load
   }
@@ -283,7 +287,7 @@ const DOM_SCRIPT = `(() => {
 async function fromPage(guest) {
   if (!guest || guest.isDestroyed() || !ctx.db) return;
   const url = guest.getURL();
-  const host = hostKey(url);
+  const host = siteKey(url);
   if (!host) return;
   const now = Date.now();
   if (now - (pageSeen.get(host) || 0) < PAGE_COOLDOWN_MS) return;
@@ -305,7 +309,7 @@ function serve(requestUrl) {
   let pageUrl = '';
   let cachedOnly = false;
   try { const q = new URL(requestUrl).searchParams; pageUrl = q.get('url') || ''; cachedOnly = q.get('cached') === '1'; } catch { /* bad request */ }
-  const host = hostKey(pageUrl);
+  const host = siteKey(pageUrl);
   // "No icon" is an empty image rather than a 404, so pages fall back quietly (no console errors).
   const none = () => ({ statusCode: 200, headers: { 'content-type': 'image/png', 'cache-control': 'no-store', 'x-bifrost-icon': 'none' }, data: Buffer.alloc(0) });
   if (!host || !ctx.db) return none();
@@ -335,4 +339,4 @@ async function through(ses, url) {
   return type ? { type, body: got.body } : null;
 }
 
-module.exports = { fromPage, serve, through, onChange, sniff, linkCandidates, declaredSize, hostKey, schedule };
+module.exports = { fromPage, serve, through, onChange, sniff, linkCandidates, declaredSize, siteKey, schedule };

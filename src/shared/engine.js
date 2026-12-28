@@ -68,6 +68,19 @@
     return tpl.includes('%s') ? tpl.split('%s').join(enc) : tpl + enc;
   }
 
+  // What a page of web search results was a search for (google.com/search?q=blue+shoes: "blue shoes"): Google's, or those of
+  // the search engine you use (tpl: its address, with %s). '' for any other page.
+  function searchedFor(url, tpl) {
+    try {
+      const u = new URL(url), site = (x) => x.host.replace(/^www\./, '') + x.pathname.replace(/\/+$/, '');
+      if (!/^https?:$/.test(u.protocol)) return '';
+      const words = (k) => (u.searchParams.get(k) || '').replace(/\s+/g, ' ').trim();
+      if (/^google\.(?:com?\.)?[a-z]{2,3}\/search$/.test(site(u))) return words('q');
+      const e = new URL(tpl), k = [...e.searchParams].find(([, v]) => v === '%s');
+      return k && site(e) === site(u) ? words(k[0]) : '';
+    } catch (_) { return ''; }
+  }
+
   // ------------------------------------------------------------- matching
   function isWordStart(s, i) {
     return i === 0 || /[^\p{L}\p{N}]/u.test(s[i - 1]);
@@ -610,7 +623,7 @@
   }
 
   return {
-    hostOf, normUrl, bareUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate,
+    hostOf, normUrl, bareUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate, searchedFor,
     prep, prepDownload, prepSpace, matchPrepped, fuzzyRatio, parseQuery, searchLocal, wantsSuggestions, rank, emptyState, startState, browse,
     bookmarkUsage, folderAllowed, domainFactorHost, folderFactor, learnedFor, PICK_VISITS,
   };

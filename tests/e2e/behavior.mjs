@@ -1276,8 +1276,38 @@ try {
       await shutL();
       // A page's result (an open tab) isn't a search: what you typed.
       await openL(''); await type('page a'); await sleep(600);
-      s = await now(); await x.key('Down'); await sleep(120); want(await now(), 'page a', 'on ' + JSON.stringify(s.rows));
+      s = await now(); for (let i = s.rows.indexOf('Page B'); i > 0; i--) await x.key('Down'); await sleep(120); want(await now(), 'page a', 'on ' + JSON.stringify(s.rows));
       await shutL();
+      // One you've made before, in your history: Google's results, or your own engine's. Enter still opens that page.
+      await L('sources.history.enabled', true);
+      const PAST = [['https://www.google.com/search?q=zebra+finch+song&source=hp&ei=1', 'zebra finch song - Google Search'], [site.url + '/a.html?q=zebra+mussels', 'zebra mussels - Results'], ['https://www.example.com/zebras?q=zebra+hats', 'Zebras in Hats']];
+      await t.main((_, l) => { for (const [url, title] of l) for (let i = 0; i < 4; i++) global.__bifrost.db.addVisit({ url, title, typed: true }); }, PAST); await sleep(300);
+      try {
+        await openL(''); await type('zeb'); await sleep(600);
+        s = await now(); assert(PAST.every(([, title]) => s.rows.includes(title)), 'what’s in history: ' + JSON.stringify(s));
+        const point = async (title) => { const at = await rowAt(title); for (let k = 8; k >= 0; k--) { await x.move(at.x + k * 12, at.y + 4 - k / 2); await sleep(25); } await sleep(200); };
+        // (the first of them too, which is selected already)
+        await point(s.rows[0]); const top = PAST.find(([, title]) => title === s.rows[0])[1]; want(await now(), { [PAST[0][1]]: 'zebra finch song', [PAST[1][1]]: 'zebra mussels' }[top] || 'zeb', 'pointing at the first, ' + top);
+        await point(PAST[0][1]); want(await now(), 'zebra finch song', 'pointing at a Google search in history');
+        await point(PAST[1][1]); want(await now(), 'zebra mussels', 'at one of the engine’s you use');
+        await point(PAST[2][1]); want(await now(), 'zeb', 'at a page that isn’t a search');
+        await point(PAST[0][1]); await type(' mp3'); await sleep(500); s = await now(); want(s, 'zebra finch song mp3', 'added to'); assert(s.rows[s.sel] === 'zebra finch song mp3', 'Enter would open: ' + JSON.stringify(s));
+        await x.move(700, 1040); await shutL();
+        // (under a prefix, it stays with that)
+        await openL((await t.main(() => global.__bifrost.settings.get('launcher.prefixes.history'))) + ' zebra m'); await sleep(600);
+        s = await now(); const typed = s.box; await x.key('Down'); await x.key('Up'); await sleep(120); s = await now();
+        assert(s.rows[s.sel] === PAST[1][1] ? s.box === typed + 'ussels' : false, 'with history’s prefix: ' + JSON.stringify(s));
+        await shutL();
+        await openL(''); await type('zebra mus'); await sleep(600); s = await now();
+        for (let i = s.rows.indexOf(PAST[1][1]) + 1; i > 0; i--) await x.key('Down');
+        await x.key('Up');
+        await sleep(120); want(await now(), 'zebra mussels', 'by the keys'); await x.key('Return'); await sleep(900);
+        assert((await tabs()).some((tb) => (tb.pendingUrl || tb.url) === PAST[1][0]), 'Enter opened: ' + JSON.stringify((await tabs()).map((tb) => tb.pendingUrl || tb.url)));
+        await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
+      } finally {
+        await t.main((_, l) => { for (const [url] of l) global.__bifrost.db.deleteUrl(url); }, PAST);
+        await L('sources.history.enabled', false);
+      }
       // The address bar
       await t.ui(() => window.__wbTest.command('focusAddress')); await sleep(300);
       await type('zeb'); await sleep(600);

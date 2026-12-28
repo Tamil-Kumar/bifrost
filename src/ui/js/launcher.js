@@ -6,7 +6,7 @@ import { h, animate, anim, dur, isNewTab, copyText, keycaps } from './util.js';
 import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { ring, rests } from '/_/common/light.js';
-import { ResultList, SearchBox, makeSearcher, openResult } from './results.js';
+import { ResultList, SearchBox, makeSearcher, openResult, searchOf } from './results.js';
 import { closeMenus, closePopovers } from './menus.js';
 import { toast } from './prompts.js';
 import * as T from './tabs.js';
@@ -305,7 +305,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   // The web search for what's in the box (a keyword engine's, if one was typed), where Enter opens things.
   function searchWeb() {
     const q = lastQuery || {}, it = results.current();
-    const text = ((box.filled && it && it.query) || q.text || box.typed).trim();
+    const text = ((box.filled && searchOf(it)) || q.text || box.typed).trim();
     if (!text) return;
     const E = window.WBEngine;
     const eng = (q.engine && engines.find((x) => x.keyword === q.engine.keyword)) || engine;

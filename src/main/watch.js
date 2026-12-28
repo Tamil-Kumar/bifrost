@@ -581,7 +581,7 @@ class Watcher extends EventEmitter {
 
   // ------------------------------------------------------------ telling you
   icon(w) {
-    try { const row = ctx.db.siteIcon(new URL(w.url).hostname); if (row && row.data && /^image\/(png|jpeg)$/.test(row.mime)) { const img = nativeImage.createFromBuffer(Buffer.from(row.data)); if (!img.isEmpty()) return img; } } catch { /* none */ }
+    try { const row = ctx.db.siteIcon(require('./icons').siteKey(w.url)); if (row && row.data && /^image\/(png|jpeg)$/.test(row.mime)) { const img = nativeImage.createFromBuffer(Buffer.from(row.data)); if (!img.isEmpty()) return img; } } catch { /* none */ }
     return undefined;
   }
   notify(w, body, changeId) {

@@ -265,7 +265,8 @@ use and open comes first, most of all for what you typed to find it), and also:
 - before you type, a web address you copied (unless it's the page you're on).
 
 While you're on a web search in the results, by the arrow keys or by pointing at it, its text is in the box, as in
-other browsers: type on to add to it. Going on to anything else, or back up, brings back what you typed. A pointer
+other browsers: type on to add to it. That goes for suggestions and for searches you've made before (a page of Google's
+results, or your own search engine's, in history, bookmarks or a tab: `searchedFor` in shared/engine.js). Going on to anything else, or back up, brings back what you typed. A pointer
 that's only resting where results come up changes nothing, nor does passing over them on the way to another (60 ms on
 one), and while an input method is in the middle of a word the box is left alone. The results stay those for what you
 typed until you type on, and the suggestions that still fit are there at once then. The address bar does the same;

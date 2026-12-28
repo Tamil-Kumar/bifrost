@@ -103,5 +103,10 @@ same('a file that’s broken starts again', (await th.ask({ do: 'find', text: 'l
 await th.stop();
 fs.rmSync(dir, { recursive: true, force: true });
 
+// Whose icon a page's is: one for a site, and Google's own for each of what's under google.com.
+const { siteKey } = require('../../src/main/icons');
+same('a site’s icon', ['https://www.google.com/search?q=x', 'https://www.google.com/', 'https://google.com/maps/place/Omaha', 'https://www.google.com/maps', 'https://www.google.co.uk/travel/flights', 'https://maps.google.com/maps?q=x', 'https://www.example.com/maps', 'file:///x'].map(siteKey),
+  ['google.com', 'google.com', 'google.com/maps', 'google.com/maps', 'google.co.uk/travel', 'maps.google.com', 'example.com', '']);
+
 console.log(`\nextras: ${ok}/${all} passed`);
 process.exit(ok === all ? 0 : 1);

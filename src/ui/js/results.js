@@ -66,17 +66,27 @@ export function makeSearcher(onResults, { answers = true } = {}) {
   };
 }
 
+// What a result searches the web for: a suggestion, what you typed, or a search you've made before (its page of results, in
+// your history, your bookmarks or a tab). '' when it isn't a web search.
+export function searchOf(it) {
+  if (!it) return '';
+  if (it.type === 'suggestion' || it.type === 'search' || it.type === 'engine') return String(it.query || it.title || '').trim();
+  if (!PAGES.has(it.type)) return '';
+  const engines = setting('search.engines') || [], own = engines.find((e) => e.id === setting('search.defaultEngine')) || engines[0];
+  return window.WBEngine.searchedFor(it.url, own && own.url);
+}
+
 // What a web search in the results puts in the box while you're on it: its text, after the prefix or the engine's
 // keyword it was found with ("yt cats" and on “cats playing piano”: “yt cats playing piano”). raw: what was typed to
 // find it, q: what that says (shared/engine.js parseQuery). null: it isn't a web search.
 export function searchText(it, q, raw) {
-  if (!it || !(it.type === 'suggestion' || it.type === 'search' || it.type === 'engine')) return null;
-  const text = String(it.query || it.title || '').trim(), own = (q && q.text) || '';
+  const text = searchOf(it), own = (q && q.text) || '';
   if (!text) return null;
   if (text.toLowerCase() === own.toLowerCase()) return raw;   // (what you typed, as you typed it)
   if (!q || !(q.engine || q.only)) return text;
+  if (!own) return raw + text;   // (a source's prefix, and nothing after it yet)
   const typed = raw.trimEnd();
-  return (own && typed.endsWith(own) ? typed.slice(0, typed.length - own.length) : '') + text;
+  return (typed.endsWith(own) ? typed.slice(0, typed.length - own.length) : '') + text;
 }
 
 // The box over the results (the launcher's, the address bar's). It has what you typed in it, and that's what the
@@ -221,7 +231,8 @@ export class ResultList {
       if (Math.hypot(at[0] - this.quiet[0], at[1] - this.quiet[1]) < 8) return;
       this.quiet = false;
     }
-    if (this.sel === i) return;
+    // (the first one, selected before you point at it: now it's you who's on it)
+    if (this.sel === i) { if (!this.userMoved) { this.userMoved = true; if (this.onSelect) this.onSelect(this.current(), 'pointer'); } return; }
     this.sel = i;
     this.userMoved = true;
     this.highlightSel(false, 'pointer');

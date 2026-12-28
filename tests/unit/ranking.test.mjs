@@ -214,5 +214,20 @@ check('a sum’s answer comes first, before the web search row; after "=" it’s
   assert(!results('docs', world(), L, null).some((it) => it.type === 'answer'), 'an answer for words');
 });
 
+check('a page of search results says what it was a search for: Google’s and your own engine’s, and nothing else', () => {
+  const G = ENGINE.url, DDG = 'https://duckduckgo.com/?q=%s';
+  for (const [url, tpl, want] of [
+    ['https://www.google.com/search?q=millard+north+high+school+address&sca_esv=1&source=hp', G, 'millard north high school address'],
+    ['https://www.google.com/search?q=millard%20north%202026-2027%20handbook&authuser=0#ip=1', DDG, 'millard north 2026-2027 handbook'],
+    ['https://google.co.uk/search?tbm=isch&q=caf%C3%A9%20%26%20bar', G, 'café & bar'],
+    ['https://www.google.com/search?q=c%2B%2B', G, 'c++'],
+    ['https://duckduckgo.com/?t=h_&q=blue+shoes', DDG, 'blue shoes'], ['https://duckduckgo.com/?q=blue+shoes', G, ''], ['https://duckduckgo.com/', DDG, ''],
+    ['https://www.google.com/search?vsrid=abc', G, ''], ['https://www.google.com/', G, ''], ['https://www.google.com/maps/search/pizza', G, ''], ['https://www.google.com/maps?q=pizza', G, ''],
+    ['https://google.com.evil.example/search?q=x', G, ''], ['https://notgoogle.com/search?q=x', G, ''], ['https://scholar.google.com/scholar?q=x', G, ''],
+    ['https://example.com/search?q=x', '', ''], ['bifrost://settings/?q=x', G, ''], ['', undefined, ''], ['not an address', G, ''],
+    ['https://example.com/find/?words=x+y', 'https://www.example.com/find?words=%s&lang=en', 'x y'], ['https://example.com/find/x', 'https://example.com/find/%s', ''],
+  ]) assert(E.searchedFor(url, tpl) === want, `${url}: ${JSON.stringify(E.searchedFor(url, tpl))}`);
+});
+
 console.log(`\nranking: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

@@ -86,7 +86,7 @@ async function iconFor(ses, url, host) {
   // (none, or one the system can't show, such as SVG: the site's own icon, when Bifrost has one it can)
   if (!img || img.isEmpty()) {
     try {
-      const row = ctx.db.siteIcon(host);
+      const row = ctx.db.siteIcon(require('./icons').siteKey(`https://${host}/`));
       if (row && row.data && /^image\/(png|jpeg)$/.test(row.mime)) img = nativeImage.createFromBuffer(Buffer.from(row.data));
     } catch { img = null; }
   }
