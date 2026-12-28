@@ -397,7 +397,7 @@ class SearchService {
     const text = q.text.replace(/"+$/, '').trim();
     if (text.length < 3) return null;
     const found = ctx.pageText.find(text, { exact: q.only === 'said', limit: q.only === 'said' ? 30 : Math.max(1, S.max) + 8 });
-    const rows = await Promise.race([found.catch(() => []), new Promise((r) => setTimeout(() => r([]), 600))]);
+    const rows = await Promise.race([found.catch(() => []), new Promise((r) => setTimeout(() => r([]), 300))]);
     return rows.map((r) => ({ type: 'said', title: r.title || E.displayUrl(r.url), url: r.open, page: r.url, key: E.normUrl(r.url), snip: r.snip, at: r.at, score: 0 }));
   }
 

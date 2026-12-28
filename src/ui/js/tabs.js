@@ -207,7 +207,7 @@ export function closeTabs(list) {
 // saved gets to say so first, like Chrome's "Leave site?", once for all of them.
 // How many of this window's pages would ask "Leave site?" if the window closed now (main/windows.js asks).
 export async function dirtyCount() {
-  const live = S.tabs.filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
+  const live = (S.peek ? S.tabs.concat(S.peek.tab) : S.tabs).filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
   const answers = await Promise.all(live.map((t) => V.guest(t, 'unloadCheck').catch(() => false)));
   return answers.filter(Boolean).length;
 }

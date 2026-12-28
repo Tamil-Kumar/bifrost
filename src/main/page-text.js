@@ -12,7 +12,7 @@ const { app } = require('electron');
 const ctx = require('./context');
 
 const READ_MS = Number(process.env.BIFROST_READ_MS) || 6000;   // in front of you this long: read
-const WORLD = 1015;
+const WORLD = 999;       // (Bifrost's own world in each page, the preloads': one that's there already)
 const MAX = 60000;       // characters kept of a page
 const MIN = 200;         // …and a page that says less isn't worth finding
 // (banks and health portals, by what they're called: whatever they show, it's not for keeping)
@@ -51,6 +51,8 @@ class PageText {
   get on() { const s = ctx.settings.get('privacy.pageText'); return !!(s && s.enabled); }
 
   init() {
+    const t = setTimeout(() => this.warm(), 8000);
+    if (t.unref) t.unref();
     // (and a page open as you clear it isn't kept after all, till you go to it again: epoch)
     // (what leaves your history goes from here too, whichever of your computers it was taken out on)
     ctx.db.on('history-changed', (e) => { this.epoch++; if (!this.kept()) return; if (e.all) this.tell({ do: 'clear' }); else for (const u of e.urls || []) this.forget(u); });
@@ -74,6 +76,8 @@ class PageText {
     w.on('exit', () => lost());
     return w;
   }
+  // (some time after Bifrost has started, so the launcher's first search doesn't wait for it to)
+  warm() { if (this.on && !this.worker && this.kept()) this.tell({ do: 'stats' }); }
   tell(m) { try { this.start().postMessage(m); } catch (e) { console.warn('[pages]', e.message); } }
   ask(m) { return new Promise((resolve, reject) => { const id = ++this.seq; this.waiting.set(id, { resolve, reject }); try { this.start().postMessage(Object.assign({ id }, m)); } catch (e) { this.waiting.delete(id); reject(e); } }); }
 

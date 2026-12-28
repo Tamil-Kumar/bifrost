@@ -188,6 +188,8 @@ body {
   mask: linear-gradient(transparent, #000 var(--fade), #000 calc(100% - var(--fade)), transparent);
 }
 #tablist-wrap:not(.fits) > #tablist { padding: 10px var(--sb-pad) 16px; mask: linear-gradient(90deg, transparent, #000 var(--sb-pad), #000 calc(100% - var(--sb-pad)), transparent); }
+/* (a narrow one has its groups' lines at its very edge) */
+:root.sidebar-collapsed #tablist-wrap:not(.fits) > #tablist:has(> .group) { mask: linear-gradient(90deg, transparent, #000 2px, #000 calc(100% - var(--sb-pad)), transparent); }
 #tablist { display: flex; flex-direction: column; gap: var(--tab-gap); padding: 0 var(--sb-pad); }
 
 .tab {
