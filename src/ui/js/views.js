@@ -1,7 +1,7 @@
 // Bifrost browser UI — the pages themselves: one <webview> per loaded tab, laid out in the stage
 // (a single page, or several panes in split view). Webviews are created once and never moved in the
 // DOM (moving one reloads its page); hidden tabs are kept at full size with visibility: hidden.
-import { S, on, emit, setTab, activeTab, visibleTabs, splitOf, setting } from './state.js';
+import { S, on, emit, setTab, activeTab, visibleTabs, splitOf, setting, tabByWc } from './state.js';
 import { h, hostOf, fixupUrl, displayUrl, isInternal, faviconEl, anim, dur, NEWTAB_URL } from './util.js';
 import { icon } from './icons.js';
 
@@ -76,7 +76,7 @@ export function setBackdrop(wcId, color) {
   backdrops.set(wcId, color || '');
   if (backdrops.size > 400) backdrops.delete(backdrops.keys().next().value);
   lastBackdrop = color || '';
-  const t = S.tabs.find((x) => x.wcId === wcId);
+  const t = tabByWc(wcId);
   if (t && t.wv) { paintBackdrop(t.wv, color); return; }
   // (a website in the side panel)
   for (const el of document.querySelectorAll('.panel-webview')) {
@@ -236,7 +236,7 @@ function wire(tab, el) {
   el.addEventListener('did-change-theme-color', (e) => setTab(tab, { themeColor: e.themeColor || null }));
   el.addEventListener('update-target-url', (e) => showStatus(tab, e.url));
   el.addEventListener('found-in-page', (e) => emit('found-in-page', tab, e.result));
-  el.addEventListener('ipc-message', (e) => emit('guest-message', tab, e.channel, e.args || []));
+  el.addEventListener('ipc-message', (e) => emit('guest-message', tab, e.channel, e.args || [], e.frameId));
   el.addEventListener('render-process-gone', (e) => setTab(tab, { crashed: (e.details && e.details.reason) || 'crashed', loading: false }));
   el.addEventListener('close', () => emit('guest-close', tab));
   el.addEventListener('media-started-playing', () => checkAudio(tab, 300));
@@ -427,15 +427,22 @@ export function layout() {
   } else {
     for (const t of vis) rects.set(t.id, { left: '0px', top: '0px', width: '100%', height: '100%' });
   }
+  // (the page you're peeking at: its place in the window over the others is the stylesheet's, .peek)
+  const pk = S.peek;
+  if (pk) {
+    pk.shown = !fsTab && vis.includes(pk.over);
+    if (pk.shown) rects.set(pk.tab.id, { left: '', top: '', width: '', height: '' });
+  }
 
-  for (const t of S.tabs) {
+  for (const t of pk ? [...S.tabs, pk.tab] : S.tabs) {
     const r = rects.get(t.id);
     if (t.wv) {
       if (r) {
         const st = t.wv.style;
         st.left = r.left; st.width = r.width;
-        st.top = sp ? `calc(${r.top} + var(--pane-head))` : r.top;
-        st.height = sp ? `calc(${r.height} - var(--pane-head))` : r.height;
+        const split = sp && !(pk && t === pk.tab);
+        st.top = split ? `calc(${r.top} + var(--pane-head))` : r.top;
+        st.height = split ? `calc(${r.height} - var(--pane-head))` : r.height;
         t.wv.classList.remove('hidden');
       } else {
         t.wv.classList.add('hidden');
@@ -446,7 +453,7 @@ export function layout() {
       if (r) {
         Object.assign(el.style, r);
         el.hidden = false;
-        el.classList.toggle('in-split', !!sp);
+        el.classList.toggle('in-split', !!sp && !(pk && t === pk.tab));
         el.classList.toggle('focused', !!sp && t === act);
         renderPane(t);
       } else el.hidden = true;

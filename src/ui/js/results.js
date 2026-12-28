@@ -1,7 +1,7 @@
 // Bifrost browser UI — the result list shared by the launcher and the address bar, the search
 // requests behind it, and what happens when a result is chosen.
 import { S, emit, activeTab, setting, tabById, accelFor } from './state.js';
-import { h, highlight, displayUrl, faviconEl, copyText, keycaps } from './util.js';
+import { h, highlight, displayUrl, faviconEl, copyText, keycaps, hostOf } from './util.js';
 import { icon, ICONS } from './icons.js';
 import { toast } from '/_/common/dialogs.js';
 import { glide } from '/_/common/light.js';
@@ -10,10 +10,10 @@ import * as T from './tabs.js';
 const wb = window.wb;
 
 const GLYPH = { bookmark: 'star', history: 'clock', tab: 'window', suggestion: 'search', search: 'search', engine: 'search', url: 'globe', command: 'bolt',
-  answer: 'calc', closed: 'rotate', remote: 'laptop', download: 'download', space: 'layers', clip: 'link' };
+  answer: 'calc', closed: 'rotate', remote: 'laptop', download: 'download', space: 'layers', clip: 'link', said: 'text' };
 const BADGE = { bookmark: 'Bookmark', history: 'History', tab: 'Switch to tab', suggestion: 'Suggestion', search: 'Search', engine: 'Search', url: 'Open', command: 'Command',
-  answer: 'Copy', closed: 'Reopen', remote: 'Other computer', download: 'Download', space: 'Switch to space', clip: 'Copied link' };
-const PAGES = new Set(['bookmark', 'history', 'tab', 'closed', 'remote']);   // (results that are a page: its site's icon)
+  answer: 'Copy', closed: 'Reopen', remote: 'Other computer', download: 'Download', space: 'Switch to space', clip: 'Copied link', said: 'In the page' };
+const PAGES = new Set(['bookmark', 'history', 'tab', 'closed', 'remote', 'said']);   // (results that are a page: its site's icon)
 
 // The window's other spaces, for the launcher to find by name.
 function spacesArg() {
@@ -179,6 +179,7 @@ export class ResultList {
     else if (it.type === 'answer') sub.append(h('span.r-url.url', null, it.query || ''));
     else if (it.type === 'download') sub.append(h('span.r-url.url', null, downloadLine(it)));
     else if (it.type === 'space') sub.append(h('span.r-url.url', null, it.tabCount === 1 ? '1 tab' : (it.tabCount || 0) + ' tabs'));
+    else if (it.type === 'said') sub.append(h('span.r-url.url', null, hostOf(it.page).replace(/^www\./, '')), saidLine(it.snip));
     else if (it.type === 'clip') sub.append(h('span.r-url.url', null, 'The link you copied'));
     else if (it.type !== 'suggestion') {
       if (look.showFolders !== false && it.folder && it.folder.length) sub.append(h('span.r-folder.folder', null, icon('folder'), h('span.r-ftext.ftext', null, it.folder.slice(-2).join(' › '))));
@@ -302,8 +303,17 @@ function iconFor(it, favicons = 'browser') {
   return box;
 }
 
+// What a page said, the words you typed lit in it.
+function saidLine(snip) {
+  const el = h('span.r-said');
+  let on = false;
+  for (const part of String(snip || '').split(/([\u0001\u0002])/)) { if (part === '\u0001') on = true; else if (part === '\u0002') on = false; else if (part) el.append(on ? h('b', null, part) : part); }
+  return el;
+}
+
 function commandIcon(it) {
-  const byId = { newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', toggleAnimations: 'sparkle', toggleGlow: 'orbit', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
+  if (/^macro/.test(it.command)) return 'macro';
+  const byId = { newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', zap: 'bolt', mediaPlayPause: 'play', mediaNext: 'skipNext', mediaPrev: 'skipPrev', mediaTab: 'volume', toggleAnimations: 'sparkle', toggleGlow: 'orbit', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
   const name = byId[it.command] || CMD_ICON[it.category] || 'bolt';
   return ICONS[name] ? name : 'bolt';
 }

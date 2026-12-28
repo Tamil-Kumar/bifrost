@@ -6,6 +6,7 @@ import {
 import { animate, anim, dur, timeAgo, faviconEl, hostOf, fmtBytes } from '/_/common/util.js';
 import { navigation } from './nav.js';
 import { layoutEditor } from './layout-editor.js';
+import { macrosEditor } from './macros.js';
 import { importExtensionsDialog, importExtensionsMenu } from '/_/common/import-extensions.js';
 import { LANGUAGES, languageName, translateCode } from '/_/common/translate.js';
 
@@ -573,7 +574,7 @@ function enginesEditor() {
 }
 
 const SOURCES = [['bookmarks', 'Bookmarks', 'star'], ['tabs', 'Open tabs', 'window'], ['history', 'History', 'clock'], ['commands', 'Commands', 'bolt'], ['suggestions', 'Web suggestions', 'search'],
-  ['closed', 'Tabs you closed', 'rotate'], ['remote', 'Tabs on your other computers', 'laptop'], ['downloads', 'Downloads', 'download'], ['spaces', 'Spaces', 'layers']];
+  ['closed', 'Tabs you closed', 'rotate'], ['remote', 'Tabs on your other computers', 'laptop'], ['downloads', 'Downloads', 'download'], ['spaces', 'Spaces', 'layers'], ['said', 'What pages said', 'text']];
 function sourcesEditor() {
   const box = h('div.elist');
   const draw = () => {
@@ -985,6 +986,18 @@ function panelsEditor() {
   draw();
   load();
   return { el: box, update: () => { if (!typingIn(box)) { draw(); load(); } } };
+}
+
+// ------------------------------------------------------------ sponsors in videos
+const SPONSOR_KINDS = [['sponsor', 'Sponsors'], ['selfpromo', 'Self-promotion'], ['interaction', '“Like and subscribe”'], ['intro', 'Intros'], ['outro', 'End cards'], ['preview', 'Recaps and previews'], ['music_offtopic', 'Parts without music, in music videos']];
+function sponsorKinds() {
+  const box = h('div.kinds', { role: 'group', 'aria-label': 'What to skip' });
+  const draw = () => {
+    const on = new Set(get('media.sponsors.categories') || []);
+    box.replaceChildren(...SPONSOR_KINDS.map(([k, label]) => h('button.kind' + (on.has(k) ? '.on' : ''), { type: 'button', 'aria-pressed': String(on.has(k)), onclick: () => { const next = SPONSOR_KINDS.map(([x]) => x).filter((x) => (x === k ? !on.has(k) : on.has(x))); save('media.sponsors.categories', next); } }, on.has(k) ? icon('check') : null, label)));
+  };
+  draw();
+  return { el: box, update: draw };
 }
 
 // ------------------------------------------------------------ keyboard
@@ -2035,6 +2048,7 @@ function sections() {
     { id: 'tabs', title: 'Tabs', icon: 'window', desc: 'Opening, closing, startup and sleeping tabs.', groups: () => [
       { title: 'Opening and closing', items: [
         I.seg('tabs.newTabPosition', 'New tabs open', 'Links always open next to the page they came from.', [['afterActive', 'Next to the current tab'], ['end', 'At the end']]),
+        I.seg('tabs.shiftClick', 'Shift+click a link', 'Peek opens its page over the one you’re on: Esc closes it, Enter keeps it as a tab.', [['peek', 'Peek'], ['window', 'New window']], { keywords: 'peek preview glance shift click link floating over page new window' }),
         I.toggle('tabs.switchToNewTabs', 'Switch to links you open in a new tab', 'Ctrl+click or middle-click a link: it opens in a new tab and takes you there (with Shift held too, it opens behind instead), as does Open link in new tab in its menu. Off, they open behind the tab you’re on, as in Chrome.', { keywords: 'ctrl click middle click link new tab background foreground switch focus open behind front' }),
         I.select('tabs.activateOnClose', 'After closing a tab, show', '', [['previous', 'The tab you used before'], ['right', 'The tab after it'], ['left', 'The tab before it']]),
         I.toggle('tabs.middleClickCloses', 'Middle-click closes a tab', ''),
@@ -2051,6 +2065,12 @@ function sections() {
         ], { keywords: 'alt tab ctrl tab switch cycle recent previous last mru order' }),
         I.range('tabs.ctrlTabHoldMs', 'How long counts as holding Ctrl', 'Press Tab sooner than this after Ctrl to jump to your last tab; later to go through tabs in order.', { min: 150, max: 1000, step: 25, fmt: (v) => v + ' ms', when: (st) => st.tabs.ctrlTab === 'recent' }),
         I.toggle('tabs.ctrlTabMenu', 'Show a list of your tabs while Ctrl is held', 'Hold Ctrl and press Tab: your tabs show in a list, Tab goes down it and Shift+Tab up, and letting go of Ctrl switches to the one picked (or click one). Esc stays where you are. A quick Ctrl+Tab still just switches.', { keywords: 'tab switcher menu list overlay picker ctrl tab hold cycle preview alt tab' }),
+      ] },
+      { title: 'Sound and video', id: 'media', items: [
+        I.seg('media.player', 'Player in the sidebar', 'What’s playing, with pause, skip, volume and the way to its tab.', [['away', 'For other tabs'], ['always', 'Always'], ['off', 'Off']], { keywords: 'media player music now playing controls pause skip volume sidebar spotify youtube' }),
+        I.toggle('media.autoPip', 'Keep watching when you switch tabs', 'A video that’s playing goes on in a small window of its own, and back into its tab when you return.', { keywords: 'picture in picture pip pop out floating video automatic' }),
+        I.toggle('media.sponsors.enabled', 'Skip sponsors in YouTube videos', 'Where they are comes from SponsorBlock (sponsor.ajay.app), whose community marks them. Its server isn’t told which video you’re watching: only the first four characters of a scrambled form of its id, which many videos share.', { keywords: 'sponsorblock sponsor skip segments youtube ads promotion' }),
+        I.custom('What to skip', '', sponsorKinds, { stack: true, when: (st) => st.media.sponsors.enabled, keywords: 'sponsorblock categories intro outro subscribe reminder self promotion recap' }),
       ] },
       { title: 'Startup', items: [
         I.seg('tabs.restoreOnStartup', 'When Bifrost starts', '', [['last', 'Continue where I left off'], ['newtab', 'Open a new tab'], ['urls', 'Open specific pages']]),
@@ -2207,7 +2227,7 @@ function sections() {
         I.toggle('privacy.adblock.lists.domains', 'Ad, tracker and scam domains', 'HaGeZi’s DNS blocklists (Ultimate, with its pop-up ads and device trackers): over 280,000 whole domains, blocked wherever a page loads from them, and pop-up ads. Never the site you’re on, nor a company’s own services on its own sites, so sites keep working; if one doesn’t, allow ads on it below.', { when: (st) => st.privacy.adblock.enabled, keywords: 'hagezi dns blocklist ultimate domains popups' }),
         I.select('privacy.adblock.updateHours', 'Update the lists', '', [[6, 'Every 6 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']], { number: true, when: (st) => st.privacy.adblock.enabled }),
         I.custom('Status', '', adblockStatus, { stack: true }),
-        I.textarea('privacy.adblock.customFilters', 'My filters', 'Adblock Plus / uBlock syntax, one per line.', { placeholder: '||ads.example.com^\nexample.com##.banner', keywords: 'custom rules', clear: { ask: 'Clear all your filters?', done: 'Your filters are cleared' } }),
+        I.textarea('privacy.adblock.customFilters', 'My filters', 'Adblock Plus / uBlock syntax, one per line. What you zap on a site (Alt+Shift+Z, or right-click → Zap this) is kept here: take a line out and it’s back.', { placeholder: '||ads.example.com^\nexample.com##.banner', keywords: 'custom rules', clear: { ask: 'Clear all your filters?', done: 'Your filters are cleared' } }),
         I.list('privacy.adblock.allowlist', 'Sites where ads are allowed', '', { placeholder: 'example.com', keywords: 'whitelist allowlist' }),
       ] },
       { title: 'Connections and tracking', items: [
@@ -2217,6 +2237,8 @@ function sections() {
         I.toggle('privacy.sendReferrer', 'Tell sites which page I came from', 'The Referer header.'),
       ] },
       { title: 'Clear browsing data', id: 'clear', items: [
+        I.toggle('privacy.pageText.enabled', 'Remember what pages say', 'The words of pages you’ve had open for a few seconds, kept on this computer only, so the launcher finds a page by something it said (start with “"” for just those). Never from private windows or a page that asks for a password or a card. They go when you clear your history, or when you turn this off.', { keywords: 'page text full search history content words said find index' }),
+        I.list('privacy.pageText.excluded', 'Sites whose words aren’t kept', 'A site covers its subdomains. Mail and messages are left out to begin with, and banks always.', { placeholder: 'example.com', when: (st) => st.privacy.pageText.enabled }),
         I.custom('Clear browsing data', '', clearDataWidget, { keywords: 'delete history cookies cache' }),
         I.toggle('privacy.clearOnExit.history', 'Clear history when Bifrost closes', ''),
         I.toggle('privacy.clearOnExit.cookies', 'Clear cookies and site data when Bifrost closes', 'You’ll be signed out of sites.'),
@@ -2240,6 +2262,11 @@ function sections() {
         I.toggle('downloads.askWhereToSave', 'Ask where to save each file', ''),
         I.toggle('downloads.showOnStart', 'Show downloads when they start', ''),
         I.range('downloads.showOnStartFor', 'Keep them shown for', 'Then the box closes by itself; with the pointer over it, it stays.', { min: 1, max: 61, step: 1, fmt: (v) => (v > 60 ? 'Until you close it' : v + ' s'), when: (st) => st.downloads.showOnStart, keywords: 'downloads box popup popover how long seconds timeout close automatically' }),
+      ] },
+    ] },
+    { id: 'macros', title: 'Macros', icon: 'macro', desc: 'One key, or a word in the launcher, for several things at once: a space, its pages, side by side.', groups: () => [
+      { title: 'Your macros', items: [
+        I.custom('', 'Type a macro’s name in the launcher, or press its key. A page that’s open already is used rather than opened twice.', macrosEditor, { stack: true, keywords: 'macro automation shortcut workflow routine debate open several tabs sequence key' }),
       ] },
     ] },
     { id: 'keyboard', title: 'Keyboard & touchpad', icon: 'keyboard', desc: 'Shortcuts, Vim keys and touchpad swipes.', groups: () => [

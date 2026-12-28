@@ -76,10 +76,51 @@ if (isTop && /^https?:$/.test(location.protocol)) {
 // Pop-ups: a page opens another window only in answer to something you did (a click, a key), like in
 // Chrome. One it tries to open by itself is blocked, and the window says so, with a way to open it anyway
 // (or to allow them on that site).
+// (And, in the same trip into the page's own world, what the media player in the sidebar needs from there: see setupMedia.)
+const mediaHooks = { run: null, changed: () => {} };
 if (/^(https?|file):$/.test(location.protocol)) {
   try {
     contextBridge.executeInMainWorld({
-      func: (blocked, ad) => {
+      func: (blocked, ad, media, mediaChanged) => {
+        // The buttons a site gives the system's media keys (next, previous), and what it plays in an element that isn't in
+        // the page (new Audio(), as music sites do), which nothing outside the page can get at.
+        try {
+          const acts = new Map(), heard = new WeakSet();
+          let loose = null, said = false;
+          const changed = () => { if (said) return; said = true; setTimeout(() => { said = false; mediaChanged(); }, 0); };
+          const wrap = (proto, name, after) => {
+            const native = proto && proto[name];
+            if (typeof native !== 'function') return;
+            proto[name] = new Proxy(native, { apply(target, self, args) { const r = Reflect.apply(target, self, args); try { after(self, args); } catch { /* not ours to break */ } return r; } });
+          };
+          wrap(window.MediaSession && MediaSession.prototype, 'setActionHandler', (_s, [name, fn]) => { if (typeof fn === 'function') acts.set(String(name), fn); else acts.delete(String(name)); changed(); });
+          wrap(HTMLMediaElement.prototype, 'play', (el) => {
+            if (el.isConnected) return;
+            const on = () => { if (el.paused || el.muted || !el.volume || el.duration < 8) { if (loose === el) changed(); return; } loose = el; changed(); };
+            if (!heard.has(el)) { heard.add(el); for (const type of ['playing', 'pause', 'ended', 'volumechange', 'durationchange', 'seeked', 'emptied']) el.addEventListener(type, on); }
+          });
+          media((what, arg) => {
+            const player = /(^|\.)youtube\.com$/.test(location.hostname) ? document.getElementById('movie_player') : null;
+            switch (what) {
+              // (YouTube gives the system no next for a video by itself, but its player has one)
+              case 'acts': { const out = [...acts.keys()]; if (player) for (const [name, cls] of [['nexttrack', 'next'], ['previoustrack', 'prev']]) if (!acts.has(name) && player.querySelector(`.ytp-${cls}-button[href^="http"]:not([aria-disabled="true"])`)) out.push(name); return out; }
+              case 'act': {
+                const fn = acts.get(arg);
+                if (fn) { fn({ action: arg }); return true; }
+                const b = player && player.querySelector(arg === 'nexttrack' ? '.ytp-next-button[href^="http"]' : arg === 'previoustrack' ? '.ytp-prev-button[href^="http"]' : ':not(*)');
+                if (b) b.click();
+                return !!b;
+              }
+              case 'loose': return loose ? { playing: !loose.paused && !loose.ended, muted: loose.muted, volume: loose.volume, duration: loose.duration, time: loose.currentTime, rate: loose.playbackRate } : null;
+              case 'toggle': if (loose.paused) loose.play().catch(() => {}); else loose.pause(); return true;
+              case 'seek': loose.currentTime = arg; return true;
+              // (YouTube keeps a volume of its own, which it'd go back to with the next video)
+              case 'volume': if (player && typeof player.setVolume === 'function') { player.setVolume(Math.round(arg * 100)); return true; } if (loose) { loose.volume = arg; return true; } return false;
+              case 'getVolume': return player && typeof player.getVolume === 'function' ? player.getVolume() / 100 : null;
+              default: return null;
+            }
+          });
+        } catch { /* a page without them */ }
         const native = window.open;
         if (typeof native !== 'function') return;
         const wrapped = new Proxy(native, {
@@ -108,7 +149,7 @@ if (/^(https?|file):$/.test(location.protocol)) {
         try { isAd = !!ipcRenderer.sendSync('tab:popup-ad', url); } catch { isAd = false; }
         if (isAd) { try { ipcRenderer.sendToHost('wb-popup-blocked', url, location.href, 'ad'); } catch { /* host gone */ } }
         return isAd;
-      }],
+      }, (run) => { mediaHooks.run = run; }, () => mediaHooks.changed()],
     });
   } catch { /* old Electron */ }
 }
@@ -480,7 +521,9 @@ if (isTop) setupKeys();
 // held (a link opened in a new tab by it goes in front or behind: openFromMain).
 window.addEventListener('pointerdown', (e) => {
   if (!e.isTrusted) return;
-  try { ipcRenderer.sendToHost('wb-pointer', { shift: e.shiftKey, button: e.button }); } catch { /* host gone */ }
+  const o = { shift: e.shiftKey, button: e.button };
+  if (isTop) { o.fx = e.clientX / (innerWidth || 1); o.fy = e.clientY / (innerHeight || 1); }   // (where the link is: a peek opens out of there)
+  try { ipcRenderer.sendToHost('wb-pointer', o); } catch { /* host gone */ }
 }, { capture: true, passive: true });
 if (isTop) setupPointerEdges();
 
@@ -568,6 +611,158 @@ function setupTyping() {
 }
 if (isWeb || location.protocol === 'about:') setupTyping();
 
+// What's playing here, for the media player in the sidebar (ui/js/media.js), which can pause it, skip, seek and set its
+// volume; and whether it's a video to put in a small window of its own when you go to another tab. Only sound counts: a
+// silent video going round at the top of a page, or a beep, isn't "playing". Nothing is watched before something plays.
+function setupMedia() {
+  const EVENTS = ['playing', 'pause', 'ended', 'emptied', 'volumechange', 'durationchange', 'seeked', 'ratechange'];
+  let el = null, watching = false, sent = '', timer = 0, looks = [];
+  const run = (what, arg) => { try { return mediaHooks.run ? mediaHooks.run(what, arg) : null; } catch { return null; } };
+  const counts = (m) => !m.paused && !m.muted && m.volume > 0 && !(m.duration < 8);
+  const num = (n) => (Number.isFinite(n) ? n : null);
+  const say = (o) => { const s = o ? JSON.stringify(o) : ''; if (s === sent) return; sent = s; try { ipcRenderer.sendToHost('wb-media', o); } catch { /* host gone */ } };
+  const tell = () => {
+    timer = 0;
+    if (el && !el.isConnected && el.paused) el = null;
+    const loose = el ? null : run('loose');
+    if (!el && !loose) { say(null); return; }
+    const m = el ? { playing: !el.paused && !el.ended, muted: el.muted, volume: el.volume, duration: el.duration, time: el.currentTime, rate: el.playbackRate } : loose;
+    const own = run('getVolume'), acts = run('acts') || [];
+    const meta = navigator.mediaSession && navigator.mediaSession.metadata;
+    let art = '';
+    for (const a of (meta && meta.artwork) || []) { const size = parseInt(a.sizes, 10) || 0; if (!art || (size >= 96 && size <= 512)) art = a.src; }
+    if (art) { try { art = new URL(art, location.href).href; } catch { art = ''; } }
+    if (!/^https?:/i.test(art)) art = '';
+    const r = el && el.localName === 'video' ? el.getBoundingClientRect() : null;
+    say({
+      playing: m.playing, muted: m.muted, volume: typeof own === 'number' ? own : m.volume, duration: num(m.duration), live: m.duration === Infinity, time: num(m.time) || 0, rate: m.rate || 1, at: Date.now(),
+      title: String((meta && meta.title) || '').slice(0, 300), artist: String((meta && meta.artist) || '').slice(0, 300), art,
+      next: acts.includes('nexttrack'), prev: acts.includes('previoustrack'),
+      video: !!(r && r.width >= 160 && r.height >= 90 && el.videoWidth && !el.disablePictureInPicture), pip: !!el && document.pictureInPictureElement === el,
+    });
+  };
+  const soon = () => { if (!timer) timer = setTimeout(tell, 50); };
+  // (a page says what it's playing, its name and its picture, some time after it starts, without an event for it)
+  const lookAgain = () => { for (const t of looks) clearTimeout(t); looks = [400, 1500, 4000, 9000].map((ms) => setTimeout(soon, ms)); };
+  const onEvent = (e) => {
+    const m = e.target;
+    if (!(m instanceof HTMLMediaElement)) return;
+    if (m !== el) { if (!counts(m)) return; el = m; }
+    soon();
+    if (e.type === 'playing' || e.type === 'durationchange') lookAgain();
+  };
+  const watch = () => {
+    if (watching) return;
+    watching = true;
+    for (const type of EVENTS) addEventListener(type, onEvent, { capture: true, passive: true });
+    addEventListener('enterpictureinpicture', soon, true);
+    addEventListener('leavepictureinpicture', (e) => {
+      const m = e.target;
+      soon();
+      // (closed with its ×, it's paused; its "back to tab" leaves it playing)
+      setTimeout(() => { try { ipcRenderer.sendToHost('wb-pip-left', { playing: !!m && !m.paused }); } catch { /* host gone */ } }, 200);
+    }, true);
+    addEventListener('pagehide', () => { el = null; say(null); });
+  };
+  addEventListener('play', (e) => { watch(); if (e.target instanceof HTMLMediaElement) onEvent(e); }, { capture: true, passive: true });
+  mediaHooks.changed = () => { if (!watching && !run('loose')) return; watch(); soon(); lookAgain(); };
+  ipcRenderer.on('tab-media', (_e, d) => {
+    if (!d) return;
+    const seek = (to) => { if (el) el.currentTime = to; else run('seek', to); };
+    switch (d.do) {
+      case 'toggle':
+        // (the site's own way first: one that hands you back the page's state with it, as YouTube does)
+        if (el) { if (el.paused) el.play().catch(() => run('act', 'play')); else el.pause(); }
+        else if (!run('act', d.playing ? 'pause' : 'play')) run('toggle');
+        break;
+      case 'next': run('act', 'nexttrack'); break;
+      case 'prev': run('act', 'previoustrack'); break;
+      case 'seek': if (Number.isFinite(d.to)) seek(d.to); break;
+      case 'volume': { const v = Math.max(0, Math.min(1, Number(d.to) || 0)); if (!run('volume', v) && el) el.volume = v; if (el && el.muted && v) el.muted = false; break; }
+      case 'pip-out': if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {}); break;
+      default:
+    }
+    soon();
+  });
+}
+if (isWeb) setupMedia();
+
+// Sponsors in a YouTube video, skipped as it gets to them (main/sponsors.js says where they are), and marked on its
+// progress bar. The window says what was skipped, with a way back; one you go into yourself is left to play.
+function setupSponsors() {
+  const KIND = { sponsor: ['#00d400', 'a sponsor'], selfpromo: ['#ffff00', 'self-promotion'], interaction: ['#cc00ff', 'a reminder to subscribe'], intro: ['#00ffff', 'the intro'], outro: ['#0202ed', 'the end cards'], preview: ['#008fd6', 'a recap'], music_offtopic: ['#ff9900', 'a part without music'] };
+  let id = '', parts = [], timer = 0, mine = 0, bar = null;
+  const left = new Set();   // (played: you went back to it, or into it)
+  const videoId = () => {
+    const u = new URL(location.href), m = /^\/(?:embed|live)\/([\w-]{11})/.exec(u.pathname);
+    return m ? m[1] : u.pathname === '/watch' ? u.searchParams.get('v') || '' : '';
+  };
+  const main = (e) => { const v = e && e.target; return v instanceof HTMLVideoElement && v.closest('#movie_player, .html5-video-player') ? v : null; };
+  const player = (v) => v.closest('.html5-video-player') || document.getElementById('movie_player');
+  const inAd = (v) => { const p = player(v); return !!p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting')); };
+  const fits = (v, s) => !s.length || !Number.isFinite(v.duration) || Math.abs(v.duration - s.length) < 4;
+  function look(v) {
+    const now = videoId();
+    if (now !== id) {
+      id = now; parts = []; left.clear(); clearTimeout(timer); mark(null);
+      if (id) ipcRenderer.invoke('tab:sponsors', id).then((list) => { if (id !== now || !Array.isArray(list)) return; parts = list; if (parts.length) { mark(v); at(v); } }).catch(() => {});
+    }
+  }
+  function at(v) {
+    if (!parts.length || v.paused || inAd(v)) return;
+    const t = v.currentTime;
+    for (const s of parts) {
+      if (left.has(s.id) || t >= s.to - 0.4 || !fits(v, s)) continue;
+      if (t >= s.from) { skip(v, s); return; }
+      // (on the dot: the player only says where it is a few times a second)
+      const ms = ((s.from - t) / (v.playbackRate || 1)) * 1000;
+      if (ms < 900) { clearTimeout(timer); timer = setTimeout(() => { if (parts.includes(s) && !left.has(s.id) && !v.paused && v.currentTime >= s.from - 0.15 && v.currentTime < s.to) skip(v, s); }, ms); }
+      return;
+    }
+  }
+  function skip(v, s) {
+    clearTimeout(timer);
+    mine = Date.now();
+    const from = v.currentTime;
+    v.currentTime = Math.min(s.to, Number.isFinite(v.duration) ? Math.max(0, v.duration - 0.05) : s.to);
+    try { ipcRenderer.sendToHost('wb-skipped', { id: s.id, kind: (KIND[s.kind] || KIND.sponsor)[1], seconds: Math.round(s.to - from) }); } catch { /* host gone */ }
+  }
+  // Where they are, along the progress bar.
+  function mark(v) {
+    if (bar) { bar.remove(); bar = null; }
+    const p = v && player(v), rail = p && p.querySelector('.ytp-progress-bar');
+    const all = v && v.duration;
+    if (!rail || !Number.isFinite(all) || !parts.length) return;
+    bar = document.createElement('div');
+    bar.style.cssText = 'position:absolute;inset:0;z-index:42;pointer-events:none;overflow:hidden';
+    for (const s of parts) {
+      if (!fits(v, s)) continue;
+      const m = document.createElement('div');
+      m.style.cssText = `position:absolute;top:0;bottom:0;left:${(s.from / all * 100).toFixed(3)}%;width:${((Math.min(s.to, all) - s.from) / all * 100).toFixed(3)}%;background:${(KIND[s.kind] || KIND.sponsor)[0]};opacity:.75`;
+      bar.append(m);
+    }
+    rail.append(bar);
+  }
+  const o = { capture: true, passive: true };
+  addEventListener('playing', (e) => { const v = main(e); if (v) { look(v); at(v); } }, o);
+  addEventListener('timeupdate', (e) => { if (!parts.length) return; const v = main(e); if (v) { if (videoId() !== id) look(v); else at(v); } }, o);
+  addEventListener('durationchange', (e) => { const v = main(e); if (v) { look(v); if (parts.length && !inAd(v)) mark(v); } }, o);
+  addEventListener('seeking', (e) => {
+    const v = main(e);
+    if (!v || !parts.length || Date.now() - mine < 1000 || inAd(v)) return;
+    clearTimeout(timer);
+    for (const s of parts) if (v.currentTime > s.from + 0.3 && v.currentTime < s.to) left.add(s.id);
+  }, o);
+  ipcRenderer.on('tab-unskip', (_e, sid) => {
+    const s = parts.find((x) => x.id === sid), v = document.querySelector('#movie_player video, .html5-video-player video');
+    if (!s || !v) return;
+    left.add(s.id);
+    mine = Date.now();
+    v.currentTime = s.from;
+  });
+}
+if (/(^|\.)youtube(-nocookie)?\.com$/i.test(location.hostname) || (isWeb && /^\/(watch|embed\/[\w-]{11})$/.test(location.pathname) && location.hostname === '127.0.0.1')) setupSponsors();
+
 function setupKeys() {
   let cfg = null;           // { shortcuts: [{id, chord}], vim: {...}, keys: {action: seq}, pass: null|true|[keys] }
   const toHost = (ch, ...a) => { try { ipcRenderer.sendToHost(ch, ...a); } catch { /* host gone */ } };
@@ -585,6 +780,17 @@ function setupKeys() {
     if (!hit) return;
     const at = Date.now();
     setTimeout(() => { if (!e.defaultPrevented) toHost('wb-command', hit.id, { key: e.key, at }); }, 0);
+  }, false);
+
+  // A page in a peek window (ui/js/peek.js): Esc closes it and Enter keeps it as a tab, unless the page uses the key, or
+  // you're writing in it or on something Enter presses.
+  let peek = false;
+  ipcRenderer.on('tab-peek', (_e, on) => { peek = !!on; });
+  window.addEventListener('keydown', (e) => {
+    if (!peek || !e.isTrusted || e.isComposing || e.repeat || (e.key !== 'Escape' && e.key !== 'Enter') || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey || hints) return;
+    const a = deepActive();
+    if (e.key === 'Enter' ? a && a !== document.body && a !== document.documentElement : isEditable(a)) return;
+    setTimeout(() => { if (!e.defaultPrevented) toHost('wb-peek-key', e.key); }, 0);
   }, false);
 
   // ------------------------------------------------------------------ vim

@@ -20,11 +20,26 @@ export function newTabUrl() {
 // ------------------------------------------------------------------- open
 export function openTab(opts = {}) {
   const workspaceId = opts.workspaceId && wsById(opts.workspaceId) ? opts.workspaceId : S.activeWorkspaceId;
-  const opener = opts.opener && S.tabs.includes(opts.opener) ? opts.opener : null;
+  const opener = tabIn(opts.opener);
   const tab = makeTab({
     url: opts.url || newTabUrl(), workspaceId, pinned: !!opts.pinned, history: opts.history || null,
     title: opts.title || '', favicon: opts.favicon || '', openerId: opener ? opener.id : null, muted: !!opts.muted,
   });
+  placeTab(tab, Object.assign({}, opts, { opener }));
+  if (opts.lazy) tab.sleeping = true;
+  else V.ensureView(tab);
+  emit('structure', { added: tab });
+  if (opts.active !== false) selectTab(tab, { focus: opts.focus !== false });
+  else V.layout();
+  return tab;
+}
+
+// (a link in the page you're peeking at opens next to the tab that one is over)
+const tabIn = (t) => (t && S.tabs.includes(t) ? t : t && S.peek && S.peek.tab === t ? S.peek.over : null);
+
+// Puts a new tab in the list: where it's told to, next to the page it was opened from, or where new tabs go.
+export function placeTab(tab, opts = {}) {
+  const workspaceId = tab.workspaceId, opener = opts.opener;
   let after = null, index = null;
   const list = wsTabs(workspaceId);
   if (opts.index != null) index = opts.index;
@@ -47,12 +62,6 @@ export function openTab(opts = {}) {
   }
   if (opts.groupId !== undefined) tab.groupId = opts.groupId;
   insertTab(tab, { index, after });
-  if (opts.lazy) tab.sleeping = true;
-  else V.ensureView(tab);
-  emit('structure', { added: tab });
-  if (opts.active !== false) selectTab(tab, { focus: opts.focus !== false });
-  else V.layout();
-  return tab;
 }
 
 // Opens a URL somewhere: 'current' | 'newtab' | 'background' | 'window' | 'private' | 'split'.
@@ -81,6 +90,7 @@ export function openUrl(url, { where = 'current', opener = null, typed = false, 
     default: {
       const t = activeTab();
       if (!t) return openTab({ url });
+      emit('leaving', t);
       V.loadUrl(t, url, { typed });
       if (focus) V.focusView(t);
       return t;
@@ -112,6 +122,7 @@ export function selectTab(tab, { focus = true, from } = {}) {
 
 export function focusTab(tab) {
   if (!tab) return;
+  if (S.peek && S.peek.shown && S.peek.over === tab) { V.focusView(S.peek.tab); return; }
   if (isNewTab(tab.url) && !tab.canGoBack) emit('focus-address', tab);
   else V.focusView(tab);
 }
@@ -196,7 +207,7 @@ export function closeTabs(list) {
 // saved gets to say so first, like Chrome's "Leave site?", once for all of them.
 // How many of this window's pages would ask "Leave site?" if the window closed now (main/windows.js asks).
 export async function dirtyCount() {
-  const live = S.tabs.filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
+  const live = (S.peek ? S.tabs.concat(S.peek.tab) : S.tabs).filter((t) => t.wcId != null && !t.sleeping && !t.crashed && t.wv);
   const answers = await Promise.all(live.map((t) => V.guest(t, 'unloadCheck').catch(() => false)));
   return answers.filter(Boolean).length;
 }

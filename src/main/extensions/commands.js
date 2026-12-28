@@ -33,7 +33,7 @@ class Commands {
     this.byExt = new Map(); // extId -> [{ name, description, suggested }]
     this.compiled = [];     // [{ extId, name, chord, acc }]
     this.resolved = new Map(); // "extId\nname" -> acc ('' for none)
-    ctx.settings.on('changed', ({ path }) => { if (!path || path.startsWith('keyboard')) this.rebuild(); });
+    ctx.settings.on('changed', ({ path }) => { if (!path || path.startsWith('keyboard') || path.startsWith('macros')) this.rebuild(); });
   }
 
   overrides() { return ctx.db.kvGet(KEY, {}) || {}; }

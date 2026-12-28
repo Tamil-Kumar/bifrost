@@ -39,6 +39,7 @@ const crypto = require('node:crypto');
 const { app, net, webContents, nativeTheme, nativeImage } = require('electron');
 const { EventEmitter } = require('node:events');
 const ctx = require('./context');
+const zap = require('./zap');
 const { capture } = require('./capture');
 const U = require('../shared/usercss');
 const C = require('../shared/catppuccin');
@@ -129,6 +130,7 @@ class WebStyles extends EventEmitter {
     ctx.settings.on('changed', ({ path: p }) => {
       // (the theme: Catppuccin's styles built in it again; pages with Catppuccin for every site, in its colors)
       if (p && (p === 'appearance' || p.startsWith('appearance.'))) { this.themeSoon(); if (this.recolorAny()) this.pushSoon(); return; }
+      if (!p || zap.KEY.startsWith(p) || p.startsWith(zap.KEY)) { const hosts = zap.changedHosts(); if (hosts.length) this.pushCss(hosts); }
       if (p && !p.startsWith('webStyles')) return;
       try { require('./web-theme').apply(); } catch { /* not ready */ }
       if (!p || p === 'webStyles' || p === 'webStyles.matchTheme') this.themeSoon();
@@ -138,6 +140,7 @@ class WebStyles extends EventEmitter {
       if ((ctx.settings.get('appearance') || {}).theme === 'auto') this.themeSoon();
       if (this.recolorAny()) this.pushSoon();
     });
+    zap.changedHosts();   // (as they are now)
     if (this.config().matchTheme) {
       this.themeKey = this.themeNow().key;
       setTimeout(() => this.retheme(), 3000);
@@ -263,6 +266,9 @@ class WebStyles extends EventEmitter {
     if (own && own.trim()) parts.push(`/* your style for ${host} */\n${own}`);
     const adj = this.adjustments(url, top);
     if (adj) parts.push(adj);
+    // (what you've zapped there: zap.js)
+    const zapped = zap.cssFor(host);
+    if (zapped) parts.push(zapped);
     return parts.join('\n');
   }
 
@@ -275,6 +281,18 @@ class WebStyles extends EventEmitter {
   pushSoon() {
     clearTimeout(this.pushTimer);
     this.pushTimer = setTimeout(() => this.pushAll(), 60);
+  }
+
+  // Only the pages of these sites (what's zapped there has changed).
+  pushCss(hosts) {
+    for (const wc of webContents.getAllWebContents()) {
+      if (wc.isDestroyed() || wc.getType() !== 'webview') continue;
+      let frames = [];
+      try { frames = wc.mainFrame.framesInSubtree; } catch { continue; }
+      for (const f of frames) {
+        try { const h = hostOf(f.url); if (isWeb(f.url) && hosts.some((x) => h === x || h.endsWith('.' + x))) f.send('tab-site-css', this.cssFor(f.url, f === wc.mainFrame || !f.parent)); } catch { /* frame gone */ }
+      }
+    }
   }
 
   pushAll() {

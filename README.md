@@ -77,7 +77,8 @@ ONLY='the window draws nothing|task manager' xvfb-run -a -s '-screen 0 1920x1080
 `ONLY` runs just the steps with those words in their titles (several, between `|` marks). Steps that build on
 what earlier ones left can't run alone.
 
-Suites: `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
+Suites: `extras` (Peek, the media player, the small window, zapping, macros, finding a page by what it said, skipping
+sponsors, with the real pointer and keyboard), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
 task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
 page) moving only while a page loads, the launcher's glow moving only while it's
@@ -227,7 +228,8 @@ that reads on the bars, never a mid-tone the sites' icons can't be seen on, a da
 shade of one in the middle, the theme's own shade next
 to a bright one, "Go light" and "Exactly the page's"), `settings-migrate` what settings saved by older versions
 turn into, `ui-preload`
-that browser.html, and each of Bifrost's own pages, preloads every script it imports, `ranking` the launcher's ranking (what you
+that browser.html, and each of Bifrost's own pages, preloads every script it imports, `extras` what goes in and out of My filters by zapping, a macro
+among the launcher's results and the words a page is opened at, `ranking` the launcher's ranking (what you
 use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
 conversions (and what isn't one), `launcher-settings` that every setting
 of the Waypoint extension has a place in Settings → Launcher, that its settings files import whole, and
@@ -246,6 +248,9 @@ use and open comes first, most of all for what you typed to find it), and also:
 - downloads (`~`), by file name: a pick opens the file (asking first for one that runs programs, as the
   Downloads panel does); Ctrl+Shift+C copies where it is, and Shift+Delete takes it off the list;
 - this window's other spaces, by name;
+- pages you've read, by something they said (`"` for only those, with the words just as you type them): see "What pages
+  said" below; a pick goes to those words in the page;
+- your macros, by name (their whole name comes before anything else): see "Macros";
 - sums and conversions (`shared/calc.js`; `=` for only the answer): "15% of 240", "100 + 10%", "2^10",
   "sqrt(2)", "5 km to mi", "72 f in c", "3 cups in ml", "1.5 GB in MB", "255 to hex". The answer comes first
   and Enter copies it (in the launcher: the address bar searches what you typed, "what is 2+2?" too). It's a parser of its own, so nothing typed is ever run as code, and a plain number, a
@@ -312,6 +317,66 @@ seconds and when you go anywhere else (src/ui/js/typing.js; the page's side of i
 
 The start page's clock can be a dial (Settings → Start page → Clock → Look, and in the page's own Customize): the time in a
 ring of 60 ticks that light up with the seconds, one step a second, and not at all while the page is hidden.
+
+### Peek
+
+Shift+click a link (or "Peek at link" in its menu) and its page opens over the one you're on (`ui/js/peek.js`): Esc, Ctrl+W
+or a click beside it closes it, Enter keeps it as a tab, and its split button puts it beside the page. Esc and Enter are the
+page's first, and yours while you're writing in it. It's a tab that isn't in the list yet (`S.peek`), whose `<webview>` is in
+the stage like any other, so keeping it doesn't load it again; it belongs to the tab it was opened from, and goes out of
+sight with it. Back, reload, find, zoom and the like work on it while it's there. Settings → Tabs → "Shift+click a link" has
+the new window it opened before.
+
+### What's playing
+
+The sound in a tab you're not looking at has a player at the foot of the sidebar (`ui/js/media.js`): pause, next and previous
+(ten seconds on or back where a site has none), position, volume, mute, and its tab. In a narrow sidebar and with tabs across
+the top it's a button that opens it. A page says what it plays (`preload/tab.js` setupMedia) from the moment something does;
+nothing is watched before. A silent video, or a sound under 8 seconds, isn't "playing". What a site plays in an element that
+isn't in its page, and the next and previous it gives the system's media keys, are only within reach of the page's own world,
+so two functions there (`setActionHandler`, `play`) are wrapped to know of them.
+
+A video you leave playing goes on in a small window of its own (picture-in-picture) and back into its tab when you return;
+closing that window stops it, and its "back to tab" brings its tab to the front. On a tiling desktop it's a window
+like any other, tiled unless a rule floats it; its title is `Picture in picture`. On Hyprland 0.55 and later:
+`hl.window_rule({ match = { title = "^Picture in picture$" }, float = true, pin = true })`.
+
+Sponsors in YouTube's videos are skipped, and marked on the progress bar (`main/sponsors.js`), with a way back; one you go
+into yourself plays. Where they are is what [SponsorBlock](https://sponsor.ajay.app)'s community has marked (its database is
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/)). Its server isn't told which video it's about: it gets
+the first four characters of the SHA-256 of its id, and answers for the hundred or so marked videos that share them. Settings → Tabs →
+Sound and video has all three, and what else to skip (self-promotion, reminders to subscribe, intros, end cards, recaps, the
+parts of music videos without music).
+
+### Zap
+
+Alt+Shift+Z, or "Zap this…" in a page's menu: point at anything, click, and it's gone from that site for good. ↑ and ↓ take
+more or less of it, A all like it, the wheel scrolls the page, and Esc is done. The pointer, the keys and the light are the
+window's (`ui/js/zap.js`), over the page, which hears nothing of them; what's under a place, and a selector that finds it
+again, comes from a script run in the page meanwhile (`preload/zap.js`): an id, a kind of element, a class the site named
+itself rather than one its tools made up, else its place in the nearest thing that has a name. A box that covers the page and
+stops it scrolling leaves it scrolling again.
+
+Each is a line in Settings → Privacy & security → "My filters" (`example.com##.thing`), with Undo when it happens and "Bring
+back" in the site's popover. Such lines, a site and a plain selector, are part of what a page is styled with from its first
+paint (`main/zap.js`), whether ads are blocked there or not; the ad blocker's engine only has the rest of My filters, so it
+isn't built again for them. A private window keeps nothing: what's zapped there is back when the page is loaded again.
+
+### Macros
+
+One key, or a word in the launcher, for several things (Settings → Macros, `ui/js/macros.js`): go to a space, open pages,
+put them side by side, group them, and any of Bifrost's commands. "From what's open" makes one of the space you're in. A page
+that's open already is used rather than opened twice, so running one again brings you back to it as it was.
+
+### What pages said
+
+The launcher also finds a page by something it said (`main/page-text.js`). A page you've had in front of you for six seconds
+is read, while it's idle, by a walk through its text that lays nothing out; its words are kept in `pages.db` in the profile, on
+this computer only (Sync doesn't have them), and both keeping and searching them is done on a thread of its own (SQLite's
+FTS5; with 5,000 pages, 2 ms to keep one and 10 to 50 ms to search). At most 8,000 pages or 80 million characters, the oldest
+going first. Never from a private window, a page that asks for a password or a card, a bank or a sign-in page, or a site under
+"Sites whose words aren't kept" (mail and messages, to begin with), nor what you've typed. It goes with your history when you
+clear that or part of it, and altogether when it's turned off (Settings → Privacy & security → "Remember what pages say").
 
 ### YouTube's ads
 

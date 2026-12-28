@@ -67,6 +67,13 @@ async function siteInfo(anchor) {
     await wb.invoke('adblock:set-site', host, !on);
     V.reload(t);
   }, !adOn), adOn ? `${t.blocked || 0} blocked on this page` : 'Turned off in settings'));
+  // What you've zapped here (Alt+Shift+Z).
+  const zapSub = info.zapped ? `${info.zapped} thing${info.zapped === 1 ? '' : 's'} gone from this site` : 'Take anything on this site out of it';
+  const zapRow = row('bolt', 'Zap', h('div.si-btns', null,
+    info.zapped ? h('button.btn.small', { type: 'button', title: 'Everything you’ve zapped here is back', onclick: () => { pop.close(); wb.invoke('zap:clear', host).then(() => toast({ text: `Everything is back on ${host}`, iconName: 'bolt', timeout: 2500 })).catch(() => {}); } }, 'Bring back') : null,
+    h('button.btn.small', { type: 'button', onclick: () => { pop.close(); emit('command', 'zap'); } }, 'Zap…')), zapSub);
+  zapRow.dataset.row = 'zap';
+  tools.append(zapRow);
   if (setting('keyboard.vim.enabled')) {
     tools.append(row('vim', 'Vim keys', toggle(!info.vimOff, (on) => emit('command', 'toggleVimSite', { host, on })), 'Keyboard browsing with h j k l, f for links'));
   }

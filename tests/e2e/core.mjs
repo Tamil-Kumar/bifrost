@@ -203,8 +203,9 @@ try {
     await sleep(500);
     assert((await running()).some((a) => /on run\b/.test(a)), 'the light didn’t come back');
     await t.until(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const tb = S.tabs.find((y) => y.id === ws.activeTabId); return tb && !tb.loading; }, null, 9000, 'the slow page to finish');
-    await sleep(800);
-    const after = await running();
+    // (its edge lights up once as the page is in, and goes out: 620 ms, more on a slow machine)
+    let after = [];
+    for (let i = 0; i < 12; i++) { await sleep(250); after = await running(); if (!after.length) break; }
     assert(!after.length, 'still running after the page loaded: ' + after.join(', '));
     await t.ui(() => window.__wbTest.command('back'));
     await sleep(600);

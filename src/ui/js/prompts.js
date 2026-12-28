@@ -1,6 +1,6 @@
 // Bifrost browser UI — dialogs, toasts, and the prompts the main process asks the UI to show
 // (site permissions, screen sharing, extension installs).
-import { S, on, emit, tabByWc, visibleTabs, activeTab } from './state.js';
+import { S, on, emit, tabByWc, visibleTabs, activeTab, peekTab } from './state.js';
 import { h, hostOf } from './util.js';
 import { icon } from './icons.js';
 import { popover } from './menus.js';
@@ -44,7 +44,7 @@ function anchorFor(tab) {
 
 function showPrompts() {
   const vis = visibleTabs();
-  const owners = S.tabs.map((t) => [t, vis.includes(t)]).concat(panelSide.all().map((o) => [o, !!panelSide.anchor(o)]));
+  const owners = S.tabs.map((t) => [t, vis.includes(t)]).concat(S.peek ? [[S.peek.tab, !!peekTab()]] : []).concat(panelSide.all().map((o) => [o, !!panelSide.anchor(o)]));
   for (const [tab, shown] of owners) {
     for (const p of tab.prompts) {
       if (!shown) { if (p.handle) { p.handle.close('hidden'); p.handle = null; } continue; }
@@ -138,14 +138,14 @@ export function jsDialog(args) {
     const none = args.type === 'confirm' ? false : args.type === 'prompt' ? null : true;
     if (!owner || owner.dialogsBlocked) { resolve(none); return; }
     jsQueue.push({ tab: owner, args, resolve, none, wasFullscreen: !!tab && S.htmlFullscreenTab === tab });
-    if (tab && tab !== activeTab()) { tab.attention = true; emit('tab', tab, { attention: true }); }
+    if (tab && tab !== activeTab() && tab !== peekTab()) { tab.attention = true; emit('tab', tab, { attention: true }); }
     showJsDialog();
   });
 }
 
 function showJsDialog() {
   if (jsShowing) return;
-  const i = jsQueue.findIndex((q) => (q.tab.panelPrompts ? !!panelSide.anchor(q.tab) : q.tab === activeTab()));
+  const i = jsQueue.findIndex((q) => (q.tab.panelPrompts ? !!panelSide.anchor(q.tab) : q.tab === activeTab() || q.tab === peekTab()));
   if (i < 0) return;
   // A page in full screen asking: it leaves full screen first (from the window's side, as the page itself is
   // waiting for the answer), so the dialog can be seen and answered, as in Chrome.

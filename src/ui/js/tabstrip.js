@@ -157,7 +157,7 @@ function groupEl(g) {
 function ensureHbar() {
   if (htabsEl) return;
   htabsEl = h('div#htabs', { role: 'tablist', 'aria-label': 'Tabs' });
-  hscrollEl = h('div#htabs-scroll.no-drag', null, htabsEl);
+  hscrollEl = h('div#htabs-scroll.no-drag.fits', null, htabsEl);
   hnewBtn = h('button.htab-new.no-drag', { title: 'New tab (' + accelFor('newTab') + ')', onclick: () => emit('command', 'newTab', { source: 'button' }) }, icon('plus'));
   hscrollEl.addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { hscrollEl.scrollLeft += e.deltaY; e.preventDefault(); }
@@ -168,6 +168,8 @@ function ensureHbar() {
   // [space button] [tabs…] [drag area] [window buttons]
   const ws = document.getElementById('hws-button');
   if (ws) ws.after(hscrollEl, h('div.hbar-drag')); else hbarEl.prepend(hscrollEl, h('div.hbar-drag'));
+  watchFit(hscrollEl, htabsEl);
+  watchFit(tablistWrap, tablistEl);
   for (const el of [hscrollEl, tablistWrap]) {
     el.addEventListener('dragover', (e) => { if (droppable(e)) { e.preventDefault(); copyFiles(e); } });
     el.addEventListener('drop', (e) => {
@@ -219,6 +221,7 @@ export function render() {
     markHGroupEnds();
     syncChildren(pinnedEl, []);
     syncChildren(tablistEl, []);
+    fitSoon();
   }
   // Forget elements of tabs and groups that no longer exist.
   const ids = new Set(S.tabs.map((t) => t.id));
@@ -281,9 +284,36 @@ function lightTo(t, from) {
 }
 
 function scrollToActive() {
+  if (mode() !== 'v' && hscrollEl) fitStrip(hscrollEl);
   const t = activeTab();
   const el = t && tabEls.get(t.id);
   if (el && el.isConnected) el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: anim('tabSwitch') ? 'smooth' : 'auto' });
+}
+
+// Whether the tabs fit in their strip: it only scrolls, and so only cuts anything off, when they don't (browser.css .fits).
+const fitted = new WeakMap();
+function fitStrip(el) {
+  const v = el === tablistWrap, was = el.classList.contains('fits');
+  if (!(v ? el.offsetHeight : el.offsetWidth)) return;   // (the other layout's)
+  // (measured as if it fits: scrolling, the sidebar's is 16px taller with 16 more inside it, the one on top 20px wider inside)
+  const fits = v ? tablistEl.offsetHeight + (was ? 10 : -16) <= el.offsetHeight - (was ? 0 : 16) : htabsEl.scrollWidth - (was ? 0 : 20) <= el.clientWidth + 1;
+  if (fits === was) return;
+  el.classList.toggle('fits', fits);
+  if (!fits) requestAnimationFrame(scrollToActive);
+}
+// (tabs across the top: their row stays as wide as it is however many there are, so nothing says when they stop fitting;
+// looked at as they change, and once they've grown or shrunk into place)
+let fitting = 0;
+function fitSoon() {
+  clearTimeout(fitting);
+  requestAnimationFrame(() => fitStrip(hscrollEl));
+  fitting = setTimeout(() => fitStrip(hscrollEl), 320);
+}
+function watchFit(el, inner) {
+  if (fitted.has(el)) return;
+  const ro = new ResizeObserver(() => fitStrip(el));
+  fitted.set(el, ro);
+  ro.observe(el); ro.observe(inner);
 }
 
 // Horizontal tabs keep their widths while you close several in a row (like Chrome).

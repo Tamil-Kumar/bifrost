@@ -363,7 +363,8 @@
         if (!palette && m < 0.37) continue;
         // (a command you run from here comes up first for what you typed to find it)
         const p = learned ? learned.get('cmd:' + c.id) || 0 : 0;
-        const s = m * L.sources.commands.weight * base * (1 + wPicks * p);
+        // (a macro's whole name is as good as its key: nothing comes before it)
+        const s = c.macro && full === c.tl ? 1000 : m * L.sources.commands.weight * base * (1 + wPicks * p) * (c.macro ? 2 : 1);
         out.push({ type: 'command', title: c.title, command: c.id, category: c.category, keys: c.keys, key: 'cmd:' + c.id, score: s, breakdown: { m, v: 0, r: 0, sw: L.sources.commands.weight, df: 1, ff: 1, p } });
       }
     }
@@ -456,6 +457,8 @@
     }
     // (after the answer, if there's one)
     list.splice(answer && !q.only ? Math.max(1, pos) : pos, 0, searchRow);
+    const named = list.findIndex((it) => it.type === 'command' && it.score === 1000);
+    if (named > 0) list.unshift(...list.splice(named, 1));
     if (q.isUrl) list.unshift({ type: 'url', title: displayUrl(toUrl(q.text)), url: toUrl(q.text), score: Infinity });
     return list;
   }

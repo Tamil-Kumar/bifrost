@@ -1,5 +1,5 @@
 // Bifrost browser UI — startup, events from the main process, keyboard shortcuts and layout glue.
-import { S, on, emit, restore, normalize, activeTab, tabByWc, tabById, setTab, flushSave, syncSoon, saveSoon, setting, serialize, createGroup, addToGroup, removeFromGroup, groupTabs, syncNow } from './state.js';
+import { S, on, emit, restore, normalize, activeTab, tabByWc, tabById, setTab, flushSave, syncSoon, saveSoon, setting, serialize, peekTab, createGroup, addToGroup, removeFromGroup, groupTabs, syncNow } from './state.js';
 import * as Theme from './theme.js';
 import * as V from './views.js';
 import * as T from './tabs.js';
@@ -16,6 +16,9 @@ import * as Typing from './typing.js';
 import * as Loading from './loading.js';
 import * as Ambient from './ambient.js';
 import * as Swipe from './swipe.js';
+import * as Peek from './peek.js';
+import * as Media from './media.js';
+import { init as initZap } from './zap.js';
 import * as BM from './bookmarks.js';
 import * as DL from './downloads.js';
 import * as EXT from './extensions.js';
@@ -47,7 +50,7 @@ function listen() {
   wb.on('adblock-count', ({ wcId, count }) => { const t = tabByWc(wcId); if (t) setTab(t, { blocked: count }); });
   wb.on('settings-changed', ({ path, settings }) => {
     S.settings = settings;
-    if (!path || path.startsWith('keyboard')) compileKeys();
+    if (!path || path.startsWith('keyboard') || path.startsWith('macros')) compileKeys();
     emit('settings', path || '');
   });
   wb.on('bookmarks-changed', (e) => emit('bookmarks-changed', e));
@@ -105,7 +108,7 @@ function listen() {
 function openFromMain({ url, background, foreground, newWindow, openerWcId, split }) {
   if (!url) return;
   const opener = tabByWc(openerWcId);
-  if (newWindow) T.openUrl(url, { where: 'window' });
+  if (newWindow) { if (!Peek.fromClick(url, opener)) T.openUrl(url, { where: 'window' }); }
   else if (split) { if (opener) T.selectTab(opener, { focus: false }); T.openUrl(url, { where: 'split' }); }
   else T.openTab({ url, active: linkInFront(!background, foreground, opener), opener });
 }
@@ -200,7 +203,7 @@ function onGuestMessage(tab, channel, args) {
   if (channel === 'wb-command') {
     const id = String(args[0] || '');
     const k = args[1] && typeof args[1] === 'object' ? args[1] : {};
-    if (tab !== activeTab()) T.selectTab(tab, { focus: false });
+    if (tab !== activeTab() && tab !== peekTab()) T.selectTab(tab, { focus: false });
     // (the key it came from: see commands.js's duplicateNav)
     Cmd.run(id, { wcId: tab.wcId, source: 'page', key: typeof k.key === 'string' ? k.key : undefined, at: typeof k.at === 'number' ? k.at : undefined });
   } else if (channel === 'wb-open') {
@@ -214,7 +217,7 @@ function onGuestMessage(tab, channel, args) {
     V.guest(tab, 'copyText', { text: String(args[0] || '') }).catch(() => {});
   } else if (channel === 'wb-pointer') {
     const o = args[0] || {};
-    tab.lastPointer = { shift: !!o.shift, button: Number(o.button) || 0, at: performance.now() };
+    tab.lastPointer = { shift: !!o.shift, button: Number(o.button) || 0, fx: typeof o.fx === 'number' ? o.fx : null, fy: Number(o.fy) || 0, at: performance.now() };
     emit('page-pointer', tab);
   } else if (channel === 'wb-popup-blocked') {
     popupBlocked(tab, String(args[0] || ''), String(args[1] || tab.url || ''), args[2] === 'ad');
@@ -353,7 +356,7 @@ async function start() {
   TabSwitch.init();
   Flyouts.init(); Typing.init(); Loading.init();
   Ambient.init();
-  Swipe.init();
+  Swipe.init(); Peek.init(); Media.init(); initZap();
   window.addEventListener('beforeunload', () => flushSave());
 
   // First tabs: the restored session, links this window was opened with, or a new tab.
@@ -370,7 +373,7 @@ async function start() {
   // Web pages start once Bifrost has started (the first window doesn't wait for that: views.js).
   if (!init.started) wb.invoke('ui:started').catch(() => {}).then(() => V.goLive());
   // Hooks for automated tests and debugging from the window's DevTools.
-  window.__wbTest = { command: (id, args) => Cmd.run(id, args || {}), state: S, render: () => emit('structure'), tabSwitch: () => TabSwitch._state(), flyouts: () => Flyouts._state(), swipe: () => Swipe._state(), swipeLast: () => Swipe._last(), panels: () => Panels._state() };
+  window.__wbTest = { command: (id, args) => Cmd.run(id, args || {}), state: S, render: () => emit('structure'), tabSwitch: () => TabSwitch._state(), flyouts: () => Flyouts._state(), swipe: () => Swipe._state(), swipeLast: () => Swipe._last(), panels: () => Panels._state(), media: () => Media._state() };
   requestAnimationFrame(() => root.classList.add('ready'));
 }
 
