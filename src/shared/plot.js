@@ -57,7 +57,7 @@
     // (a line: its height at each x, unless it's straight up)
     if (deg === 1 && of(0, 1)) { const m = -of(1, 0) / of(0, 1), k = -of(0, 0) / of(0, 1); return { f: (v) => m * v + k, line: true }; }
     const F = (u, v) => { let t = 0; for (const [i, j, c] of flat) t += c * u ** i * v ** j; return t; };
-    return { F, conic: deg === 2 ? conic(of(2, 0), of(1, 1), of(0, 2), of(1, 0), of(0, 1), of(0, 0)) : null, line: deg === 1 };
+    return { F, conic: deg === 2 ? conic(of(2, 0), of(1, 1), of(0, 2), of(1, 0), of(0, 1), of(0, 0)) : null, line: deg === 1, up: deg === 1 ? -of(0, 0) / of(1, 0) : null };
   }
 
   // What's in the picture: { curves, marks: [{ x, y, kind, text }], lines, bands, names, view } → where to look, and then lines.
@@ -77,7 +77,9 @@
           for (const l of k.lines || []) if (one) lines.push(l);
         } else if (one && c.f) special(c, vars[0], put, pair, lines);
       }
-      return { curves, marks, lines, bands, names: vars, single: one };
+      // (with a line straight up: the others where they turn too, for their shape)
+      const seen = curves.some((c) => c.line && c.F) ? curves.filter((c) => c.tree).flatMap((c) => turns(c, vars[0]).at.map((t) => [t.re.v, t.y])) : [];
+      return { curves, marks, lines, bands, names: vars, seen, single: one };
     }
     const f = (tree) => ({ f: (v) => S.valueAt(tree, name, v), tree });
     if (expr) { const c = f(expr); curves.push(c); special(c, name, put, pair, lines); return { curves, marks, lines, bands, names: [name, 'y'], single: true }; }
@@ -131,7 +133,9 @@
 
   // Where to look: [x from, x to, y from, y to].
   function look(g, w, h) {
-    const { curves, marks } = g, round = curves.some((c) => c.F);
+    const { curves, marks } = g, high = curves.filter((c) => c.f), ups = curves.filter((c) => c.F && c.line).map((c) => c.up);
+    // (a line straight up isn't a shape of its own: it's seen across the others as they're seen without it)
+    const round = !high.length || curves.some((c) => c.F && !c.line);
     const also = (g.seen || []).slice(0, 8), xs = marks.map((m) => m.x).concat(also.map((p) => p[0])), ys = marks.map((m) => m.y).concat(also.map((p) => p[1]));
     if (round) {
       // (one scale both ways: a circle is round)
@@ -147,10 +151,18 @@
         else if (k.center) add([k.center[0] - 4, k.center[1] - 4, k.center[0] + 4, k.center[1] + 4]);
       }
       if (!box) box = [-6, -6, 6, 6];
+      // (curves that never meet are both in it: each one's nearest to the rest)
+      if (!crossing.length) {
+        const mx = (box[0] + box[2]) / 2, my = (box[1] + box[3]) / 2, r = Math.max(box[2] - box[0], box[3] - box[1], 1) * 4;
+        for (const x of ups) add([x, my, x, my]);
+        for (const c of high) { let near = null; for (let i = 0; i <= 400; i++) { const x = mx - r + (r * i) / 200, y = c.f(x), d = Math.hypot(x - mx, y - my); if (ok(y) && (!near || d < near[2])) near = [x, y, d]; } if (near) add([near[0], near[1], near[0], near[1]]); }
+      }
+      // (one point says nothing of how far to look)
+      if (box[2] - box[0] + box[3] - box[1] < 1e-9) { const far = Math.max(4, 0.6 * Math.max((Math.abs(box[0]) * h) / w, Math.abs(box[1]))); add([box[0] - far, box[1] - far, box[0] + far, box[1] + far]); }
       const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2, half = Math.max((box[3] - box[1]) / 2, ((box[2] - box[0]) / 2) * (h / w), 1e-6) * 1.22 || 1;
       return [cx - (half * w) / h, cx + (half * w) / h, cy - half, cy + half];
     }
-    const poles = g.lines.filter((l) => l.pole).map((l) => l.at[0]), key = xs.concat(poles), about = g.about || [];
+    const poles = g.lines.filter((l) => l.pole).map((l) => l.at[0]), key = xs.concat(poles, ups), about = g.about || [];
     const waves = curves.some((c) => c.tree && C.some(c.tree, (n) => n.k === 'fn' && WAVES.has(n.name)));
     let x0, x1;
     if (about.length > 1) { x0 = Math.min(...about); x1 = Math.max(...about); const p = (x1 - x0) * 0.06; x0 -= p; x1 += p; }
@@ -158,17 +170,17 @@
     else if (waves && !key.some((x) => Math.abs(x) > TAU)) { x0 = -TAU * 1.05; x1 = TAU * 1.05; }
     else {
       const l = key.concat(about); x0 = l.length ? Math.min(...l) : -5; x1 = l.length ? Math.max(...l) : 5;
-      const span = x1 - x0, wide = Math.max(span, 0.35 * Math.max(Math.abs(x0), Math.abs(x1)), span ? 0 : 2);
-      x0 -= wide * (span ? 0.45 : 1.6); x1 += wide * (span ? 0.45 : 1.6);
+      const span = x1 - x0, wide = Math.max(span, 0.35 * Math.max(Math.abs(x0), Math.abs(x1)), span && !ups.length ? 0 : 2), more = wide * (!span ? 1.6 : ups.length ? 0.9 : 0.45);
+      x0 -= more; x1 += more;
       // (the y axis, when it's near)
       const room = (x1 - x0) * 1.1;
       if (x0 > 0 && x0 < room) x0 = -(x1 - x0) * 0.12; else if (x1 < 0 && -x1 < room) x1 = (x1 - x0) * 0.12;
     }
     // (y = 1000(1.05)^x, y = x² + 1000: as far out as it takes to see it change)
-    const flat = () => { const l = Array.from({ length: 41 }, (_, i) => curves[0].f(x0 + ((x1 - x0) * i) / 40)).filter(ok), lo = Math.min(...l), hi = Math.max(...l); return l.length > 20 && hi > lo && hi - lo < 0.3 * Math.max(Math.abs(lo), Math.abs(hi)); };
+    const flat = () => { const l = Array.from({ length: 41 }, (_, i) => high[0].f(x0 + ((x1 - x0) * i) / 40)).filter(ok), lo = Math.min(...l), hi = Math.max(...l); return l.length > 20 && hi > lo && hi - lo < 0.3 * Math.max(Math.abs(lo), Math.abs(hi)); };
     if (!about.length && !waves && key.every((x) => x === 0)) for (let k = 0; k < 4 && flat(); k++) { x0 *= 4; x1 *= 4; }
     const all = [];
-    for (const c of curves) for (let i = 0; i <= 160; i++) { const y = c.f(x0 + ((x1 - x0) * i) / 160); if (ok(y)) all.push(y); }
+    for (const c of high) for (let i = 0; i <= 160; i++) { const y = c.f(x0 + ((x1 - x0) * i) / 160); if (ok(y)) all.push(y); }
     all.sort((a, b) => a - b);
     const q = (t) => (all.length ? all[Math.round((all.length - 1) * t)] : 0), base = ys.filter(ok).concat(0);
     let y0 = Math.min(...base), y1 = Math.max(...base);

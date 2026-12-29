@@ -32,7 +32,8 @@ function picture(g) {
   const bands = g.bands.map(([a, b]) => s('g', { class: 'g-band' }, s('rect', { x: a, y: 0, width: Math.max(1, b - a), height: h }), s('line', { x1: a, x2: b, y1: g.axes[0], y2: g.axes[0] })));
   const curves = g.curves.map((c, i) => s('path', { class: 'g-curve', 'data-n': i % 4, d: c.d }));
   const marks = g.marks.map((m) => s('g', { class: 'g-mark', 'data-kind': m.kind }, s('circle', { cx: m.x, cy: m.y, r: m.kind === 'focus' || m.kind === 'center' ? 2.6 : 3.8 }), m.tx === undefined ? null : s('text', { x: m.tx, y: m.ty, 'text-anchor': m.side }, m.text)));
-  const names = [s('text', { class: 'g-name', x: w - 6, y: Math.max(12, Math.min(h - 6, g.axes[0] - 6)), 'text-anchor': 'end' }, g.names[0]), s('text', { class: 'g-name', x: Math.max(6, Math.min(w - 14, g.axes[1] + 7)), y: 12 }, g.names[1])];
+  // (each by its axis, where that's in the picture)
+  const names = [!g.shows[0] ? null : s('text', { class: 'g-name', x: w - 6, y: Math.max(12, Math.min(h - 6, g.axes[0] - 6)), 'text-anchor': 'end' }, g.names[0]), !g.shows[1] ? null : s('text', { class: 'g-name', x: Math.max(6, Math.min(w - 14, g.axes[1] + 7)), y: 12 }, g.names[1])];
   const at = s('g', { class: 'g-at' }, s('line', { y1: 0, y2: h }), ...g.curves.map((c, i) => s('circle', { r: 4, 'data-n': i % 4 })), s('text', { y: 13 }));
   at.style.display = 'none';
   const said = `Graph: ${g.marks.map((m) => m.text).filter(Boolean).join(', ') || g.names.join(' and ')}`;

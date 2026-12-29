@@ -225,6 +225,12 @@ check('a function without a number in it is one too, and says it exactly as well
   assert(decimal('y=sin(x)').more.some((m) => m.label === 'Exactly' && m.text === 'x = πn'), JSON.stringify(decimal('y=sin(x)').more));
   for (const s of ['x=y', 'y=mx', 'y=sin', 'y=why']) assert(!decimal(s), s);
 });
+check('a system with one answer says it’s the only one', () => {
+  const one = decimal('y = 2x^2 + 5x - 3, 4x - 4 = -12'), two = decimal('y = 2x^2 + 5x - 3, 4x - y = -12'), lines = decimal('x+y=10, x-y=2');
+  assert(one.text === 'x = −2, y = −5' && /the only place where they meet/.test(one.note), JSON.stringify([one.text, one.note]));
+  assert(two.text === '(x, y) = (−3, 0) or (2.5, 22)' && /2 places where they meet/.test(two.note), two.text);
+  assert(!/only place/.test(lines.note), 'two lines');
+});
 check('searches with a letter or a sign in them stay searches', () => {
   const l = 'e=mc^2|y=mx+b|a^2+b^2=c^2|pv=nrt|f=ma|a=b|x=1|n=5|p=0.05|k=8.99*10^9|c++ vs c#|c == null|a != b|x=y|i<3u|<3|html <a href="x">|if (a > b) return|for (i=0;i<n;i++)|2x4|2x4 lumber|4x4 trucks|1080x1920|3x3 rubiks cube|x-1|x-ray|x^2|factor x|factor 5 leiden|solve|solve for x|expand|simplify fractions|roots|zeros and ones|x (twitter)|f(x)|g=9.8|h2o = water|a>b|x>5|k-pop (2026)|d=rt|2+2=5|1=1|what is x|x = ?|n!=n*(n-1)!|sin city|tan lines|sin(x)|log in|a and b|p<0.05|f-150 vs ram 1500|ps5 (used)|model y (2026)|z=1.96|e^x|a^b|xyz|c#|a/b|x+y|https://a.com/?x=1&y=2|x=1&y=2|key=value|x**2|let x = 5|int x = 5;|x === y|(a)|f(5)|sqrt(|x^2=|=|y=x^|o(n^2)|O(n log n)|6\'2"|x=5, y=6|abc=123|9/11|24/7'.split('|');
   const bad = l.map((q) => [q, decimal(q)]).filter(([, a]) => a).map(([q, a]) => `${q} → ${a.text}`);

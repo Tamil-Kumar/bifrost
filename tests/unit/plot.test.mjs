@@ -94,5 +94,23 @@ check('one that hardly changes near 0 is shown as far out as it does', () => {
   assert(draw('y=x^2').to[0] < 5, 'any other as before');
 });
 
+check('never so close, or so far, that there’s nothing to see: each axis’s numbers differ, what’s found is in it, and so is each curve', () => {
+  const line = () => `y=${nz(-6, 6)}x${sg(int(-9, 9))}`, up = () => [`x=${int(-9, 9)}`, `${nz(2, 5)}x${sg(int(-9, 9))}=${int(-15, 15)}`][int(0, 1)], par = () => `y=${nz(-3, 3)}x^2${sg(int(-6, 6), 'x')}${sg(int(-9, 9))}`, cub = () => `y=x^3${sg(int(-4, 4), 'x')}${sg(int(-5, 5))}`;
+  const circle = () => `(x${sg(int(-5, 5))})^2+(y${sg(int(-5, 5))})^2=${int(1, 40)}`, side = () => `x=${nz(-2, 2)}y^2${sg(int(-4, 4))}`, hyp = () => `x^2/${int(1, 9)}-y^2/${int(1, 9)}=1`, kinds = [line, up, par, cub, circle, side, hyp, () => `xy=${nz(-9, 9)}`];
+  const asked = ['y = 2x^2 + 5x - 3, 4x - 4 = -12', 'y=x^2, x=3', 'y=2x+1, x=4', 'y=x^3, x=2', 'y=x^2, x=1000', 'y=x^2+100, x-2=0', 'x=y^3, y=2', 'y=1/x, x=4', 'y=2^x, x=5', 'y=|x|, x=-3'];
+  let n = 0;
+  for (let i = 0; i < 700; i++) {
+    const q = asked[i] || (() => { const a = kinds[int(0, 7)], b = kinds[int(0, 7)]; return `${a()}, ${b()}`; })(), g = draw(q);
+    if (!g) { assert(i >= asked.length || /x=y\^3|2\^x|\|x\|/.test(q), q + ': no graph'); continue; }
+    n++;
+    for (const [t, axis] of [[g.gx, 'x'], [g.gy, 'y']]) { const l = t.map((k) => k.label && k.label.text).filter(Boolean); assert(new Set(l).size === l.length, `${q}: ${axis} says ${l.join(' ')}`); assert(t.length >= 2, `${q}: ${axis} has ${t.length} lines`); }
+    assert(g.to[0] - g.from[0] >= 1, `${q}: x from ${g.from[0]} to ${g.to[0]}`);
+    const at = (g.a.at && g.a.at.points) || [], got = g.marks.filter((m) => m.kind === 'cross').length;
+    assert(got === Math.min(at.length, 60), `${q}: ${got} of ${at.length} points in it`);
+    g.curves.forEach((c, k) => assert(points(c).length > 1, `${q}: curve ${k + 1} isn’t in it`));
+  }
+  assert(n > 500, n + ' drawn');
+});
+
 console.log(`\nplot: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

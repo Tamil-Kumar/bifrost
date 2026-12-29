@@ -975,7 +975,7 @@
     const tell = (list) => {
       const t = (ex) => written(ex, () => (list.length === 1 ? vars.map((n, i) => `${n} = ${say(list[0][i])}`).join(', ') : list.map((p) => `(${p.map((a) => say(a, 6)).join(', ')})`).join(' or ')));
       const a = t(exact), b = t(!exact), head = list.length === 1 ? '' : `(${vars.join(', ')}) = `;
-      return drawn(made(mark({ text: head + a.text, near: a.near }), [[mark({ text: head + b.text, near: b.near }), exact ? 'In decimals' : 'Exactly']], N === 2 && list.length > 1 ? `${list.length} places where they meet` : '', src), { points: list });
+      return drawn(made(mark({ text: head + a.text, near: a.near }), [[mark({ text: head + b.text, near: b.near }), exact ? 'In decimals' : 'Exactly']], N === 2 && list.length > 1 ? `${list.length} places where they meet` : N === 2 && ps.some((f) => totalDegree(f.n) > 1) ? 'the only place where they meet' : '', src), { points: list });
     };
     if (ps.every((f) => totalDegree(f.n) <= 1 && constOf(f.d))) {
       // By elimination.
