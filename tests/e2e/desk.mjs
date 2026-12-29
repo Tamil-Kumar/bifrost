@@ -52,7 +52,7 @@ const go = (path) => t.ui((u) => { const S = window.__wbTest.state, w = S.worksp
 const here = () => t.ui(() => { const S = window.__wbTest.state, w = S.workspaces.find((x) => x.id === S.activeWorkspaceId), tb = S.tabs.find((x) => x.id === w.activeTabId); return { title: tb.title, url: tb.url, loading: !!tb.loading, error: tb.error && tb.error.code }; });
 const box = () => t.ui(() => { const l = [...document.querySelectorAll('.dialog-layer:not(.closing)')].find((d) => d.querySelector('.login-box')); if (!l) return null; const i = l.querySelectorAll('.login-box input.field'); return { title: l.querySelector('h2').textContent, text: l.textContent, user: i[0].value, wrong: !!l.querySelector('.login-wrong'), note: !!l.querySelector('.login-note'), focus: document.activeElement === i[0] ? 'user' : document.activeElement === i[1] ? 'pass' : '', block: !!l.querySelector('.js-dialog-block') }; });
 const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await fn(); if (last) return last; await sleep(80); } throw new Error('timed out waiting for ' + label + ': ' + JSON.stringify(last)); };
-const asked = () => until(box, 5000, 'the sign-in box');
+const asked = () => until(async () => { const b = await box(); return b && b.focus && b; }, 5000, 'the sign-in box, with the cursor in it');   // (it's put there a moment after the box is)
 const fill = (user, pass) => t.ui(([user, pass]) => { const i = document.querySelector('.dialog-layer:not(.closing) .login-box').querySelectorAll('input.field'); if (user !== null) i[0].value = user; i[1].value = pass; i[1].focus(); }, [user, pass]);
 const at = (title) => until(async () => { const h = await here(); return h.title === title && !h.loading; }, 5000, 'the page ' + title);
 
@@ -64,7 +64,7 @@ try {
     assert(!b.note, 'a server on this computer isn’t warned about');
     for (const k of 'admin') await x.key(k);
     await x.key('Tab'); for (const k of 'nope') await x.key(k); await x.key('Return');
-    b = await until(async () => { const n = await box(); return n && n.wrong && n; }, 5000, 'being told it was wrong');
+    b = await until(async () => { const n = await box(); return n && n.wrong && n.focus && n; }, 5000, 'being told it was wrong');
     assert(b.user === 'admin' && b.focus === 'pass', 'the name stays: ' + JSON.stringify(b));
     await fill(null, 'pa ss:é'); await x.key('Return');
     await at('Router');
