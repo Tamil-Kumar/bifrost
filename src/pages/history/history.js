@@ -68,13 +68,18 @@ async function more(reset = false) {
   render();
 }
 
-// A search you made several times in a day is one row, where the last time was: { v, ids: its visits, times }.
+// A search you made several times in a day is one row, where the last time was: { v, ids: its visits, times: when it was made }.
+// (Its next pages are in it too, but aren't another time, nor where the row goes.)
 function grouped(list) {
   const out = [], seen = new Map();
   for (const v of list) {
     const key = v.search ? `${dayLabel(v.time)}|${v.source || ''}|${v.search}` : null, g = key && seen.get(key);
-    if (g) { g.ids.push(v.id); g.times.push(v.time); continue; }
-    const row = { v, ids: [v.id], times: [v.time] };
+    if (g) {
+      g.ids.push(v.id);
+      if (!v.next) { g.times.push(v.time); if (g.v.next) g.v = Object.assign({}, v, { time: g.v.time }); }
+      continue;
+    }
+    const row = { v, ids: [v.id], times: v.next ? [] : [v.time] };
     if (key) seen.set(key, row);
     out.push(row);
   }
@@ -115,7 +120,7 @@ function item(g) {
   const time = clock(v.time);
   const link = h('a.li-main', { href: v.url, title: v.url }, h('span.li-title', null, v.title || displayUrl(v.url)), h('span.li-sub', null, hostOf(v.url).replace(/^www\./, '') || displayUrl(v.url)));
   const from = v.source ? h('span.chip.from', { title: 'Visited on ' + (devices.get(v.source) || 'another computer') }, icon('laptop'), devices.get(v.source) || 'Another computer') : null;
-  const again = many ? h('span.chip.times', { title: 'Searched at ' + g.times.map(clock).filter((t, i, l) => l.indexOf(t) === i).reverse().join(', ') }, `${ids.length} times`) : null;
+  const again = g.times.length > 1 ? h('span.chip.times', { title: 'Searched at ' + g.times.map(clock).filter((t, i, l) => l.indexOf(t) === i).reverse().join(', ') }, `${g.times.length} times`) : null;
   const row = h('div.li' + (isSelected(g) ? '.sel' : ''), null, cb, h('span.li-meta.time', null, time), faviconEl(v.url, v.favicon, icon, 'fav', { hi: true }), link, again, from,
     h('div.li-actions', null,
       h('button.icon-btn', { type: 'button', title: 'More from this site', onclick: () => { search.value = hostOf(v.url).replace(/^www\./, ''); reload(); } }, icon('search')),

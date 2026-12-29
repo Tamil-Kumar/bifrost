@@ -801,7 +801,9 @@ async function renderHistory(append = false) {
     if (key) histSearches.set(key, ids);
     if (day !== lastDay) { bodyEl.append(h('div.p-day', null, day)); lastDay = day; }
     const del = h('button.icon-btn.p-del', { type: 'button', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); for (const id of ids) await wb.invoke('history:delete-visit', id); row.remove(); } }, icon('close'));
-    const row = linkRow(v.url, v.title, v.favicon, { meta: new Date(v.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), actions: del, menu: ['-', { label: 'Remove from history', icon: 'trash', action: () => wb.invoke('history:delete-url', v.url).then(() => renderHistory()) }] });
+    // (a search's next page: the row goes to the search)
+    const at = v.next ? rows.find((o) => o.search === v.search && !o.next && dayLabel(o.time) === day) || v : v;
+    const row = linkRow(at.url, at.title, at.favicon, { meta: new Date(v.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), actions: del, menu: ['-', { label: 'Remove from history', icon: 'trash', action: () => wb.invoke('history:delete-url', v.url).then(() => renderHistory()) }] });
     bodyEl.append(row);
   }
   bodyEl.dataset.lastDay = lastDay;

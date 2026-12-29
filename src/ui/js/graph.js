@@ -37,7 +37,8 @@ function picture(g) {
   at.style.display = 'none';
   const said = `Graph: ${g.marks.map((m) => m.text).filter(Boolean).join(', ') || g.names.join(' and ')}`;
   const svg = s('svg', { viewBox: `0 0 ${w} ${h}`, height: h, role: 'img', 'aria-label': said }, grid, ...bands, axes,
-    s('g', { class: 'g-ticks' }, ...g.gx.concat(g.gy).filter((t) => t.label).map((t) => text(t.label))), s('g', { class: 'g-near' }, ...g.lines.map(([x1, y1, x2, y2]) => s('line', { x1, y1, x2, y2 }))), ...curves, ...marks, ...names, at);
+    s('g', { class: 'g-near' }, ...g.lines.map(([x1, y1, x2, y2]) => s('line', { x1, y1, x2, y2 }))), ...curves,
+    s('g', { class: 'g-ticks' }, ...g.gx.concat(g.gy).filter((t) => t.label).map((t) => text(t.label))), ...marks, ...names, at);
   // Pointing at it: how high each curve is there.
   if (g.curves.some((c) => c.trace)) {
     const line = at.firstChild, dots = [...at.querySelectorAll('circle')], label = at.lastChild;

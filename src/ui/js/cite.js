@@ -1,6 +1,7 @@
 // Bifrost browser UI — "Cite page" (the page's right-click menu, a command): copies the page's MLA 9 citation (main/cite.js makes it),
 // shows what was copied, and says so when the page doesn't tell who wrote it or when.
 import { h, copyText } from './util.js';
+import { originalUrl } from '/_/common/translate.js';
 import { dialog, toast } from './prompts.js';
 import * as V from './views.js';
 
@@ -22,10 +23,10 @@ async function edit(r) {
 }
 
 export async function citePage(tab) {
-  if (!tab || !/^https?:/i.test(tab.url)) { say({ text: 'There’s nothing to cite here: this isn’t a website', iconName: 'info', timeout: 2600 }); return; }
+  if (!tab || !/^(?:https?:|bifrost:\/\/reader\/)/i.test(tab.url)) { say({ text: 'There’s nothing to cite here: this isn’t a website', iconName: 'info', timeout: 2600 }); return; }
   // (it may read the author's own page as well: said when that takes a moment)
   const slow = setTimeout(() => say({ text: 'Looking up the author…', iconName: 'quote', timeout: 6000 }), 450);
-  const r = await V.guest(tab, 'cite').catch(() => null);
+  const r = await V.guest(tab, 'cite', { as: originalUrl(tab.url) }).catch(() => null);
   clearTimeout(slow);
   if (!r) { say({ text: 'This page couldn’t be read. Try again when it has loaded.', iconName: 'warn', timeout: 3600 }); return; }
   const none = r.missing.length === 2 ? 'who wrote this or when' : r.missing[0] === 'author' ? 'who wrote this' : r.missing[0] === 'date' ? 'when this was published' : '';

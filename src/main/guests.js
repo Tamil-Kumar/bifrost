@@ -934,7 +934,7 @@ function guestAction(wcId, action, args = {}) {
     case 'shotTake': return takeShot(guest, args);
     case 'shotKeep': return keepShot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
-    case 'cite': return require('./cite').page(guest, runNow, guest.mainFrame.frames.find((f) => f.url.startsWith(PDF_VIEWER)));
+    case 'cite': return require('./cite').page(guest, runNow, guest.mainFrame.frames.find((f) => f.url.startsWith(PDF_VIEWER)), /^https?:/i.test(args.as) ? args.as : '');
     case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
     case 'watch': return require('./watch').watcher().call(guest, ownerOf(guest), args);
     case 'watchFile': return require('./watch').watcher().file(guest, ownerOf(guest));
@@ -1219,21 +1219,22 @@ async function screenshot(guest, { full = false, bg = null } = {}) {
 
 // ------------------------------------------------------------------ reader view
 // The page's HTML is read in an isolated world (page scripts can't fake it) and handed to the reader page.
-const readerStore = new Map(); // token -> { html, url, title, t }
+const readerStore = new Map(); // token -> { html, url, title, says (of itself, for Cite page), t }
 
 async function readerSnapshot(guest) {
   const url = guest.getURL();
   if (!/^https?:/i.test(url)) throw new Error('not a web page');
   const res = await guest.executeJavaScriptInIsolatedWorld(1001, [{ code: 'document.documentElement ? document.documentElement.outerHTML : ""' }], true);
+  const says = await runNow(guest, 1013, `(${require('../shared/cite').gather})()`).catch(() => null);
   const token = crypto.randomUUID();
   for (const [k, v] of readerStore) if (Date.now() - v.t > 30 * 60e3) readerStore.delete(k);
-  readerStore.set(token, { html: String(res || '').slice(0, 8e6), url, title: guest.getTitle(), t: Date.now() });
+  readerStore.set(token, { html: String(res || '').slice(0, 8e6), url, title: guest.getTitle(), says, t: Date.now() });
   return token;
 }
 
 async function readerData(token, url) {
   const d = token && readerStore.get(token);
-  if (d) return { html: d.html, url: d.url, title: d.title };
+  if (d) return { html: d.html, url: d.url, title: d.title, says: d.says };
   // (what it can't show, said to the page in words: a thrown error was printed as one in the main process too)
   if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press F9 on one, or use the reader button in the address bar.' };
   let r;

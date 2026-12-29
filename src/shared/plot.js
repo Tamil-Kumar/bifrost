@@ -164,6 +164,9 @@
       const room = (x1 - x0) * 1.1;
       if (x0 > 0 && x0 < room) x0 = -(x1 - x0) * 0.12; else if (x1 < 0 && -x1 < room) x1 = (x1 - x0) * 0.12;
     }
+    // (y = 1000(1.05)^x, y = x² + 1000: as far out as it takes to see it change)
+    const flat = () => { const l = Array.from({ length: 41 }, (_, i) => curves[0].f(x0 + ((x1 - x0) * i) / 40)).filter(ok), lo = Math.min(...l), hi = Math.max(...l); return l.length > 20 && hi > lo && hi - lo < 0.3 * Math.max(Math.abs(lo), Math.abs(hi)); };
+    if (!about.length && !waves && key.every((x) => x === 0)) for (let k = 0; k < 4 && flat(); k++) { x0 *= 4; x1 *= 4; }
     const all = [];
     for (const c of curves) for (let i = 0; i <= 160; i++) { const y = c.f(x0 + ((x1 - x0) * i) / 160); if (ok(y)) all.push(y); }
     all.sort((a, b) => a - b);
@@ -269,6 +272,7 @@
     const taken = [], fits = (b) => b[0] >= 2 && b[2] <= w - 2 && b[1] >= 1 && b[3] <= h - 1 && !taken.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     const marks = g.marks.map((m) => Object.assign({}, m, { x: r1(px(m.x)), y: r1(py(m.y)) })).filter((m) => ok(m.x) && ok(m.y) && inside(m.x, m.y, 1));
     for (const m of marks) taken.push([m.x - 4, m.y - 4, m.x + 4, m.y + 4]);
+    taken.push([ay + 5, 0, ay + 17, 15], [w - 16, ax - 17, w - 3, ax - 2]);   // (the axes' names: graph.js)
     // (out of the way of the curves, if it can be)
     const along = curves.map((c) => (c.d.match(/[ML]-?[\d.]+ -?[\d.]+/g) || []).map((p) => p.slice(1).split(' ').map(Number))).flat(), over = (b) => { let n = 0; for (const [x, y] of along) if (x > b[0] && x < b[2] && y > b[1] && y < b[3]) n++; return n; };
     const order = { cross: 0, open: 0, vertex: 1, turn: 1, center: 2, zero: 3, focus: 4 };

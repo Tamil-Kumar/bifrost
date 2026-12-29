@@ -16,6 +16,7 @@ async function clear(what, since = 0, { local = false } = {}) {
   }
   if (what.cookies) {
     await ses.clearStorageData({ storages: SITE_STORAGES });
+    await require('./http-login').forget(ses);
     done.push('cookies');
   }
   if (what.cache) {

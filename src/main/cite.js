@@ -23,9 +23,18 @@ async function about(guest, run, url, name) {
   return text ? within(run(guest, WORLD, read(JSON.stringify(text.slice(0, 1500000)))), 1500) : null;
 }
 
-async function read(guest, run, paper) {
-  const url = guest.getURL();
-  if (!/^https?:/i.test(url)) return null;
+// The article Reader view shows: what its page said as it was opened, or what it says now (guests.js readerData).
+async function inReader(guest, run) {
+  const q = new URL(guest.getURL()).searchParams, d = await require('./guests').readerData(q.get('t') || '', q.get('url') || '');
+  if (d.says && d.says.url) return Object.assign({}, d.says);
+  const raw = d.html ? await within(run(guest, WORLD, `(${gather})(new DOMParser().parseFromString(${JSON.stringify(d.html)}, 'text/html'))`), 4000) : null;
+  return raw && Object.assign(raw, { url: d.url });
+}
+
+// as: the address to cite it at, when the page is at another (translated).
+async function read(guest, run, paper, as) {
+  const url = guest.getURL(), reading = url.startsWith('bifrost://reader/');
+  if (!reading && !/^https?:/i.test(url)) return null;
   if (paper) {
     const m = words(await within(paper.executeJavaScript(PDF, true), 1500)) || { title: '', author: '', date: '' };
     // (what a PDF calls itself is often the file it was made from)
@@ -35,8 +44,9 @@ async function read(guest, run, paper) {
     file = file.replace(/\.pdf$/i, '').replace(/[_+-]+/g, ' ').trim();
     return cite({ url, canonical: '', title: '', lang: 'en', metas: {}, ld: [], h1s: [], bylines: [], times: [], bios: [] }, { pdf: { title: junk ? file || 'Untitled' : m.title, author: /^(?:user|admin|owner|author|administrator|microsoft office user)$/i.test(m.author) ? '' : m.author, date: m.date } });
   }
-  const raw = await within(Promise.resolve(run(guest, WORLD, `(${gather})()`)), 4000);
+  const raw = reading ? await inReader(guest, run) : await within(Promise.resolve(run(guest, WORLD, `(${gather})()`)), 4000);
   if (!raw || !raw.url) return null;
+  if (as) raw.url = as;
   const video = /(?:^|\.)youtube\.com$/.test(new URL(url).hostname) && /[?&]v=/.test(url) ? words(await within(guest.executeJavaScript(VIDEO, true), 1500)) : null;
   const c = cite(raw, { video });
   if (!c.look) return c;
@@ -46,8 +56,8 @@ async function read(guest, run, paper) {
 
 const copy = (text, html) => clipboard.write([new ClipboardItem({ 'text/plain': text, 'text/html': html })]);
 
-async function page(guest, run, paper) {
-  const c = await read(guest, run, paper);
+async function page(guest, run, paper, as) {
+  const c = await read(guest, run, paper, as);
   if (!c) return null;
   await copy(c.text, c.html);
   return { text: c.text, html: c.html, missing: c.missing, quals: c.quals, place: c.place };

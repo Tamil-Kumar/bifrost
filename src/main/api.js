@@ -153,7 +153,7 @@ function register() {
     if (reveal) shell.showItemInFolder(p); else shell.openPath(p);
     return true;
   });
-  ipc.handle('reader:get', ['reader'], async (event, token, url) => guests.readerData(String(token || ''), String(url || '')));
+  ipc.handle('reader:get', ['reader'], async (event, token, url) => { const { says, ...d } = await guests.readerData(String(token || ''), String(url || '')); return d; });
   ipc.handle('window:list', 'ui', (event) => ctx.registry.list().filter((c) => !c.isPrivate).map((c) => ({ id: c.id, title: c.win.getTitle(), tabs: c.tabs.length, current: c === ctlOf(event) })));
   ipc.on('window:title', 'ui', (event, title) => { const ctl = ctlOf(event); if (ctl && !ctl.win.isDestroyed()) ctl.win.setTitle(String(title || 'Bifrost').slice(0, 300)); });
   ipc.handle('window:move-tab', 'ui', async (event, { windowId, tab }) => {
@@ -245,10 +245,10 @@ function register() {
   });
 
   // ------------------------------------------------------------------ history
-  // (search: which search a page of results is of, to show it once however often it was made)
+  // (search: which search a page of results is of, to show it once however often it was made; next: a further page of them)
   const searchKey = require('../shared/engine').searchKey;
   ipc.handle('clipboard:write-rich', 'ui', (event, { text, html } = {}) => require('./cite').copy(String(text || ''), String(html || '')));
-  ipc.handle('history:visits', 'internal', (event, opts) => ctx.db.visits(opts || {}).map((v) => { const k = searchKey(v.url); return k ? Object.assign(v, { search: k }) : v; }));
+  ipc.handle('history:visits', 'internal', (event, opts) => ctx.db.visits(opts || {}).map((v) => { const k = searchKey(v.url); return k ? Object.assign(v, { search: k, next: /[?&]start=[1-9]/.test(v.url) }) : v; }));
   ipc.handle('history:delete-visit', 'internal', (event, id) => ctx.db.deleteVisit(Number(id)));
   ipc.handle('history:delete-url', 'internal', (event, url) => ctx.db.deleteSearch(String(url), searchKey));
   ipc.handle('history:delete-range', 'internal', (event, start, end) => ctx.db.deleteHistoryRange(Number(start), Number(end)));
@@ -406,6 +406,7 @@ function register() {
     const origin = new URL(url).origin;
     await ses.clearStorageData({ origin });
     for (const c of await ses.cookies.get({ url })) await ses.cookies.remove(url, c.name).catch(() => {});
+    await require('./http-login').forget(ses, url);
     return true;
   });
 

@@ -89,5 +89,10 @@ check('names on the points stay in the picture and off each other; anything type
   } finally { console.error = said; }
 });
 
+check('one that hardly changes near 0 is shown as far out as it does', () => {
+  for (const q of ['y=1000(1.05)^x', 'y=x^2+1000']) { const g = draw(q), t = g.curves[0].trace.filter((y) => y !== null); assert(Math.max(...t) > 1.5 * Math.min(...t), `${q}: ${Math.min(...t)} to ${Math.max(...t)}`); }
+  assert(draw('y=x^2').to[0] < 5, 'any other as before');
+});
+
 console.log(`\nplot: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

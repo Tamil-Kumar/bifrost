@@ -273,7 +273,7 @@ use and open comes first, most of all for what you typed to find it), and also:
   the rest a line each, functions of x (where they cross the axes, turning points, asymptotes), several equations at once,
   a formula for one of its letters ("solve v = pi r^2 h for h"), and `factor`, `expand` and `simplify`. A solution is only
   shown when it fits what was typed when it's put back in; one that was looked for by trying says between which numbers.
-  "e=mc^2", "x=5" and "2x4" are searches;
+  "e=mc^2", "x=5" and "2x4" are searches, and "y=sin(x)" is a function though there's no number in it;
   Under the answer there's a graph (`shared/plot.js` works out its lines, `ui/js/graph.js` draws them), with where the curves
   cross, turn and meet marked and, where you point, how high they are; Settings → Launcher → Calculator → Graphs turns it off;
 - before you type, a web address you copied (unless it's the page you're on).
@@ -425,7 +425,9 @@ citation, the way debate cards start:
 it shows: the headline, the byline, the date near them), and makes the citation: names turned round, titles in capitals as MLA
 has them, the publisher when it isn't the site itself, volume, pages and DOI for a journal, the channel for a YouTube video,
 what a PDF says of itself. What the author is comes from the page, or from their own page on the same site when the article
-doesn't say (`main/cite.js` reads it then, and only then). The site's name is in italics where that can be pasted. What a page
+doesn't say (`main/cite.js` reads it then, and only then). An organization is cited by its whole name, and what's written after
+somebody's ("for CNN", "Senior Reporter", "in Washington") isn't taken for part of it. Reader view is cited as the article it
+shows, and a translated page at its own address. The site's name is in italics where that can be pasted. What a page
 doesn't say is left out, never guessed, and you're told; Edit puts it right before you paste it.
 
 ### Servers that ask for a password themselves
@@ -433,7 +435,8 @@ doesn't say is left out, never guessed, and you're told; Edit puts it right befo
 Routers, cameras, home servers and proxies that sign you in with the browser's own box (HTTP Basic, Digest, NTLM) get one
 (`main/http-login.js`, `ui/js/prompts.js`): it says which server it is and nothing the server says of itself, waits for its tab
 to be in front, says when a password was wrong, and warns when it would go over the network unencrypted. Pictures and scripts from
-another site don't get to ask. The network keeps what you typed until Bifrost quits; it isn't written down.
+another site don't get to ask. The network keeps what you typed until Bifrost quits, or until you clear cookies; it isn't written
+down.
 
 ### Pages you watch
 

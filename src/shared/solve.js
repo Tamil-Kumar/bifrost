@@ -862,8 +862,8 @@
       // (none found by looking isn't none)
       if (got && !(got.ranges && got.ranges.length)) ({ sols, looked } = got);
     }
-    const e = sols && sols.length ? solutionText(sols, 'x', exact) : null, d = e && solutionText(sols, 'x', false);
-    if (e && e.text !== d.text) lines.unshift(['In decimals', () => d.text]);
+    const e = sols && sols.length ? solutionText(sols, 'x', exact) : null, other = e && solutionText(sols, 'x', !exact);
+    if (e && e.text !== other.text && (exact || other.exact)) lines.unshift([exact ? 'In decimals' : 'Exactly', () => other.text]);
     if (Number.isFinite(at0)) lines.push(['Crosses the y-axis', () => point(int(0), x0 ? V(x0) : approx(at0))]);
     if (!sols && !Number.isFinite(at0)) return null;
     first = e ? `Crosses the x-axis at ${e.text}` : sols ? 'Never crosses the x-axis' : `Crosses the y-axis at y = ${written(exact, () => say(x0 ? V(x0) : approx(at0))).text}`;
@@ -1255,7 +1255,8 @@
     if (list.some((q) => q.op !== '=')) return null;
     if (list.length > 1) return tie(vars.length === 2 ? { vars, list } : null, system(list, vars, o));
     if (want) return isolate(list[0], want, vars, o);
-    if (vars.join() !== 'x,y' || (!force && !/\d/.test(s))) return null;
+    // ("y=sin(x)" is a function without a number in it; "x=y" isn't one)
+    if (vars.join() !== 'x,y' || (!force && !/\d/.test(s) && !/^(?:y|f\s*\(x\))\s*=/i.test(s))) return null;
     const q = list[0], up = bare(q.l).k === 'var' && bare(q.l).name === 'y' ? q.r : bare(q.r).k === 'var' && bare(q.r).name === 'y' ? q.l : null;
     const f = attempt(() => fractionOf(difference(q), vars));
     if (up && !calc().some(up, (n) => n.k === 'var' && n.name === 'y') && (!f || (!constOf(f.d) && (totalDegree(f.n) > 2 || degreeIn(f.n, 0) > 1)))) return tie({ vars, list }, attempt(() => graph(up, { exact, src: s })));

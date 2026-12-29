@@ -90,6 +90,13 @@ function onLogin(event, wc, details, auth, callback) {
   }, () => close(a));
 }
 
+// Signed out of them again, with the rest of what's cleared: all of a session's, or one site's (the network only forgets them all).
+async function forget(ses, url = '') {
+  const mine = [...given.keys()].filter((k) => k.startsWith(`${sessionId(ses)}|${url ? new URL(url).hostname + '|' : ''}`));
+  for (const k of mine) given.delete(k);
+  if (mine.length || !url) await ses.clearAuthCache().catch(() => {});
+}
+
 function init(context) {
   ctx = context;
   app.on('login', (event, wc, details, auth, callback) => {
@@ -97,4 +104,4 @@ function init(context) {
   });
 }
 
-module.exports = { init };
+module.exports = { init, forget };

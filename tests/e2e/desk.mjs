@@ -104,7 +104,7 @@ try {
   await R.step('the question goes when its page does, waits while its tab is in the background, and one answer does for every tab that asked', async () => {
     await go('/leaves'); await asked();
     await at('Page A'); await until(async () => !(await box()), 3000, 'the box to go with its page');
-    await t.main(({ session }) => Promise.all([...new Set(global.__bifrost.registry.list ? [] : []), session.fromPartition('persist:main')].map((s) => s.clearAuthCache().catch(() => {}))));
+    await t.main(() => global.__require('./clear-data').clear({ cookies: true }));   // (signed out of servers too: they ask again)
     const n = await t.ui(() => window.__wbTest.state.tabs.length);
     await t.main((_, u) => { const c = global.__bifrost.registry.lastFocused(); for (let i = 0; i < 2; i++) c.send('open-url', { url: u + '?' + i, background: true }); }, other.url + '/frame');
     await sleep(1500);
@@ -149,9 +149,21 @@ try {
     assert(/^127\.0\.0\.1 26 \(“Something Here\.”/.test(await clip()), 'put right by hand: ' + await clip());
     await go('bifrost://settings/'); await sleep(1200); await cmd('citePage'); await toast(/nothing to cite/);
   });
+  await R.step('Reader view is cited as the article it was made from, from its own menu', async () => {
+    await go('/article'); await at('Why the Fed raised rates again | The Daily Ledger'); await cmd('readerMode');
+    await until(async () => { const h = await here(); return h.url.startsWith('bifrost://reader/') && !h.loading; }, 5000, 'Reader view');
+    await t.main(({ clipboard }) => clipboard.writeText('nothing yet'));
+    assert(await menuItem(700, 420, 'Cite page'), 'not in Reader view’s menu');
+    await until(async () => await clip() !== 'nothing yet', 6000, 'the citation');
+    assert(await clip() === `Doe 24 (Doe, Jane Q. “Why the Fed Raised Rates Again.” The Daily Ledger, 5 Mar. 2024, ${host}/article. ${today}) [Professor of economics at Purdue University]`, await clip());
+    // (what's only to be told from where it is on the page)
+    await go('/trains'); await at('The case for trains'); await cmd('readerMode'); await until(async () => { const h = await here(); return h.url.startsWith('bifrost://reader/') && !h.loading; }, 5000, 'Reader view');
+    await cmd('citePage'); await until(async () => /^Lee and Roe 24 /.test(await clip()), 6000, 'the citation');
+    assert(/ 7 June 2024, /.test(await clip()), await clip());
+  });
   await R.step('a PDF is cited by what it says of itself, or by its name', async () => {
     await go('/report.pdf'); await sleep(3000);
-    await cmd('citePage'); await until(async () => /report\.pdf/.test(await clip()), 6000, 'the PDF’s citation');
+    assert(await menuItem(700, 420, 'Cite page'), 'not in a PDF’s menu'); await until(async () => /report\.pdf/.test(await clip()), 6000, 'the PDF’s citation');
     assert(await clip() === `Doe 19 (Doe, Jane. “The Growing Danger of Old Maps.” 127.0.0.1, 4 Mar. 2019, ${host}/report.pdf. ${today})`, await clip());
     await go('/notes.pdf'); await sleep(2500);
     await cmd('citePage'); await until(async () => /notes\.pdf/.test(await clip()), 6000, 'the PDF’s citation');
@@ -181,22 +193,23 @@ try {
   await R.step('a Google search made many times is one row in History, the side panel and the launcher; taking it out takes out all of it', async () => {
     const S = (q, more) => `https://www.google.com/search?q=${q}&${more}`;
     await t.main((_, l) => { const db = global.__bifrost.db, now = Date.now(); l.forEach(([url, title, ago]) => db.addVisit({ url, title, time: now - ago * 60000 })); },
-      [[S('purdue+engineering', 'ei=a1'), 'purdue engineering - Google Search', 9], [S('purdue+engineering', 'ei=b2&sca_esv=1'), 'purdue engineering - Google Search', 6], [S('Purdue+Engineering', 'ei=c3&start=10'), 'purdue engineering - Google Search', 5], [S('purdue+engineering', 'ei=d4'), 'purdue engineering - Google Search', 3], [S('purdue+maps', 'ei=e5'), 'purdue maps - Google Search', 2], [S('purdue+engineering', 'ei=z9'), 'purdue engineering - Google Search', 60 * 24 * 3]]);
+      [[S('purdue+engineering', 'ei=a1'), 'purdue engineering - Google Search', 9], [S('purdue+engineering', 'ei=b2&sca_esv=1'), 'purdue engineering - Google Search', 6], [S('Purdue+Engineering', 'ei=c3&start=10'), 'purdue engineering - Google Search', 5], [S('purdue+engineering', 'ei=d4'), 'purdue engineering - Google Search', 4], [S('purdue+engineering', 'ei=d4&start=10'), 'purdue engineering - Google Search', 3], [S('purdue+maps', 'ei=e5'), 'purdue maps - Google Search', 2], [S('purdue+engineering', 'ei=z9'), 'purdue engineering - Google Search', 60 * 24 * 3]]);
     await go('bifrost://history/'); await sleep(900);
     const page = () => t.guest('bifrost://history', `[...document.querySelectorAll('.hist .li')].filter((r) => /purdue/.test(r.textContent)).map((r) => ({ text: r.querySelector('.li-title').textContent, times: (r.querySelector('.chip.times') || {}).textContent || '', href: r.querySelector('a').href }))`);
     let rows = await until(async () => { const r = await page(); return r.length && r; }, 4000, 'the rows');
-    assert(rows.length === 3 && rows[0].text.startsWith('purdue maps') && rows[1].times === '4 times' && /ei=d4/.test(rows[1].href) && !rows[2].times, 'one a day: ' + JSON.stringify(rows));
+    assert(rows.length === 3 && rows[0].text.startsWith('purdue maps') && rows[1].times === '3 times' && /ei=d4/.test(rows[1].href) && !rows[2].times, 'one a day: ' + JSON.stringify(rows));
     await t.shot('desk-history');
     await openL('purdue eng');
     const inL = () => t.ui(() => [...document.querySelectorAll('.launcher .rrow[data-type="history"]')].filter((r) => /purdue engineering/.test(r.textContent)).length);
     assert(await inL() === 1, 'in the launcher: ' + await inL());
     await shut(); await cmd('panelHistory'); await sleep(900);
+    assert(/ei=d4$/.test(await t.ui(() => [...document.querySelectorAll('.p-row')].find((r) => /purdue engineering/.test(r.textContent)).title)), 'the side panel’s goes to the search, not its second page');
     const panel = await t.ui(() => [...document.querySelectorAll('.p-day')][0].parentElement.innerText.split('\n').filter((l) => /^purdue engineering/.test(l.trim())).length);
     await t.shot('desk-panel');
     assert(panel === 2, 'in the side panel, a day each: ' + panel);
     await cmd('panelHistory');
-    // One of today's four goes, and they all do; then the search altogether.
-    await t.guest('bifrost://history', `[...document.querySelectorAll('.hist .li')].find((r) => /4 times/.test(r.textContent)).querySelector('.li-actions .icon-btn[title="Remove from history"]').click()`); await sleep(900);
+    // Today's three (and the pages after the first) go together; then the search altogether.
+    await t.guest('bifrost://history', `[...document.querySelectorAll('.hist .li')].find((r) => /3 times/.test(r.textContent)).querySelector('.li-actions .icon-btn[title="Remove from history"]').click()`); await sleep(900);
     const left = () => t.main(() => global.__bifrost.db.db.prepare("SELECT url FROM urls WHERE url LIKE '%urdue+%ngineering%'").all().map((r) => r.url));
     assert((await left()).length === 1, 'left of it: ' + JSON.stringify(await left()));
     await t.main((_, u) => global.__bifrost.db.addVisit({ url: u, title: 'purdue engineering - Google Search' }), S('purdue+engineering', 'ei=q1'));
