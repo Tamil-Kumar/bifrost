@@ -124,6 +124,7 @@ export function appMenu(anchor) {
       item('View page source', 'code', 'viewSource'),
       item('Picture-in-picture', 'pip', 'pictureInPicture'),
       item('Copy page address', 'link', 'copyUrl'),
+      item('Cite this page', 'quote', 'citePage'),
       '-',
       item('Command palette', 'bolt', 'commandPalette'),
       item('Clear browsing data…', 'trash', 'clearData'),

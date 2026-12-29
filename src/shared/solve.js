@@ -700,9 +700,11 @@
     return !got || got.looked || (got.ranges && got.ranges.length) || got.sols.some((s) => s.per) ? null : got.sols;
   }
   const distinct = (l) => sorted(l.filter((s, i) => l.findIndex((o) => Math.abs(o.re.v - s.re.v) < TINY * (1 + Math.abs(s.re.v))) === i).map((s) => Object.assign({ im: null }, s)));
+  // (at: what was found, for the graph of it: plot.js)
+  const drawn = (a, at) => (a ? Object.assign(a, { at }) : a);
   function told({ sols, looked }, name, { exact, src }) {
     const e = solutionText(sols, name, true), d = solutionText(sols, name, false), first = exact && e.exact ? e.text : d.text;
-    return made(first, [first === e.text ? [d.text, 'In decimals'] : e.exact && [e.text, 'Exactly'], inDegrees(sols, name)], [sols.some((s) => s.per) && 'n is any whole number', looked].filter(Boolean).join(' · '), src);
+    return drawn(made(first, [first === e.text ? [d.text, 'In decimals'] : e.exact && [e.text, 'Exactly'], inDegrees(sols, name)], [sols.some((s) => s.per) && 'n is any whole number', looked].filter(Boolean).join(' · '), src), { sols });
   }
   // Angles, when every solution is a part of π: "x = 30° + 360°n".
   function inDegrees(sols, name) {
@@ -746,7 +748,7 @@
     }
     const twice = shown.filter((s) => s.m > 1 && !(s.im && s.im.v < 0)), word = (m) => (m === 2 ? 'twice' : m === 3 ? 'three times' : `${m} times`);
     const notes = [!real.length ? 'No real solutions' : den.length === 1 && n > 1 ? NAMES[n] || `Of degree ${n}` : '', twice.length ? (shown.length === 1 ? `Counts ${word(twice[0].m)}` : twice.map((s) => `${written(exact, () => say(s.re, 6)).text} counts ${word(s.m)}`).join(', ')) : '', lost];
-    return made(first, lines, notes.filter(Boolean).join(' · '), src);
+    return drawn(made(first, lines, notes.filter(Boolean).join(' · '), src), { sols: real });
   }
 
   // Inequalities (and equations with them), all of one unknown and all to be so: where it changes from one to the other, and
@@ -806,7 +808,7 @@
     });
     const say2 = (ex) => { const r = words(ex); return { text: r.text, near: r.near }; }, main = say2(exact), other = say2(!exact);
     const interval = written(exact, () => parts.map((p) => (p.a && p.a === p.b ? `{${n(p.a)}}` : `${p.ina ? '[' : '('}${p.a ? n(p.a) : '−∞'}, ${p.b ? n(p.b) : '∞'}${p.inb ? ']' : ')'}`)).join(' ∪ ')).text;
-    return made(main.text, [[other.text, exact ? 'In decimals' : 'Exactly'], [interval, 'As intervals']], main.near && !exact ? 'Rounded' : '', src);
+    return drawn(made(main.text, [[other.text, exact ? 'In decimals' : 'Exactly'], [interval, 'As intervals']], main.near && !exact ? 'Rounded' : '', src), { parts });
   }
 
   // ------------------------------------------------------------------ lines and curves in x and y
@@ -973,7 +975,7 @@
     const tell = (list) => {
       const t = (ex) => written(ex, () => (list.length === 1 ? vars.map((n, i) => `${n} = ${say(list[0][i])}`).join(', ') : list.map((p) => `(${p.map((a) => say(a, 6)).join(', ')})`).join(' or ')));
       const a = t(exact), b = t(!exact), head = list.length === 1 ? '' : `(${vars.join(', ')}) = `;
-      return made(mark({ text: head + a.text, near: a.near }), [[mark({ text: head + b.text, near: b.near }), exact ? 'In decimals' : 'Exactly']], N === 2 && list.length > 1 ? `${list.length} places where they meet` : '', src);
+      return drawn(made(mark({ text: head + a.text, near: a.near }), [[mark({ text: head + b.text, near: b.near }), exact ? 'In decimals' : 'Exactly']], N === 2 && list.length > 1 ? `${list.length} places where they meet` : '', src), { points: list });
     };
     if (ps.every((f) => totalDegree(f.n) <= 1 && constOf(f.d))) {
       // By elimination.
@@ -1179,6 +1181,15 @@
   }
 
   // ------------------------------------------------------------------ what was typed
+  // What there is to draw of an answer: one unknown's, when it isn't only a line through a line; two letters' always.
+  function tie(draw, a) {
+    if (!a || !draw) return a;
+    if (draw.name) {
+      const sides = draw.expr ? [draw.expr] : draw.list.flatMap((q) => [q.l, q.r]), bend = (t) => { const f = attempt(() => fractionOf(t, [draw.name])); return !f || !constOf(f.d) || degreeIn(f.n, 0) > 1; };
+      if (!sides.some(bend) || sides.length > 6) return a;
+    }
+    return Object.assign(a, { draw });
+  }
   function answer(src, { force = false, exact = false } = {}) {
     const C = calc();
     let s = String(src).trim(), verb = '', want = '';
@@ -1220,7 +1231,7 @@
         // (without being asked to, only for what can't be anything else: "x^2-5x+6", "(x+1)(x-3)")
         if (!verb && !force && !(vars.length === 1 && tokens.some((t) => t.t === 'op' && t.v === '^') && tokens.some((t) => t.t === 'op' && '+-'.includes(t.v)) && tokens.some((t) => t.t === 'num'))
           && !(vars.length === 1 && /\)\s*\(|\d\s*\(/.test(text) && /[+-]/.test(text))) return null;
-        return expression(e, vars[0], vars, { verb: verb || (force && vars.length > 1 ? 'expand' : ''), exact, src });
+        return tie(vars.length === 1 && verb !== 'solve' ? { name: vars[0], expr: e } : null, expression(e, vars[0], vars, { verb: verb || (force && vars.length > 1 ? 'expand' : ''), exact, src }));
       }
       let from = 0;
       const sides = [...at, p.length].map((i) => { const e = p.slice(from, i); from = i + 1; return e; }), trees = sides.map((x) => (x.length ? tree(x) : null));
@@ -1235,21 +1246,22 @@
     const o = { exact, src: s, force };
 
     if (vars.length === 1) {
-      if (list.length === 1 && list[0].op === '=') return solveOne(list[0], vars[0], o);
+      const one = { name: vars[0], list };
+      if (list.length === 1 && list[0].op === '=') return tie(one, solveOne(list[0], vars[0], o));
       const eqs = list.filter((q) => q.op === '=');
       if (eqs.length > 1) return null;
-      return eqs.length ? between(eqs[0], list.filter((q) => q.op !== '='), vars[0], o) : inequality(list, vars[0], o);
+      return tie(one, eqs.length ? between(eqs[0], list.filter((q) => q.op !== '='), vars[0], o) : inequality(list, vars[0], o));
     }
     if (list.some((q) => q.op !== '=')) return null;
-    if (list.length > 1) return system(list, vars, o);
+    if (list.length > 1) return tie(vars.length === 2 ? { vars, list } : null, system(list, vars, o));
     if (want) return isolate(list[0], want, vars, o);
     if (vars.join() !== 'x,y' || (!force && !/\d/.test(s))) return null;
     const q = list[0], up = bare(q.l).k === 'var' && bare(q.l).name === 'y' ? q.r : bare(q.r).k === 'var' && bare(q.r).name === 'y' ? q.l : null;
     const f = attempt(() => fractionOf(difference(q), vars));
-    if (up && !calc().some(up, (n) => n.k === 'var' && n.name === 'y') && (!f || (!constOf(f.d) && (totalDegree(f.n) > 2 || degreeIn(f.n, 0) > 1)))) return attempt(() => graph(up, { exact, src: s }));
+    if (up && !calc().some(up, (n) => n.k === 'var' && n.name === 'y') && (!f || (!constOf(f.d) && (totalDegree(f.n) > 2 || degreeIn(f.n, 0) > 1)))) return tie({ vars, list }, attempt(() => graph(up, { exact, src: s })));
     if (!f || !f.n.size || !degreeIn(f.n, 0) || !degreeIn(f.n, 1)) return null;
-    return attempt(() => curve(f.n, { exact, src: s, over: !constOf(f.d) }));
+    return tie({ vars, list }, attempt(() => curve(f.n, { exact, src: s, over: !constOf(f.d) })));
   }
 
-  return { answer, solveRow, rootsOf, factored, inside: { V, int } };
+  return { answer, solveRow, rootsOf, factored, inside: { V, int, fractionOf, difference, valueAt, zerosOf, solveRow, row, realPow } };
 });

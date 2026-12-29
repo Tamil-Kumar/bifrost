@@ -554,6 +554,7 @@ const NET_ERRORS = {
   '-20': ['Bifrost blocked this page', 'Its address is on the ad and tracker blocking lists.', 'adblock'],
   '-27': ['This page can’t be shown here', 'The site doesn’t allow being shown this way.'],
   '-30': ['Blocked by your settings', 'A content setting blocked this page.'],
+  401: ['You didn’t sign in', 'This site only opens with a username and a password.', 'login'],
 };
 // Errors worth retrying by themselves when the connection comes back.
 const RETRY = new Set(Object.keys(NET_ERRORS).filter((k) => NET_ERRORS[k][2] === 'online' || k === '-105' || k === '-137'));
@@ -580,7 +581,7 @@ function errorOverlay(tab) {
     }));
   const canRetry = !NO_RETRY.has(code);
   const actions = h('div.err-actions', null,
-    canRetry ? btn('.primary', 'reload', 'Try again', retry) : null,
+    canRetry ? btn('.primary', extra === 'login' ? 'key' : 'reload', extra === 'login' ? 'Sign in' : 'Try again', retry) : null,
     extra === 'adblock' && host ? btn('', 'shieldOff', 'Allow this site', async () => { await wb.invoke('adblock:set-site', host, true).catch(() => {}); retry(); }) : null,
     extra === 'search' ? btn('', 'search', 'Search for it', () => emit('search-for', tab, host || e.url)) : null,
     tab.canGoBack ? btn('', 'back', 'Go back', () => { setTab(tab, { error: null }); goBack(tab); }) : null,
@@ -591,7 +592,7 @@ function errorOverlay(tab) {
   if (!canRetry && actions.firstElementChild) actions.firstElementChild.classList.add('primary');
   return h('div.pane-overlay.err', null,
     h('div.err-card', null,
-      h('div.err-icon' + (cert ? '.warn' : ''), null, icon(cert ? 'lock' : e.code === -106 ? 'globe' : extra === 'adblock' ? 'shield' : 'compass')),
+      h('div.err-icon' + (cert ? '.warn' : ''), null, icon(cert ? 'lock' : e.code === -106 ? 'globe' : extra === 'adblock' ? 'shield' : extra === 'login' ? 'key' : 'compass')),
       h('h2', null, title),
       h('p', null, text),
       h('p.err-url', null, displayUrl(e.url) || e.url),

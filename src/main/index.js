@@ -218,6 +218,7 @@ function start() {
   });
 
   require('./certs').init();
+  require('./http-login').init(ctx);
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
   let exitCleared = false;
   app.on('before-quit', (e) => {

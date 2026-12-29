@@ -769,7 +769,7 @@ async function renderBookmarks() {
 }
 
 // ------------------------------------------------------------------ history
-let histBefore = null, histLoading = false;
+let histBefore = null, histLoading = false, histSearches = new Map();
 
 function dayLabel(ts) {
   const d = new Date(ts), now = new Date();
@@ -791,10 +791,16 @@ async function renderHistory(append = false) {
   if (!append) bodyEl.replaceChildren();
   bodyEl.querySelector('.p-more')?.remove();
   let lastDay = append ? bodyEl.dataset.lastDay : '';
+  if (!append) histSearches = new Map();
   for (const v of rows) {
     const day = dayLabel(v.time);
+    // (a search made again that day is the row it already has)
+    const key = v.search ? day + '|' + v.search : '', had = key && histSearches.get(key);
+    if (had) { had.push(v.id); continue; }
+    const ids = [v.id];
+    if (key) histSearches.set(key, ids);
     if (day !== lastDay) { bodyEl.append(h('div.p-day', null, day)); lastDay = day; }
-    const del = h('button.icon-btn.p-del', { type: 'button', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); await wb.invoke('history:delete-visit', v.id); row.remove(); } }, icon('close'));
+    const del = h('button.icon-btn.p-del', { type: 'button', title: 'Remove from history', onclick: async (e) => { e.stopPropagation(); for (const id of ids) await wb.invoke('history:delete-visit', id); row.remove(); } }, icon('close'));
     const row = linkRow(v.url, v.title, v.favicon, { meta: new Date(v.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), actions: del, menu: ['-', { label: 'Remove from history', icon: 'trash', action: () => wb.invoke('history:delete-url', v.url).then(() => renderHistory()) }] });
     bodyEl.append(row);
   }

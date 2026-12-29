@@ -168,6 +168,7 @@ function register() {
 
   // ------------------------------------------------------------------ search
   ipc.handle('search:query', 'ui', (event, { raw, activeWcId, spaces, answers }) => ctx.search.query({ raw, ctl: ctlOf(event), activeWcId, spaces, answers: answers !== false }));
+  ipc.handle('search:graph', 'ui', (event, o) => ctx.search.graph(o || {}));
   ipc.handle('search:more', 'ui', (event, { raw, activeWcId, spaces, answers }) => ctx.search.more({ raw, ctl: ctlOf(event), activeWcId, spaces, answers: answers !== false }));
   // A download picked in the launcher: its file opened (as the Downloads panel does: asking first for a file
   // that runs programs), shown in its folder, or taken off the list.
@@ -244,9 +245,12 @@ function register() {
   });
 
   // ------------------------------------------------------------------ history
-  ipc.handle('history:visits', 'internal', (event, opts) => ctx.db.visits(opts || {}));
+  // (search: which search a page of results is of, to show it once however often it was made)
+  const searchKey = require('../shared/engine').searchKey;
+  ipc.handle('clipboard:write-rich', 'ui', (event, { text, html } = {}) => require('./cite').copy(String(text || ''), String(html || '')));
+  ipc.handle('history:visits', 'internal', (event, opts) => ctx.db.visits(opts || {}).map((v) => { const k = searchKey(v.url); return k ? Object.assign(v, { search: k }) : v; }));
   ipc.handle('history:delete-visit', 'internal', (event, id) => ctx.db.deleteVisit(Number(id)));
-  ipc.handle('history:delete-url', 'internal', (event, url) => ctx.db.deleteUrl(String(url)));
+  ipc.handle('history:delete-url', 'internal', (event, url) => ctx.db.deleteSearch(String(url), searchKey));
   ipc.handle('history:delete-range', 'internal', (event, start, end) => ctx.db.deleteHistoryRange(Number(start), Number(end)));
   ipc.handle('history:top', 'internal', (event, n) => ctx.db.topSites(n || 12));
   ipc.handle('history:recent', 'internal', (event, n) => ctx.db.recentHistory(n || 50));

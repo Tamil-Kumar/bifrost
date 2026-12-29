@@ -229,5 +229,29 @@ check('a page of search results says what it was a search for: Google’s and yo
   ]) assert(E.searchedFor(url, tpl) === want, `${url}: ${JSON.stringify(E.searchedFor(url, tpl))}`);
 });
 
+check('a search made several times is one: as used as all of them, at its latest address, with the tab it’s open in', () => {
+  const g = (q, extra) => `https://www.google.com/search?q=${q}&${extra}`;
+  for (const [a, b, same] of [
+    [g('blue+shoes', 'ei=1'), g('Blue%20%20shoes', 'ei=2&sca_esv=3'), true], [g('blue+shoes', 'ei=1'), g('blue+shoes', 'start=10'), true], [g('blue+shoes', 'ei=1'), 'https://google.com/search?q=blue+shoes', true],
+    [g('blue+shoes', 'ei=1'), g('blue+shoes', 'udm=2'), false], [g('blue+shoes', 'udm=2'), g('blue+shoes', 'tbm=isch'), true], [g('blue+shoes', ''), g('blue+shoe', ''), false], [g('blue+shoes', ''), 'https://www.bing.com/search?q=blue+shoes', false],
+  ]) assert((E.searchKey(a) === E.searchKey(b)) === same && E.searchKey(a), `${a} and ${b}`);
+  for (const u of ['https://www.google.com/', 'https://www.google.com/search', 'https://www.google.com/search?q=+', 'https://www.google.com/maps/search/x?q=x', 'https://example.com/search?q=x', 'https://google.com.evil.example/search?q=x', 'not an address', '']) assert(E.searchKey(u) === '', u);
+  const visits = { [g('docs', 'ei=1')]: [2, 9], [g('docs', 'ei=2')]: [1, 3], [g('docs', 'ei=2&start=10')]: [1, 1], [g('docs+again', 'ei=5')]: [3, 5], [g('docs', 'udm=2&ei=7')]: [1, 2] };
+  const ctx = world({ visits }), L = L0(), q = E.parseQuery('docs', L, []);
+  const rows = E.rank(q, L, E.searchLocal(q, L, ctx), [], ctx, ENGINE).filter((it) => it.type === 'history');
+  assert(rows.length === 3 && rows.filter((r) => r.url === g('docs', 'ei=2')).length === 1 && !rows.some((r) => /ei=1|start/.test(r.url)), JSON.stringify(rows.map((r) => r.url)));
+  assert(rows[0].url === g('docs', 'ei=2'), 'used four times in all, and first: ' + rows[0].url);
+  const old = Object.assign(L0(), { emptyState: 'history', maxResults: 10 });
+  const start = E.startState(old, ctx).filter((r) => r.type === 'history');
+  assert(start.length === 3 && start[0].url.includes('start=10'), 'before anything’s typed: ' + JSON.stringify(start.map((r) => r.url)));
+  // what you picked it for counts wherever it was made
+  const learned = world({ visits, picks: picks([['do', g('docs', 'ei=1'), 6]]) }), q2 = E.parseQuery('do', L, []);
+  assert(E.rank(q2, L, E.searchLocal(q2, L, learned), [], learned, ENGINE).find((it) => it.type === 'history').url === g('docs', 'ei=2'), 'picked before, at another address');
+  const tab = E.prep({ url: g('docs', 'ei=99'), title: 'docs - Google Search', lastActive: now, ref: { tabId: 't1', wcId: 5 } });
+  const open = Object.assign(world({ visits }), { tabs: [tab], tabByKey: new Map([[tab.key, tab], ['search ' + tab.sk, tab]]) });
+  const both = E.rank(q, L, E.searchLocal(q, L, open), [], open, ENGINE).filter((it) => it.sk === tab.sk);
+  assert(both.length === 1 && both[0].tab && both[0].tab.tabId === 't1', 'open in a tab: ' + JSON.stringify(both));
+});
+
 console.log(`\nranking: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

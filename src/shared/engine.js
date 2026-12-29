@@ -81,6 +81,25 @@
     } catch (_) { return ''; }
   }
 
+  // The same search, however many times it was made: Google gives each one an address of its own (ei=, sca_esv=…), and so do its
+  // next pages. What was searched for and where ("google.com||blue shoes"; pictures are another search than web pages), for the
+  // launcher and History to show it once. '' for any other page. (x: the address, as a URL)
+  const SEARCHES = [
+    [/^google\.(?:com?\.)?[a-z]{2,3}$/, '/search', 'q'], [/^(?:[a-z]{2}\.)?bing\.com$/, '/search', 'q'], [/^duckduckgo\.com$/, '', 'q'], [/^search\.brave\.com$/, '/search', 'q'],
+    [/^ecosia\.org$/, '/search', 'q'], [/^kagi\.com$/, '/search', 'q'], [/^search\.yahoo\.com$/, '/search', 'p'], [/^youtube\.com$/, '/results', 'search_query'],
+  ];
+  function searchKey(url) {
+    let x = url;
+    if (typeof url === 'string') { try { x = new URL(url); } catch (_) { return ''; } }
+    if (!x.search || !/^\/(?:search|results)?\/?$/.test(x.pathname)) return '';
+    const host = x.hostname.replace(/^www\./, '').toLowerCase(), path = x.pathname.replace(/\/+$/, '');
+    const e = SEARCHES.find((s) => s[1] === path && s[0].test(host));
+    const words = e ? (x.searchParams.get(e[2]) || '').replace(/\s+/g, ' ').trim().toLowerCase() : '';
+    if (!words) return '';
+    const kind = x.searchParams.get('udm') || x.searchParams.get('tbm') || x.searchParams.get('iax') || '';
+    return `${host}|${kind === 'isch' ? '2' : kind}|${words}`;
+  }
+
   // ------------------------------------------------------------- matching
   function isWordStart(s, i) {
     return i === 0 || /[^\p{L}\p{N}]/u.test(s[i - 1]);
@@ -112,6 +131,8 @@
       o.key = k;
       o.host = host;
       o.pk = /^https?:$/.test(x.protocol) ? host + x.pathname.replace(/\/+$/, '') : null;
+      const sk = searchKey(x);
+      if (sk) o.sk = sk;
     } else {
       o.key = url; o.host = ''; o.pk = null;
     }
@@ -266,17 +287,37 @@
       const sw = L.sources[src].weight;
       const df = o.host ? domainFactorHost(o.host, L) : 1;
       const ff = folderFactor(path, L);
-      const p = learn && learned ? learned.get(o.key) || 0 : 0;
+      const p = learn && learned ? (use && use.keys ? Math.max(...use.keys.map((k) => learned.get(k) || 0)) : learned.get(o.key) || 0) : 0;
       return { score: base * sw * df * ff * (1 + wPicks * p), breakdown: { m, v, r, sw, df, ff, p } };
     };
   }
 
+  // Each search in the history, all the times it was made together: sk → { own: the one to go back to (the latest that isn't a
+  // next page of it), visits, last, keys }.
+  function searchesMade(ctx, L) {
+    const holder = ctx.cache || ctx, learn = !L || L.learnPicks !== false, was = holder._searches;
+    if (was && was.index === ctx.visitIndex && was.size === ctx.visitIndex.size && was.learn === learn) return was.map;
+    const map = new Map();
+    for (const h of ctx.visitIndex.values()) {
+      prep(h);
+      if (!h.sk) continue;
+      const p = learn ? pickOf(h.key, ctx) : null, n = (h.visitCount || 0) + (p ? PICK_VISITS * (p.n || 0) : 0), last = Math.max(h.lastVisitTime || 0, (p && p.last) || 0);
+      const g = map.get(h.sk);
+      if (!g) { map.set(h.sk, { own: h, visits: n, last, keys: [h.key] }); continue; }
+      g.visits += n; g.last = Math.max(g.last, last); g.keys.push(h.key);
+      const next = (o) => /[?&]start=[1-9]/.test(o.url), a = next(h), b = next(g.own);
+      if (a === b ? (h.lastVisitTime || 0) > (g.own.lastVisitTime || 0) : b) g.own = h;
+    }
+    holder._searches = { index: ctx.visitIndex, size: ctx.visitIndex.size, learn, map };
+    return map;
+  }
+
   // Results of the sources beyond Waypoint's: a tab you closed, a tab on another computer, a download, a space.
   function closedItem(c, sc) {
-    return { type: 'closed', title: c.title || displayUrl(c.url), url: c.url, key: c.key, closedId: c.closedId, favicon: c.favicon, when: c.closed, score: sc.score, breakdown: sc.breakdown };
+    return { type: 'closed', title: c.title || displayUrl(c.url), url: c.url, key: c.key, sk: c.sk, closedId: c.closedId, favicon: c.favicon, when: c.closed, score: sc.score, breakdown: sc.breakdown };
   }
   function remoteItem(r, sc) {
-    return { type: 'remote', title: r.title || displayUrl(r.url), url: r.url, key: r.key, device: r.device, favicon: r.favicon, score: sc.score, breakdown: sc.breakdown };
+    return { type: 'remote', title: r.title || displayUrl(r.url), url: r.url, key: r.key, sk: r.sk, device: r.device, favicon: r.favicon, score: sc.score, breakdown: sc.breakdown };
   }
   function downloadItem(d, sc) {
     return { type: 'download', title: d.title, url: d.url, path: d.path, downloadId: d.id, state: d.state, exists: d.exists, size: d.size, when: d.time, key: 'dl:' + d.id, score: sc.score, breakdown: sc.breakdown };
@@ -310,15 +351,19 @@
         // (a bookmark counts as used whenever its site is: its own page, the pages under it, and where it
         // sends you; not just the one address saved in it)
         const sc = score('bookmarks', m, b, b.path, b.dateAdded, undefined, bookmarkUsage(b, ctx, L), learned);
-        out.push({ type: 'bookmark', title: b.title || displayUrl(b.url), url: b.url, key: b.key, folder: b.path, bookmarkId: b.id, favicon: b.favicon, bookmarked: true, score: sc.score, breakdown: sc.breakdown });
+        out.push({ type: 'bookmark', title: b.title || displayUrl(b.url), url: b.url, key: b.key, sk: b.sk, folder: b.path, bookmarkId: b.id, favicon: b.favicon, bookmarked: true, score: sc.score, breakdown: sc.breakdown });
       }
     }
     if (want('history')) {
+      let made = null;
       for (const h of ctx.visitIndex.values()) {
         const m = matchPrepped(q.tokens, full, prep(h), L.fuzzy);
         if (!m) continue;
-        const sc = score('history', m, h, null, h.lastVisitTime, h, undefined, learned);
-        out.push({ type: 'history', title: h.title || displayUrl(h.url), url: h.url, key: h.key, favicon: h.favicon, score: sc.score, breakdown: sc.breakdown });
+        // (a search made several times is one result, as used as all of them)
+        const g = h.sk ? (made || (made = searchesMade(ctx, L))).get(h.sk) : null;
+        if (g && g.own !== h) continue;
+        const sc = score('history', m, h, null, h.lastVisitTime, h, g && g.keys.length > 1 ? g : undefined, learned);
+        out.push({ type: 'history', title: h.title || displayUrl(h.url), url: h.url, key: h.key, sk: h.sk, favicon: h.favicon, score: sc.score, breakdown: sc.breakdown });
       }
     }
     if (want('tabs')) {
@@ -326,7 +371,7 @@
         const m = matchPrepped(q.tokens, full, prep(t), L.fuzzy);
         if (!m) continue;
         const sc = score('tabs', m, t, null, t.lastActive, undefined, undefined, learned);
-        out.push({ type: 'tab', title: t.title || displayUrl(t.url), url: t.url, key: t.key, tab: t.ref, favicon: t.favicon, score: sc.score, breakdown: sc.breakdown });
+        out.push({ type: 'tab', title: t.title || displayUrl(t.url), url: t.url, key: t.key, sk: t.sk, tab: t.ref, favicon: t.favicon, score: sc.score, breakdown: sc.breakdown });
       }
     }
     // Tabs you closed (a pick reopens one with its back and forward): ranked as the page, from when it closed.
@@ -401,11 +446,11 @@
     const engine = q.engine || defaultEngine;
     const engineTpl = engine.url, engineName = engine.name;
 
-    // Merge duplicates by URL; the best-scoring copy wins and inherits flags.
+    // Merge duplicates by URL (a search made again: by what was searched for); the best-scoring copy wins and inherits flags.
     const byUrl = new Map();
     for (const it of local) {
       if (it.score < L.minScore || (it.breakdown && (it.breakdown.df === 0 || it.breakdown.ff === 0))) continue;
-      const k = it.key || normUrl(it.url);
+      const k = it.sk || it.key || normUrl(it.url);
       const prev = byUrl.get(k);
       if (!prev) { byUrl.set(k, it); continue; }
       const win = prev.score >= it.score ? prev : it;
@@ -431,7 +476,7 @@
     if (ctx && ctx.tabByKey) {
       for (const it of merged) {
         if (!it.tab && it.type !== 'command' && it.type !== 'download' && it.type !== 'space') {
-          const t = ctx.tabByKey.get(it.key || normUrl(it.url));
+          const t = ctx.tabByKey.get(it.key || normUrl(it.url)) || (it.sk && ctx.tabByKey.get('search ' + it.sk));
           if (t && !(ctx.activeTab && t.ref.wcId === ctx.activeTab.wcId)) it.tab = t.ref;
         }
       }
@@ -457,7 +502,7 @@
     // A sum or a conversion's answer (shared/calc.js, worked out by the caller): first, whatever else matches.
     // The rest of it (the same in decimals; a curve's foci) comes under it, a line each: more, with a label.
     const given = ctx && ctx.answer;
-    const answers = given ? [{ type: 'answer', title: given.text, copy: given.copy, kind: given.kind, note: given.note || '', asked: given.asked || q.text, query: q.text, key: 'answer:' + q.text, score: Infinity },
+    const answers = given ? [{ type: 'answer', title: given.text, copy: given.copy, kind: given.kind, note: given.note || '', asked: given.asked || q.text, graph: !!given.draw, query: q.text, key: 'answer:' + q.text, score: Infinity },
       ...(given.more || []).map((m, i) => ({ type: 'answer', detail: true, label: m.label, title: m.text, copy: m.copy, kind: given.kind, note: m.note || '', query: q.text, key: `answer:${q.text}:${i}`, score: Infinity }))] : [];
     if (q.only === 'answers') return answers;
 
@@ -567,7 +612,7 @@
     const n = L.maxResults;
     const mode = L.emptyState;
     const withTab = (it) => {
-      const t = ctx.tabByKey && ctx.tabByKey.get(it.key || normUrl(it.url));
+      const t = ctx.tabByKey && (ctx.tabByKey.get(it.key || normUrl(it.url)) || (it.sk && ctx.tabByKey.get('search ' + it.sk)));
       if (t && !(ctx.activeTab && t.ref.wcId === ctx.activeTab.wcId)) it.tab = t.ref;
       return it;
     };
@@ -577,8 +622,9 @@
         .map((t) => ({ type: 'tab', title: t.title || displayUrl(t.url), url: t.url, key: t.key, tab: t.ref, favicon: t.favicon, score: 0 }));
     }
     if (mode === 'history') {
-      return [...ctx.visitIndex.values()].sort((a, b) => (b.lastVisitTime || 0) - (a.lastVisitTime || 0)).slice(0, n)
-        .map((h) => withTab({ type: 'history', title: h.title || displayUrl(h.url), url: h.url, key: h.key, favicon: h.favicon, score: 0 }));
+      const seen = new Set(), once = (h) => !prep(h).sk || (!seen.has(h.sk) && !!seen.add(h.sk));
+      return [...ctx.visitIndex.values()].sort((a, b) => (b.lastVisitTime || 0) - (a.lastVisitTime || 0)).filter(once).slice(0, n)
+        .map((h) => withTab({ type: 'history', title: h.title || displayUrl(h.url), url: h.url, key: h.key, sk: h.sk, favicon: h.favicon, score: 0 }));
     }
     if (mode === 'bookmarks') {
       const firsts = new Map();
@@ -627,7 +673,7 @@
   }
 
   return {
-    hostOf, normUrl, bareUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate, searchedFor,
+    hostOf, normUrl, bareUrl, displayUrl, pathKey, looksLikeUrl, toUrl, fillTemplate, searchedFor, searchKey,
     prep, prepDownload, prepSpace, matchPrepped, fuzzyRatio, parseQuery, searchLocal, wantsSuggestions, rank, emptyState, startState, browse,
     bookmarkUsage, folderAllowed, domainFactorHost, folderFactor, learnedFor, PICK_VISITS,
   };

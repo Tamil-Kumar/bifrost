@@ -128,6 +128,8 @@ jobs:
           suite tools '' || bad=1
           # (pages you watch: what's told when they change, and what isn't)
           suite watch '' || bad=1
+          # (signing in to routers, Cite page, a search shown once, the calculator's graph)
+          suite desk '' || bad=1
           exit $bad
 
       - uses: actions/upload-artifact@v4

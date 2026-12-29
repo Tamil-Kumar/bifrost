@@ -272,6 +272,7 @@
       // answers: "= 2^16", the answer to a sum or a conversion even for a plain number.
       prefixes: { bookmarks: '*', history: '^', tabs: '%', commands: '>', suggestions: '?', closed: '<', remote: '&', downloads: '~', spaces: '', answers: '=', said: '"' },
       answers: true,                 // a sum, an equation or a conversion ("15% of 240", "x^2=2x+1", "5 km to mi"): its answer first; Enter copies it (shared/calc.js, solve.js)
+      answerGraph: true,             // a graph under an equation's answer (shared/plot.js)
       answerForm: 'decimal',         // 'exact': as fractions and roots in simplest form (2√3/3); 'decimal': 1.15470053838. The other one's in the line under it
       clipboardLink: true,           // before you type: a web address you copied, first
       boosts: { domains: [], folders: [] },
@@ -619,6 +620,7 @@
     ['screenshotPage', 'Take a screenshot of the whole page', 'Page', []],
     ['pictureInPicture', 'Picture-in-picture', 'Page', []],
     ['zap', 'Zap something: take it out of this site for good', 'Page', ['Alt+Shift+Z']],
+    ['citePage', 'Cite this page (MLA 9)', 'Page', [], 'citation cite mla source bibliography reference debate card author works cited'],
     ['watchPage', 'Watch this page: tell me when it changes', 'Page', ['Alt+Shift+W'], 'notify alert monitor track'],
     ['mediaPlayPause', 'Play or pause what’s playing', 'Media', []],
     ['mediaNext', 'Skip to the next one (or 10 seconds on)', 'Media', []],

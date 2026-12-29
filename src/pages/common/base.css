@@ -261,6 +261,9 @@ select.select-sm { height: 28px; padding: 0 24px 0 8px; border: 1px solid var(--
 .toast-icon { color: var(--accent); }
 .toast-icon svg.i { width: 17px; height: 17px; }
 .toast-text { flex: 1; min-width: 0; }
+.cite-said { display: flex; flex-direction: column; gap: 3px; }
+.cite-said small { color: var(--subtext); font-size: .84rem; line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
+.cite-edit textarea { width: 100%; resize: vertical; line-height: 1.5; }
 .toast-btn { height: 26px; padding: 0 10px; border: 0; border-radius: max(0px, calc(var(--r-btn) - 1px)); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 .toast-btn:hover { filter: brightness(1.15); }
 .toast-x { width: 26px; height: 26px; display: grid; place-items: center; border: 0; border-radius: max(0px, calc(var(--r-btn) - 1px)); background: none; color: var(--overlay); }
@@ -323,6 +326,14 @@ mark { background: linear-gradient(90deg, var(--accent), var(--accent2)); -webki
 .js-dialog { display: flex; flex-direction: column; gap: 12px; }
 .js-dialog-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow-y: auto; user-select: text; color: var(--text); }
 .js-dialog-block { margin: 2px 0 0; font-size: .88rem; color: var(--subtext); }
+.login-box .field { width: 100%; }
+.login-box .dialog-field { margin-bottom: 0; }
+.login-pass { position: relative; display: block; }
+.login-pass .field { padding-inline-end: 40px; }
+.login-eye { position: absolute; inset-inline-end: 4px; top: 50%; translate: 0 -50%; }
+.login-wrong, .login-note { display: flex; gap: 8px; margin: 0; font-size: .88rem; line-height: 1.4; color: var(--subtext); }
+.login-wrong { color: var(--red); font-weight: 600; }
+:is(.login-wrong, .login-note) svg.i { flex: none; width: 16px; height: 16px; margin-top: 1px; }
 
 /* ------------------------------------------------------------- floating surfaces
    Everything that floats over the window or a page: menus, popovers, dialogs, notifications, the address

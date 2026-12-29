@@ -84,7 +84,8 @@ what earlier ones left can't run alone.
 Suites: `extras` (Peek, the media player, the small window, zapping, macros, finding a page by what it said, skipping
 sponsors, with the real pointer and keyboard), `tools` (video speed: its keys, its box, sites that put their own back, frames, an extension that
 sets speeds itself; screenshots of a part and of a whole page, marked up; tabs as they were, also after a crash; links copied without their
-tracking), `watch` (pages you watch: pointing at a price, right-clicking "Sold out", a whole page; what's told and, as much, what
+tracking), `desk` (servers that ask for a password themselves, "Cite page", a search made many times shown once, the
+calculator's graph), `watch` (pages you watch: pointing at a price, right-clicking "Sold out", a whole page; what's told and, as much, what
 isn't: ads, ages, counts, signed out, "are you human", down; the notification and a click on it; the page of them; started again), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
 task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
@@ -239,7 +240,8 @@ that browser.html, and each of Bifrost's own pages, preloads every script it imp
 among the launcher's results and the words a page is opened at, `ranking` the launcher's ranking (what you
 use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
 conversions (and what isn't one), `solve` its equations and exact numbers, by other means than they were worked out by
-(solutions put back in, points on a curve measured from its foci, searches that must stay searches), `launcher-settings` that every setting
+(solutions put back in, points on a curve measured from its foci, searches that must stay searches), `plot` its graphs, every point drawn measured against the equation it's of, `cite` the citations "Cite page" makes,
+`launcher-settings` that every setting
 of the Waypoint extension has a place in Settings → Launcher, that its settings files import whole, and
 what Enter and the launcher's other keys do; `side-bar` the side bar's order, yours or the usual one;
 `touchpad` the touchpad watcher, counting fingers in made-up touchpad reports and running the program
@@ -272,6 +274,8 @@ use and open comes first, most of all for what you typed to find it), and also:
   a formula for one of its letters ("solve v = pi r^2 h for h"), and `factor`, `expand` and `simplify`. A solution is only
   shown when it fits what was typed when it's put back in; one that was looked for by trying says between which numbers.
   "e=mc^2", "x=5" and "2x4" are searches;
+  Under the answer there's a graph (`shared/plot.js` works out its lines, `ui/js/graph.js` draws them), with where the curves
+  cross, turn and meet marked and, where you point, how high they are; Settings → Launcher → Calculator → Graphs turns it off;
 - before you type, a web address you copied (unless it's the page you're on).
 
 While you're on a web search in the results, by the arrow keys or by pointing at it, its text is in the box, as in
@@ -409,6 +413,27 @@ An address you copy, from the address bar, a menu, the launcher or a site's own 
 follow you (`shared/links.js`): campaign tags, click ids, who shared it, and the hop through another site's counter. The rest stays as
 it was, to the letter; an address signed as a whole isn't touched, nor is an affiliate's tag. A link that had some offers "Copy whole
 link address" too. Text you select and copy yourself is copied as it is. Off in Settings → Privacy & security.
+
+### Cite page
+
+Right-click a page → Cite page (or "Cite this page" from the launcher; it has no key until you give it one) copies its MLA 9
+citation, the way debate cards start:
+
+    Doe 24 (Doe, Jane. “Why the Fed Raised Rates Again.” The Daily Ledger, 5 Mar. 2024, www.example.com/fed. Accessed 28 Dec. 2026.) [Professor of economics at Purdue University]
+
+`shared/cite.js` reads what the page says of itself (its JSON-LD, its meta tags, a journal's `citation_` ones, and then what
+it shows: the headline, the byline, the date near them), and makes the citation: names turned round, titles in capitals as MLA
+has them, the publisher when it isn't the site itself, volume, pages and DOI for a journal, the channel for a YouTube video,
+what a PDF says of itself. What the author is comes from the page, or from their own page on the same site when the article
+doesn't say (`main/cite.js` reads it then, and only then). The site's name is in italics where that can be pasted. What a page
+doesn't say is left out, never guessed, and you're told; Edit puts it right before you paste it.
+
+### Servers that ask for a password themselves
+
+Routers, cameras, home servers and proxies that sign you in with the browser's own box (HTTP Basic, Digest, NTLM) get one
+(`main/http-login.js`, `ui/js/prompts.js`): it says which server it is and nothing the server says of itself, waits for its tab
+to be in front, says when a password was wrong, and warns when it would go over the network unencrypted. Pictures and scripts from
+another site don't get to ask. The network keeps what you typed until Bifrost quits; it isn't written down.
 
 ### Pages you watch
 

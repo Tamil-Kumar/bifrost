@@ -2253,6 +2253,7 @@ function sections() {
       { title: 'Calculator', id: 'launcher-calculator', items: [
         I.toggle('launcher.answers', 'Answers as you type', 'Type a sum, an equation or a conversion in the launcher: the answer comes first, and Enter copies it. Start with “=” for only the answer.', { keywords: 'calculator sums conversions calc math convert units percent hex binary answer solve equation solver algebra' }),
         I.seg('launcher.answerForm', 'Show answers as', 'The square root of 8 is 2√2, or 2.82842712475. The other form is always in the line under it.', [['exact', 'Fractions and radicals'], ['decimal', 'Decimals']], { when: (st) => st.launcher.answers !== false, keywords: 'calculator exact simplified radicals fractions surds decimal form' }),
+        I.toggle('launcher.answerGraph', 'Graphs', 'Under the answer to an equation, a line or a curve: where it crosses the axes, turns and meets the others. Point at it to read off a value.', { when: (st) => st.launcher.answers !== false, keywords: 'calculator plot curve function graphing' }),
         I.custom('What it can do', '', calculatorExamples, { when: (st) => st.launcher.answers !== false, keywords: 'calculator equations quadratic cubic inequality circle ellipse parabola hyperbola line system factor expand simplify formula trigonometry logarithm examples help' }),
       ] },
       { title: 'Boosts', id: 'launcher-boosts', items: [

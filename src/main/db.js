@@ -253,6 +253,17 @@ class Database extends EventEmitter {
     this.emit('history-deleted', { kind: 'url', url });
   }
 
+  // Every time a search was made (keyOf: engine.js searchKey): History and the launcher show it as one.
+  deleteSearch(url, keyOf) {
+    const key = keyOf(url);
+    if (!key) { this.deleteUrl(url); return; }
+    const host = key.split('|')[0].replace(/[\\%_]/g, (c) => '\\' + c);
+    const urls = this.db.prepare("SELECT url FROM urls WHERE url LIKE ? ESCAPE '\\'").all('%' + host + '/%').map((r) => r.url).filter((u) => u === url || keyOf(u) === key);
+    this.tx(() => { for (const u of urls) this.q.deleteUrl.run(u); });
+    this.emit('history-changed', { all: false, urls });
+    for (const u of urls) this.emit('history-deleted', { kind: 'url', url: u });
+  }
+
   deleteHistoryRange(start, end, { local = false } = {}) {
     let urls = [];
     this.tx(() => {

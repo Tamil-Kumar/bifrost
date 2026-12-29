@@ -8,6 +8,8 @@ import { glide } from '/_/common/light.js';
 import * as T from './tabs.js';
 import * as V from './views.js';
 
+const graphs = () => import('./graph.js');   // (read in with the first equation)
+
 const wb = window.wb;
 
 const GLYPH = { bookmark: 'star', history: 'clock', tab: 'window', suggestion: 'search', search: 'search', engine: 'search', url: 'globe', command: 'bolt',
@@ -171,7 +173,16 @@ export class ResultList {
     const tokens = this.query && this.query.text ? this.query.text.toLowerCase().split(/\s+/).filter(Boolean) : [];
     const showScores = setting('launcher.showScores');
     const look = (this.look && this.look()) || {};
-    this.el.replaceChildren(...this.items.map((it, i) => this.row(it, i, tokens, showScores, look)));
+    const rows = this.items.map((it, i) => this.row(it, i, tokens, showScores, look));
+    // An equation's graph, under its answer. (It isn't a result: the keys go past it.)
+    const g = this.items.findIndex((it) => it.graph);
+    if (g >= 0 && setting('launcher.answerGraph') !== false) {
+      if (!this.graph) this.graph = h('li.r-graph', { role: 'presentation' });
+      rows.splice(g + 1, 0, this.graph);
+      const raw = this.raw;
+      graphs().then((m) => m.draw(this.graph, raw, () => this.raw === raw && this.graph && this.graph.isConnected));
+    } else this.graph = null;
+    this.el.replaceChildren(...rows);
     this.highlightSel(false);
   }
 
@@ -249,7 +260,7 @@ export class ResultList {
   // moved: you went there from another row, by the 'keys' or the 'pointer' (its bar goes there too, light.js), rather
   // than new results.
   highlightSel(scroll = true, moved = null) {
-    const rows = this.el.children;
+    const rows = [...this.el.children].filter((e) => e !== this.graph);
     let was = null;
     for (let i = 0; i < rows.length; i++) {
       const on = i === this.sel;
@@ -333,7 +344,7 @@ function saidLine(snip) {
 
 function commandIcon(it) {
   if (/^macro/.test(it.command)) return 'macro';
-  const byId = { newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', zap: 'bolt', watchPage: 'bell', openWatching: 'bell', mediaPlayPause: 'play', mediaNext: 'skipNext', mediaPrev: 'skipPrev', mediaTab: 'volume', speed: 'gauge', speedUp: 'gauge', speedDown: 'gauge', speedNormal: 'gauge', screenshotPage: 'camera', openTabHistory: 'rotate', toggleAnimations: 'sparkle', toggleGlow: 'orbit', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
+  const byId = { citePage: 'quote', newTab: 'plus', closeTab: 'close', reopenTab: 'rotate', openSettings: 'sliders', screenshot: 'camera', readerMode: 'reader', translatePage: 'translate', print: 'print', savePage: 'save', devtools: 'code', find: 'search', bookmarkPage: 'star', toggleVim: 'vim', cycleTheme: 'palette', taskManager: 'cpu', newPrivateWindow: 'mask', pictureInPicture: 'pip', zap: 'bolt', watchPage: 'bell', openWatching: 'bell', mediaPlayPause: 'play', mediaNext: 'skipNext', mediaPrev: 'skipPrev', mediaTab: 'volume', speed: 'gauge', speedUp: 'gauge', speedDown: 'gauge', speedNormal: 'gauge', screenshotPage: 'camera', openTabHistory: 'rotate', toggleAnimations: 'sparkle', toggleGlow: 'orbit', zoomIn: 'zoomIn', zoomOut: 'zoomOut', panelHistory: 'clock', panelBookmarks: 'book', panelDownloads: 'download', panelToggle: 'sidebar', panelAddPage: 'sidebar', openExtensions: 'puzzle', importData: 'import', clearData: 'trash', muteTab: 'volumeOff', pinTab: 'pin', sleepTab: 'moon', copyUrl: 'link' };
   const name = byId[it.command] || CMD_ICON[it.category] || 'bolt';
   return ICONS[name] ? name : 'bolt';
 }

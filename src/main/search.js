@@ -249,6 +249,7 @@ class SearchService {
       const t = E.prep({ url: tab.url, title: tab.title || '', favicon: tab.favicon, lastActive: tab.lastActive || 0, ref: { windowId: c.id, tabId: tab.id, wcId: tab.wcId } });
       tabs.push(t);
       if (!tabByKey.has(t.key)) tabByKey.set(t.key, t);
+      if (t.sk && !tabByKey.has('search ' + t.sk)) tabByKey.set('search ' + t.sk, t);   // (the same search, at another address)
     }
     return { bookmarks: this.getBookmarks(), visitIndex: this.visitIndex, redirects: this.redirects, picks: this.picks, tabs, tabByKey, commands: this.commandsNow(), activeTab: activeWcId != null ? { wcId: activeWcId } : null, cache: this.cache,
       closed: this.closedList(ctl), downloads: this.downloadList(ctl), remote: this.remoteList(ctl) };
@@ -317,6 +318,15 @@ class SearchService {
     const key = E.normUrl(url);
     for (const { tab } of ctx.registry.allTabs({ includePrivate: true })) if (tab.wcId === activeWcId && tab.url && E.normUrl(tab.url) === key) return null;
     return { type: 'clip', title: E.displayUrl(url), url, key: 'clip:' + key, score: Infinity };
+  }
+
+  // The graph under an equation's answer, for a picture w by h (shared/plot.js); null when there's none. Asked for once the answer's
+  // on screen: what you type waits for nothing of it.
+  graph({ raw, w, h }) {
+    const L = this.options(), q = E.parseQuery(String(raw || ''), L, this.engines()), exact = L.answerForm === 'exact';
+    if (L.answers === false || L.answerGraph === false || q.engine) return null;
+    const a = Calc.answer(q.text, { force: q.only === 'answers', exact });
+    try { return a && a.draw ? require('../shared/plot').plot(a.draw, a.at, { w: Number(w) || 600, h: Number(h) || 190, exact }) : null; } catch (e) { console.error('[calc] graph', e); return null; }
   }
 
   engines() { return ctx.settings.get('search.engines') || []; }

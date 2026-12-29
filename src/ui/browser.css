@@ -1245,6 +1245,32 @@ webview.js-dialog-hide { visibility: hidden !important; }
 .rrow.detail .r-title { flex: 1; min-width: 0; font-weight: 500; font-size: 1em; }
 .rrow.detail .r-note { margin-inline-start: .8em; font-weight: 400; font-size: .86em; color: var(--subtext); }
 .rrow.detail.sel::before { top: 6px; bottom: 6px; }
+/* An equation's graph (graph.js), under its answer: the curve in the accent, what crosses it in the theme's other colors. */
+.r-graph { margin: 4px 6px 6px 54px; min-height: 196px; border-radius: var(--r-item); background: var(--mantle); overflow: hidden; }
+.r-graph[hidden] { display: none; }
+.launcher-layer[data-density="compact"] .r-graph { margin-inline-start: 46px; }
+.r-graph svg { display: block; width: 100%; font-size: 11.5px; font-variant-numeric: tabular-nums; cursor: crosshair; }
+.g-grid line { stroke: var(--text); opacity: .06; shape-rendering: crispEdges; }
+.g-axes line { stroke: var(--overlay); shape-rendering: crispEdges; }
+.g-ticks text, .g-name { fill: var(--subtext); font-size: 10.5px; paint-order: stroke; stroke: var(--mantle); stroke-width: 2.5px; stroke-linejoin: round; }
+.g-name { font-style: italic; font-size: 12px; }
+.g-curve { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.g-curve, .g-at circle { stroke: var(--accent); --g: var(--accent); }
+:is(.g-curve, .g-at circle)[data-n="1"] { stroke: var(--c-tab); --g: var(--c-tab); }
+:is(.g-curve, .g-at circle)[data-n="2"] { stroke: var(--c-command); --g: var(--c-command); }
+:is(.g-curve, .g-at circle)[data-n="3"] { stroke: var(--c-bookmark); --g: var(--c-bookmark); }
+:root.glow .g-curve { filter: drop-shadow(0 0 5px --glow(var(--g), 55%)); }
+.g-near line { stroke: var(--overlay); stroke-dasharray: 4 4; }
+.g-band rect { fill: var(--c-command); opacity: .12; }
+.g-band line { stroke: var(--c-command); stroke-width: 4; stroke-linecap: round; }
+.g-mark circle { fill: var(--text); stroke: var(--mantle); stroke-width: 1.5; }
+.g-mark[data-kind="open"] circle { fill: var(--mantle); stroke: var(--text); }
+.g-mark:is([data-kind="focus"], [data-kind="center"]) circle { fill: var(--subtext); }
+.g-mark text { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--mantle); stroke-width: 3px; stroke-linejoin: round; }
+.g-at { pointer-events: none; }
+.g-at line { stroke: var(--subtext); opacity: .5; }
+.g-at circle { fill: var(--mantle); stroke-width: 2.25; }
+.g-at text { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--mantle); stroke-width: 4px; }
 .rrow.sel { background: var(--s0); }
 :root[data-scheme="light"] .rrow.sel { background: var(--crust); }
 .rrow.sel::before { content: ""; position: absolute; left: 3px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--rowc); }

@@ -7,7 +7,8 @@ let rows = [];          // loaded visits
 let before = null;      // paging cursor
 let loading = false;
 let done = false;
-const selected = new Set();
+const selected = new Set();   // the visits' ids
+let shown = [];         // the rows: a visit each, or a search with every time you made it that day
 let list, search, bulk, countEl, remote, clear, tabs, seg;
 let view = 'pages';   // or 'tabs'
 let devices = new Map();   // sync: computer id → name (visits from your other computers say where they were)
@@ -67,34 +68,58 @@ async function more(reset = false) {
   render();
 }
 
-function render() {
+// A search you made several times in a day is one row, where the last time was: { v, ids: its visits, times }.
+function grouped(list) {
+  const out = [], seen = new Map();
+  for (const v of list) {
+    const key = v.search ? `${dayLabel(v.time)}|${v.source || ''}|${v.search}` : null, g = key && seen.get(key);
+    if (g) { g.ids.push(v.id); g.times.push(v.time); continue; }
+    const row = { v, ids: [v.id], times: [v.time] };
+    if (key) seen.set(key, row);
+    out.push(row);
+  }
+  return out;
+}
+const isSelected = (g) => g.ids.some((id) => selected.has(id));
+function count() {
+  countEl.textContent = shown.filter(isSelected).length + ' selected';
   bulk.hidden = !selected.size || view === 'tabs';
-  countEl.textContent = selected.size + ' selected';
+}
+
+function render() {
+  shown = grouped(rows);
+  // (more of a search that's selected may have been read since)
+  for (const g of shown) if (g.ids.length > 1 && isSelected(g)) for (const id of g.ids) selected.add(id);
+  count();
   if (!rows.length) {
     list.replaceChildren(h('div.empty-state', null, icon('clock'), h('div', null, search.value ? 'Nothing in your history matches.' : 'Pages you visit show up here.')));
     return;
   }
   const out = [];
   let day = '';
-  for (const v of rows) {
-    const d = dayLabel(v.time);
+  for (const g of shown) {
+    const d = dayLabel(g.v.time);
     if (d !== day) { day = d; out.push(h('div.card-title.day', null, d)); }
-    out.push(item(v));
+    out.push(item(g));
   }
   if (!done) out.push(h('div.more', null, h('button.btn.small', { type: 'button', onclick: () => more() }, 'Load more')));
   list.replaceChildren(...out);
 }
 
-function item(v) {
-  const cb = h('input.hcheck', { type: 'checkbox', checked: selected.has(v.id), title: 'Select' });
-  cb.addEventListener('change', () => { if (cb.checked) selected.add(v.id); else selected.delete(v.id); bulk.hidden = !selected.size; countEl.textContent = selected.size + ' selected'; row.classList.toggle('sel', cb.checked); });
-  const time = new Date(v.time).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const clock = (t) => new Date(t).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const removeVisits = async (ids) => { for (const id of ids) await wb.invoke('history:delete-visit', id).catch(() => {}); };
+function item(g) {
+  const { v, ids } = g, many = ids.length > 1;
+  const cb = h('input.hcheck', { type: 'checkbox', checked: isSelected(g), title: 'Select' });
+  cb.addEventListener('change', () => { for (const id of ids) if (cb.checked) selected.add(id); else selected.delete(id); count(); row.classList.toggle('sel', cb.checked); });
+  const time = clock(v.time);
   const link = h('a.li-main', { href: v.url, title: v.url }, h('span.li-title', null, v.title || displayUrl(v.url)), h('span.li-sub', null, hostOf(v.url).replace(/^www\./, '') || displayUrl(v.url)));
   const from = v.source ? h('span.chip.from', { title: 'Visited on ' + (devices.get(v.source) || 'another computer') }, icon('laptop'), devices.get(v.source) || 'Another computer') : null;
-  const row = h('div.li' + (selected.has(v.id) ? '.sel' : ''), null, cb, h('span.li-meta.time', null, time), faviconEl(v.url, v.favicon, icon, 'fav', { hi: true }), link, from,
+  const again = many ? h('span.chip.times', { title: 'Searched at ' + g.times.map(clock).filter((t, i, l) => l.indexOf(t) === i).reverse().join(', ') }, `${ids.length} times`) : null;
+  const row = h('div.li' + (isSelected(g) ? '.sel' : ''), null, cb, h('span.li-meta.time', null, time), faviconEl(v.url, v.favicon, icon, 'fav', { hi: true }), link, again, from,
     h('div.li-actions', null,
       h('button.icon-btn', { type: 'button', title: 'More from this site', onclick: () => { search.value = hostOf(v.url).replace(/^www\./, ''); reload(); } }, icon('search')),
-      h('button.icon-btn', { type: 'button', title: 'Remove from history', onclick: async () => { await wb.invoke('history:delete-visit', v.id); rows = rows.filter((r) => r !== v); row.remove(); } }, icon('close'))));
+      h('button.icon-btn', { type: 'button', title: 'Remove from history', onclick: async () => { await removeVisits(ids); rows = rows.filter((r) => !ids.includes(r.id)); shown = shown.filter((x) => x !== g); row.remove(); } }, icon('close'))));
   row.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     showMenu([
@@ -103,18 +128,18 @@ function item(v) {
       { label: 'Copy link', icon: 'link', action: () => copyLink(v.url) },
       '-',
       { label: 'More from this site', icon: 'search', action: () => { search.value = hostOf(v.url).replace(/^www\./, ''); reload(); } },
-      { label: 'Remove this visit', icon: 'close', action: async () => { await wb.invoke('history:delete-visit', v.id); reload(); } },
-      { label: 'Remove every visit to this page', icon: 'trash', danger: true, action: async () => { await wb.invoke('history:delete-url', v.url); reload(); } },
+      { label: many ? `Remove these ${ids.length} visits` : 'Remove this visit', icon: 'close', action: async () => { await removeVisits(ids); reload(); } },
+      { label: v.search ? 'Remove this search from every day' : 'Remove every visit to this page', icon: 'trash', danger: true, action: async () => { await wb.invoke('history:delete-url', v.url); reload(); } },
     ], { x: e.clientX, y: e.clientY });
   });
   return row;
 }
 
 async function removeSelected() {
-  const ids = [...selected];
-  if (ids.length > 20 && !(await confirmDialog(`Remove ${ids.length} visits from history?`, { ok: 'Remove', danger: true }))) return;
-  for (const id of ids) await wb.invoke('history:delete-visit', id).catch(() => {});
-  toast({ text: `Removed ${ids.length} visit${ids.length === 1 ? '' : 's'}`, iconName: 'trash' });
+  const ids = [...selected], n = shown.filter(isSelected).length;
+  if (n > 20 && !(await confirmDialog(`Remove ${n} pages from history?`, { ok: 'Remove', danger: true }))) return;
+  await removeVisits(ids);
+  toast({ text: `Removed ${n} ${n === 1 ? 'page' : 'pages'}`, iconName: 'trash' });
   reload();
 }
 

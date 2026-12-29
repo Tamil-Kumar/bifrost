@@ -45,6 +45,8 @@ function listen() {
   wb.on('command', (id, args) => Cmd.run(id, args || {}));
   wb.on('open-url', (o) => openFromMain(o || {}));
   wb.on('context-menu', (p) => showPageMenu(p));
+  wb.on('login-gone', (n) => Prompts.loginGone(n));
+  wb.on('login-none', ({ wcId, url }) => { const t = tabByWc(wcId); if (t) setTab(t, { error: { code: 401, desc: 'Not signed in', url }, title: hostOf(url) }); });
   wb.on('zoom-changed', ({ wcId, level }) => { const t = tabByWc(wcId); if (t) setTab(t, { zoom: level }); });
   wb.on('tab-backdrop', ({ wcId, color } = {}) => V.setBackdrop(wcId, color));
   wb.on('window-focus', (f) => { S.focused = !!f; Theme.applyWindowState(); });

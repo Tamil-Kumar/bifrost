@@ -934,6 +934,7 @@ function guestAction(wcId, action, args = {}) {
     case 'shotTake': return takeShot(guest, args);
     case 'shotKeep': return keepShot(guest, args);
     case 'readerSnapshot': return readerSnapshot(guest);
+    case 'cite': return require('./cite').page(guest, runNow, guest.mainFrame.frames.find((f) => f.url.startsWith(PDF_VIEWER)));
     case 'zap': return require('./zap').call(guest, ownerOf(guest), args);
     case 'watch': return require('./watch').watcher().call(guest, ownerOf(guest), args);
     case 'watchFile': return require('./watch').watcher().file(guest, ownerOf(guest));

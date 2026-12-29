@@ -127,16 +127,19 @@ export function extensionPermissionPrompt({ name, warnings = [] }) {
 // ------------------------------------------------- alert, confirm, prompt
 // A page's alert(), confirm() and prompt() (main/guests.js): Bifrost's dialog, shown when that tab is in
 // front (a tab in the background waits, as in Chrome, and gets a dot). A page that keeps opening them
-// can be stopped until it's reloaded or left.
+// can be stopped until it's reloaded or left. A server asking for a name and a password (main/http-login.js)
+// asks the same way.
 const jsQueue = [];   // { tab, args, resolve }
 let jsShowing = null;
 // (A website in the side panel asks while the panel shows it.)
 export function jsDialog(args) {
   return new Promise((resolve) => {
-    const tab = tabByWc(args.wcId);
+    const login = args.type === 'login';
+    // (a proxy asks for no page in particular, and a small window has nowhere to: over what's in front)
+    const tab = tabByWc(args.wcId) || (login && !panelSide.owner(args.wcId) ? activeTab() : null);
     const owner = tab || panelSide.owner(args.wcId);
-    const none = args.type === 'confirm' ? false : args.type === 'prompt' ? null : true;
-    if (!owner || owner.dialogsBlocked) { resolve(none); return; }
+    const none = args.type === 'confirm' ? false : args.type === 'prompt' || login ? null : true;
+    if (!owner || (login ? owner.loginsBlocked === args.site && !args.proxy : owner.dialogsBlocked)) { resolve(none); return; }
     jsQueue.push({ tab: owner, args, resolve, none, wasFullscreen: !!tab && S.htmlFullscreenTab === tab });
     if (tab && tab !== activeTab() && tab !== peekTab()) { tab.attention = true; emit('tab', tab, { attention: true }); }
     showJsDialog();
@@ -154,6 +157,7 @@ function showJsDialog() {
   jsShowing = q;
   const { tab, args } = q;
   if (tab.attention) { tab.attention = false; emit('tab', tab, { attention: false }); }
+  if (args.type === 'login') { showLogin(q); return; }
   // "example.com says", like other browsers; an embedded page says where it's from.
   let who = 'This page';
   try { const u = new URL(args.url); if (/^https?:$/.test(u.protocol)) who = u.host; else if (u.protocol === 'file:') who = 'This file'; } catch { /* keep */ }
@@ -191,6 +195,43 @@ function showJsDialog() {
     if (offerBlock && block.checked) tab.dialogsBlocked = true;
     finishJs(q, v);
   }, () => finishJs(q, q.none));
+}
+
+// "Sign in to 192.168.1.1". Which server it is, is all that's said of it: what it calls itself could say anything.
+function showLogin(q) {
+  const { tab, args } = q, now = Date.now();
+  tab.loginTimes = (tab.loginTimes || []).filter((x) => now - x < 60000).concat(args.wrong ? [] : now);
+  const offerBlock = tab.loginTimes.length >= 3 && !args.proxy;
+  const block = h('input', { type: 'checkbox' });
+  const user = h('input.field', { type: 'text', spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off' });
+  user.value = args.user || '';
+  const pass = h('input.field', { type: 'password', autocomplete: 'off' });
+  const eye = h('button.icon-btn.login-eye', { type: 'button', title: 'Show the password', 'aria-label': 'Show the password', 'aria-pressed': 'false', onclick: () => {
+    const on = pass.type === 'password';
+    pass.type = on ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', String(on));
+    eye.title = on ? 'Hide the password' : 'Show the password';
+    eye.setAttribute('aria-label', eye.title);
+    eye.replaceChildren(icon(on ? 'eyeOff' : 'eye'));
+    pass.focus();
+  } }, icon('eye'));
+  const body = h('div.js-dialog.login-box', null,
+    args.wrong ? h('p.login-wrong', { role: 'alert' }, icon('warn'), h('span', null, 'That name or password wasn’t accepted.')) : null,
+    args.proxy ? h('p.js-dialog-text', null, 'The proxy Bifrost connects through needs a name and a password.') : null,
+    h('label.dialog-field', null, h('span', null, 'Username'), user),
+    h('label.dialog-field', null, h('span', null, 'Password'), h('span.login-pass', null, pass, eye)),
+    args.insecure ? h('p.login-note', null, icon('info'), h('span', null, 'This connection isn’t encrypted: others on the same network could read the password.')) : null,
+    offerBlock ? h('label.check.js-dialog-block', null, block, h('span', null, 'Don’t let this site ask again in this tab')) : null);
+  const p = dialog({ title: args.proxy ? `Sign in to the proxy ${args.site}` : `Sign in to ${args.site}`, body, iconName: 'key', dismissValue: null, width: 420, className: 'js-dialog-box',
+    buttons: [{ label: 'Cancel', value: null }, { label: 'Sign in', primary: true, value: () => ({ user: user.value, pass: pass.value }) }] });
+  setTimeout(() => { try { const f = args.user ? pass : user; f.focus(); f.select(); } catch { /* gone */ } }, 30);
+  q.handle = p;
+  p.then((v) => { if (offerBlock && block.checked) tab.loginsBlocked = args.site; finishJs(q, v); }, () => finishJs(q, null));
+}
+// The page that asked went elsewhere, or it's been answered in another tab.
+export function loginGone(n) {
+  for (let i = jsQueue.length - 1; i >= 0; i--) if (jsQueue[i].args.n === n && jsQueue[i].args.type === 'login') { const q = jsQueue.splice(i, 1)[0]; q.resolve(null); }
+  if (jsShowing && jsShowing.args.type === 'login' && jsShowing.args.n === n && jsShowing.handle) jsShowing.handle.close(null);
 }
 
 function finishJs(q, v) {
