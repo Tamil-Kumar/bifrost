@@ -7,9 +7,13 @@
 //   bifrost://<any>/_/assets/x.svg      -> assets/x.svg
 //   bifrost://wallpaper/                -> the new tab background image chosen in settings
 //   bifrost://<any>/_/favicon?url=…     -> a site's large icon (icons.js), same-origin for every page
+//   bifrost://<any>/_/icon?src=…        -> a page's icon the window couldn't get by itself (icons.js ofPage)
+//   bifrost://<any>/_/ext-icon?id=…     -> an extension's icon (extensions/index.js picture)
 //   bifrost://ui/_/picture?in=…&src=…   -> a page's picture (its icon, what it plays) in a private window's own frame, through
 //                                          that window's session (only for Bifrost's windows, not for pages)
-const { protocol, net } = require('electron');
+const { protocol, net, session } = require('electron');
+const crypto = require('node:crypto');
+const ctx = require('./context');
 const path = require('node:path');
 const fs = require('node:fs');
 
@@ -25,8 +29,8 @@ const MIME = {
   '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.avif': 'image/avif',
 };
 
-const CSP_PAGE = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: bifrost: crx: file:; media-src 'self' https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' bifrost://ui";
-const CSP_UI = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: bifrost: crx: file:; media-src 'self' https: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
+const CSP_PAGE = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: bifrost: file:; media-src 'self' https:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self' bifrost://ui";
+const CSP_UI = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http: bifrost: file:; media-src 'self' https: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'";
 
 let getWallpaper = () => '';
 
@@ -103,12 +107,27 @@ async function wallpaper() {
   return { statusCode: r.status, headers: { 'content-type': r.headers.get('content-type') || 'application/octet-stream' }, data: Buffer.from(await r.arrayBuffer()) };
 }
 
-function answer(request) {
+const shown = (got, cache) => (got ? { statusCode: 200, headers: { 'content-type': got.type, 'cache-control': cache, 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }, data: got.body } : says(404));
+
+// Icons are only for Bifrost's own windows and pages. A web page can put any address in an <img> too: which sites have an icon
+// here says where you've been, and one fetched for it would be asked for with your sign-ins. The windows are in a session
+// of their own; the pages share theirs with the web's, and have this from their own address, which no site can read.
+const KEY = crypto.randomUUID();
+function answer(request, ses) {
   let url;
   try { url = new URL(request.url); } catch { return says(400, 'Bad request'); }
   const host = url.hostname;
   if (host === 'wallpaper') return wallpaper().catch(() => says(404));
+  if (/^\/_\/(?:favicon|icon|ext-icon)$/.test(url.pathname) && ses !== session.defaultSession && url.searchParams.get('k') !== KEY) return says(404);
   if (url.pathname === '/_/favicon') return require('./icons').serve(request.url);
+  if (url.pathname === '/_/icon') {
+    const src = url.searchParams.get('src') || '', own = ses === ctx.mainSession || ses === session.defaultSession;
+    return own && ctx.mainSession && /^https?:/i.test(src) ? require('./icons').ofPage(src).then((got) => shown(got, 'max-age=3600')) : says(404);
+  }
+  if (url.pathname === '/_/ext-icon') {
+    const q = url.searchParams;
+    return ctx.extensions && ctx.extensions.picture ? ctx.extensions.picture(q.get('id') || '', Number(q.get('tab')) || 0).then((got) => shown(got, 'no-cache')) : says(404);
+  }
 
   const file = resolveFile(host, url.pathname);
   if (!file) return says(404, 'Not found');
@@ -121,15 +140,14 @@ function answer(request) {
     'cache-control': 'no-cache',
   };
   if (ext === '.html') headers['content-security-policy'] = host === 'ui' ? CSP_UI : CSP_PAGE;
-  return { statusCode: 200, headers, data: body };
+  return { statusCode: 200, headers, data: ext === '.html' && host !== 'ui' ? Buffer.from(body.toString().replace('<html', `<html data-icons="${KEY}"`)) : body };
 }
 
 async function picture(request) {
   const q = new URL(request.url).searchParams;
   const ctl = require('./registry').list().find((c) => c.isPrivate && c.partition === q.get('in') && !c.win.isDestroyed());
   const got = ctl && /^https?:/i.test(q.get('src') || '') ? await require('./icons').through(ctl.ses, q.get('src')) : null;
-  if (!got) return says(404);
-  return { statusCode: 200, headers: { 'content-type': got.type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'" }, data: got.body };
+  return shown(got, 'no-store');
 }
 
 // Has `fn` answer a scheme's requests in a session: fn({ url, method, headers }) gives (or promises) an answer as above,
@@ -154,7 +172,7 @@ const handled = new WeakSet();
 function attach(ses, { windows = false } = {}) {
   if (handled.has(ses)) return;
   handled.add(ses);
-  serve(ses, SCHEME, windows ? (r) => (r.url.startsWith('bifrost://ui/_/picture?') ? picture(r) : answer(r)) : answer);
+  serve(ses, SCHEME, windows ? (r) => (r.url.startsWith('bifrost://ui/_/picture?') ? picture(r) : answer(r, ses)) : (r) => answer(r, ses));
 }
 
 function setWallpaperGetter(fn) { getWallpaper = fn; }

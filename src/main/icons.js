@@ -27,12 +27,14 @@ let active = 0;
 const pageSeen = new Map();       // host -> time of the last visit-triggered check
 
 // The site an icon is for: its host. (Google has several under one, each with an icon of its own: Maps' was shown for its
-// searches too. google.com is Search, google.com/maps is Maps.)
+// searches too. google.com is Search, google.com/maps is Maps; Docs, Sheets and Slides share docs.google.com.)
 function siteKey(url) {
   try {
     const u = new URL(url);
     if (!/^https?:$/.test(u.protocol)) return '';
-    const host = u.hostname.toLowerCase().replace(/^www\./, ''), part = /^google\.(?:com?\.)?[a-z]{2,3}$/.test(host) ? u.pathname.split('/')[1].toLowerCase() : '';
+    const host = u.hostname.toLowerCase().replace(/^www\./, ''), doc = host === 'docs.google.com' && /^\/(document|spreadsheets|presentation|forms|drawings|videos)(?:\/|$)/.exec(u.pathname);
+    if (doc) return `${host}/${doc[1]}`;
+    const part = /^google\.(?:com?\.)?[a-z]{2,3}$/.test(host) ? u.pathname.split('/')[1].toLowerCase() : '';
     return part && !/^(?:search|webhp|imghp|url|sorry|intl|preferences|advanced_search|index\.html)$/.test(part) ? `${host}/${part}` : host;
   } catch { return ''; }
 }
@@ -85,20 +87,11 @@ function sniff(buf) {
 const quality = (info) => (!info ? -1 : info.width === 0 ? 400 : Math.min(info.width, 512));
 
 // ----------------------------------------------------------------- network
-async function readCapped(res, max) {
-  const len = Number(res.headers.get('content-length') || 0);
-  if (len > max || !res.body) { try { await res.body?.cancel(); } catch { /* closed */ } return null; }
-  const reader = res.body.getReader();
-  const chunks = [];
-  let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > max) { reader.cancel().catch(() => {}); return null; }
-    chunks.push(Buffer.from(value));
-  }
-  return Buffer.concat(chunks);
+// A picture written into the page itself (data:image/…): its bytes.
+function written(url) {
+  const m = /^data:image\/[^,]*,/i.exec(url);
+  if (!m) return null;
+  try { const rest = url.slice(m[0].length); return /;base64/i.test(m[0]) ? Buffer.from(decodeURIComponent(rest), 'base64') : Buffer.from(decodeURIComponent(rest)); } catch { return null; }
 }
 
 // Icons are fetched in a session of their own: in memory (no cookies sent or kept), without extensions
@@ -114,17 +107,30 @@ function fetchSession() {
   return iconSession;
 }
 
-async function fetchCapped(url, max, accept, ses = fetchSession()) {
-  if (!ses || !/^https?:/i.test(url)) return null;
-  try {
-    const res = await ses.fetch(url, {
-      redirect: 'follow', signal: AbortSignal.timeout(10000),
-      headers: { accept: accept || '*/*' },
-    });
-    if (!res.ok) { try { await res.body?.cancel(); } catch { /* closed */ } return null; }
-    const body = await readCapped(res, max);
-    return body ? { body, url: res.url || url, type: res.headers.get('content-type') || '' } : null;
-  } catch { return null; }
+// → { body, url (where it ended up), type }, or null. credentials: 'include' sends the session's cookies. (ses.fetch has no way
+// to say where it was sent on to.)
+function fetchCapped(url, max, accept, ses = fetchSession(), credentials = 'omit') {
+  if (!ses || !/^https?:/i.test(url)) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let req = null, at = url, over = false;
+    const end = (got) => { if (over) return; over = true; clearTimeout(timer); resolve(got); if (!got && req) { try { req.abort(); } catch { /* over already */ } } };
+    const timer = setTimeout(() => end(null), 10000);
+    try {
+      req = require('electron').net.request({ url, session: ses, credentials, redirect: 'follow' });
+      req.setHeader('accept', accept || '*/*');
+      req.on('redirect', (code, method, to) => { at = to; });
+      req.on('error', () => end(null));
+      req.on('response', (res) => {
+        const head = (k) => String([].concat(res.headers[k] || '')[0] || ''), parts = [];
+        let size = 0;
+        res.on('error', () => end(null)); res.on('aborted', () => end(null));
+        if (res.statusCode < 200 || res.statusCode > 299 || Number(head('content-length')) > max) { end(null); return; }
+        res.on('data', (d) => { size += d.length; if (size > max) end(null); else parts.push(d); });
+        res.on('end', () => end({ body: Buffer.concat(parts), url: at, type: head('content-type') }));
+      });
+      req.end();
+    } catch { end(null); }
+  });
 }
 
 // --------------------------------------------------------------- discovery
@@ -157,7 +163,7 @@ function linkCandidates(links, base) {
     const rel = String(l.rel || '').toLowerCase().split(/\s+/);
     let href;
     try { href = new URL(l.href, base).href; } catch { continue; }
-    if (!/^https?:/i.test(href)) continue;
+    if (!/^(?:https?:|data:image\/)/i.test(href)) continue;
     if (rel.includes('manifest')) { manifest = manifest || href; continue; }
     if (rel.includes('mask-icon')) continue; // single-color Safari outlines
     const touch = rel.includes('apple-touch-icon') || rel.includes('apple-touch-icon-precomposed');
@@ -192,6 +198,9 @@ async function manifestCandidates(url) {
 async function htmlLinks(pageUrl) {
   const got = await fetchCapped(pageUrl, MAX_HTML, 'text/html,application/xhtml+xml');
   if (!got || !/html|xml|^$/i.test(got.type)) return { links: [], base: pageUrl };
+  // (sent to sign in somewhere else: that's the sign-in's icon, not this site's)
+  const where = new URL(got.url);
+  if (where.hostname.replace(/^www\./, '') !== new URL(pageUrl).hostname.replace(/^www\./, '') && /\b(?:log-?in|sign-?in|auth|sso|accounts?|idp|oauth2?|saml|cas|adfs)\b/i.test(where.hostname + where.pathname)) return { links: [], base: pageUrl };
   const text = got.body.toString('utf8');
   const end = text.search(/<\/head>/i);
   const head = end >= 0 ? text.slice(0, end) : text;
@@ -219,7 +228,7 @@ async function pickBest(candidates) {
     if (best && quality(best) >= GOOD_ENOUGH) break;
     if (best && c.size > 0 && c.size <= best.width) continue;
     tries++;
-    const got = await fetchCapped(c.url, MAX_IMAGE, 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5');
+    const own = written(c.url), got = own ? { body: own, url: 'data:' } : await fetchCapped(c.url, MAX_IMAGE, 'image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5');
     if (!got) continue;
     const info = sniff(got.body);
     if (!info) continue;
@@ -272,6 +281,8 @@ function pump() {
 }
 
 // ------------------------------------------------------------------- entry
+// (at: whose links they are. By the time it's asked, you may be on another site: asked for while that loads, a page answers
+// once it's there, and its icon was kept as the one's you'd left.)
 const DOM_SCRIPT = `(() => {
   const out = [];
   for (const l of document.querySelectorAll('link[rel][href]')) {
@@ -280,7 +291,7 @@ const DOM_SCRIPT = `(() => {
     out.push({ rel, href: l.href, sizes: l.getAttribute('sizes') || '', type: l.getAttribute('type') || '' });
     if (out.length > 60) break;
   }
-  return out;
+  return { at: location.href, links: out };
 })()`;
 
 // A page finished loading in a normal window: refresh its site's icon when it's missing, small or old.
@@ -297,10 +308,10 @@ async function fromPage(guest) {
   if (pageSeen.size > 2000) for (const k of pageSeen.keys()) { pageSeen.delete(k); if (pageSeen.size <= 1500) break; }
   const cur = ctx.db.siteIcon(host);
   if (cur && cur.data && quality({ width: cur.width }) >= GOOD_ENOUGH && now - cur.updated < REFRESH_MS) return;
-  let links = [];
-  try { links = await guest.executeJavaScriptInIsolatedWorld(1207, [{ code: DOM_SCRIPT }]); } catch { links = []; }
-  if (guest.isDestroyed()) return;
-  schedule(host, url, Array.isArray(links) ? links : []);
+  let found = null;
+  try { found = await guest.executeJavaScriptInIsolatedWorld(1207, [{ code: DOM_SCRIPT }]); } catch { found = null; }
+  if (!found || siteKey(found.at) !== host) { pageSeen.delete(host); return; }
+  schedule(host, found.at, found.links);
 }
 
 // For bifrost://*/_/favicon?url=…   (&cached=1: answer from what's stored, never look anything up): an answer as
@@ -333,10 +344,29 @@ function onChange(fn) { events.on('changed', fn); }
 
 // A picture for a private window's own frame (ui/js/state.js picture), through that window's session: { type, body }, or null.
 async function through(ses, url) {
-  const got = await fetchCapped(url, 4 * MAX_IMAGE, 'image/*,*/*;q=0.5', ses);
-  if (!got) return null;
+  const got = await fetchCapped(url, 4 * MAX_IMAGE, 'image/*,*/*;q=0.5', ses, 'include');
+  if (!got || !got.body.length) return null;
   const type = /^image\//i.test(got.type) ? got.type : (sniff(got.body) || {}).mime;
   return type ? { type, body: got.body } : null;
 }
 
-module.exports = { fromPage, serve, through, onChange, sniff, linkCandidates, declaredSize, siteKey, schedule };
+// A page's icon that the window couldn't get by itself (common/util.js faviconEl): many servers give theirs only to their own
+// pages, or to somebody signed in. Asked for as the site's own, and kept a while: the tab, its history row and its bookmark
+// all want it. → { type, body }, or null.
+const kept = new Map();           // address -> { got, at } (got: null when there's none)
+const coming = new Map();
+function ofPage(src) {
+  const had = kept.get(src);
+  if (had && Date.now() - had.at < (had.got ? 6 * 3600e3 : 3000)) return Promise.resolve(had.got);
+  if (coming.has(src)) return coming.get(src);
+  const p = through(ctx.mainSession, src).catch(() => null).then((got) => {
+    coming.delete(src); kept.delete(src);
+    if (!got || got.body.length <= 256 * 1024) kept.set(src, { got, at: Date.now() });
+    if (kept.size > 400) for (const k of kept.keys()) { kept.delete(k); if (kept.size <= 300) break; }
+    return got;
+  });
+  coming.set(src, p);
+  return p;
+}
+
+module.exports = { fromPage, serve, through, ofPage, onChange, sniff, linkCandidates, declaredSize, siteKey, schedule };

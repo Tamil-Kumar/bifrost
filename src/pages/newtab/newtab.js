@@ -1,7 +1,7 @@
 // Bifrost — the start page: clock, search, and Speed Dial tiles from a bookmark folder.
 import {
   boot, wb, h, icon, get, set, command, openUrl, showMenu, popover, dialog, confirmDialog, toast,
-  hostOf, hashColor, displayUrl, segmented, switchEl, page, closePopovers, keycaps,
+  hostOf, hashColor, displayUrl, segmented, switchEl, page, closePopovers, keycaps, iconPath,
 } from '/_/common/page.js';
 import { renderModules, dataChanged, modulesDialog } from './modules.js';
 
@@ -245,7 +245,7 @@ function faviconFor(b, face) {
     if (!triedFallback && fallback) { triedFallback = true; img.src = fallback; return; }
     img.replaceWith(letter());
   });
-  img.src = '/_/favicon?url=' + encodeURIComponent(b.url) + (iconRev[host.replace(/^www\./, '')] ? '&r=' + iconRev[host.replace(/^www\./, '')] : '');
+  img.src = iconPath('/_/favicon?url=' + encodeURIComponent(b.url) + (iconRev[host.replace(/^www\./, '')] ? '&r=' + iconRev[host.replace(/^www\./, '')] : ''));
   face.append(img);
 }
 

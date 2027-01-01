@@ -632,8 +632,10 @@ function setup(guest, ctl, src) {
     lastUrl = url;
     record(url, 'link');
   });
-  guest.on('page-title-updated', (e, title) => { if (!isPrivate) ctx.db.setTitle(bareUrl(guest.getURL()), title); });
-  guest.on('page-favicon-updated', (e, favicons) => { if (!isPrivate && favicons && favicons[0]) ctx.db.setFavicon(bareUrl(guest.getURL()), favicons[0]); });
+  // (the page that's there, not one that's been asked for since: getURL says that already)
+  const shownUrl = () => { try { return guest.mainFrame.url || guest.getURL(); } catch { return guest.getURL(); } };
+  guest.on('page-title-updated', (e, title) => { if (!isPrivate) ctx.db.setTitle(bareUrl(shownUrl()), title); });
+  guest.on('page-favicon-updated', (e, favicons) => { if (!isPrivate && favicons && favicons[0]) ctx.db.setFavicon(bareUrl(shownUrl()), favicons[0]); });
   // What it says, for the launcher to find it by (page-text.js).
   if (!isPrivate && ctx.pageText) ctx.pageText.attach(guest, pageShown);
   // Large icons for Speed Dial tiles (icons.js), looked for once a page has finished loading.

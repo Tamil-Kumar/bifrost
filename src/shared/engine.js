@@ -101,24 +101,46 @@
   }
 
   // ------------------------------------------------------------- matching
-  function isWordStart(s, i) {
-    return i === 0 || /[^\p{L}\p{N}]/u.test(s[i - 1]);
+  const isLetter = (c) => (c < 128 ? (c > 96 && c < 123) || (c > 47 && c < 58) || (c > 64 && c < 91) : /[\p{L}\p{N}]/u.test(String.fromCharCode(c)));
+  const isWordStart = (s, i) => i === 0 || !isLetter(s.charCodeAt(i - 1));
+
+  // Writing without spaces between words (Chinese, Japanese, Thai…): a word can start anywhere in it.
+  const RUNS_ON = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
+  // Words that are in any sentence: a page doesn't have to have them, and having them says nothing of it.
+  const LITTLE = new Set(('a about an and any are as at be been but by can could did do does for from get had has have he her his how i if in into is it its just me my no not of on or our ' +
+    'she should so some than that the their them then there these they this to too up us was we were what when where which who why will with would you your').split(' '));
+  // Where a word typed is in a text: 2 at its start, 1 where a word starts, 0 inside one (three letters or more: "hub" finds
+  // GitHub, but the "i" of "eliminated" isn't the word "i"), -1 nowhere.
+  function place(s, tok) {
+    let i = s.indexOf(tok);
+    if (i <= 0) return i === 0 ? 2 : -1;
+    for (let n = 0; i !== -1 && n < 40; n++, i = s.indexOf(tok, i + 1)) if (isWordStart(s, i)) return 1;
+    return tok.length > 2 || RUNS_ON.test(tok) ? 0 : -1;
   }
 
-  // Ratio of token length to the span its letters occupy, in order. 0 = no match.
-  function fuzzyRatio(tok, s) {
+  // Letters in order with others between ("gthb": GitHub, "gcal": Google Calendar): from where a word starts, and on in the same
+  // word or to where another starts. How close together they are, 0 to 1; 0 = no match. In a text of any length every word's
+  // letters are there somewhere, so only a title's beginning is looked at, and only for letters that go together.
+  // (anywhere: in any order of things, for commands after ">", where there's nothing else to find)
+  function fuzzyRatio(tok, s, anywhere) {
     let best = 0;
-    for (let start = s.indexOf(tok[0]); start !== -1; start = s.indexOf(tok[0], start + 1)) {
-      let j = start, k = 0;
-      while (j < s.length && k < tok.length) { if (s[j] === tok[k]) k++; j++; }
-      if (k < tok.length) break;
-      const span = j - start;
-      if (span <= tok.length * 4) best = Math.max(best, tok.length / span);
+    const end = Math.min(s.length, 100);
+    for (let start = s.indexOf(tok[0]); start !== -1 && start + tok.length <= end; start = s.indexOf(tok[0], start + 1)) {
+      if (!anywhere && !isWordStart(s, start)) continue;
+      let j = start + 1, k = 1, left = false, before = true;
+      for (; j < end && k < tok.length && j - start < tok.length * 4; j++) {
+        const word = isLetter(s.charCodeAt(j)), starts = word && !before;
+        before = word;
+        if (!word || starts) left = true;
+        if (s[j] === tok[k] && (anywhere || !left || starts)) { k++; left = false; }
+      }
+      if (k === tok.length) best = Math.max(best, tok.length / (j - start));
     }
     return best;
   }
 
   // Lowercased title, display address, host and keys, computed once per entry.
+  const LONG = 200;
   function prep(o) {
     if (o.key !== undefined) return o;
     const url = o.url || '';
@@ -137,33 +159,51 @@
       o.key = url; o.host = ''; o.pk = null;
     }
     o.ul = displayUrl(url).toLowerCase();
-    o.tl = (o.title || '').toLowerCase();
+    // (a search for a whole page of text has nearly any word in it: what it starts with is what it's about)
+    o.tl = (o.title || '').slice(0, LONG).toLowerCase();
     return o;
   }
 
+  // How well what's typed fits an entry, 0 to 1. Every word has to be found, but for the little ones, which only add to it.
+  const SORTED = new WeakMap();
+  function sorted(tokens) {
+    let w = SORTED.get(tokens);
+    if (w) return w;
+    // (the ones that count first, longest first: what isn't it is out at the first of them)
+    const big = tokens.filter((t) => !LITTLE.has(t)).sort((a, b) => b.length - a.length), words = big.length ? big.concat(tokens.filter((t) => LITTLE.has(t))) : tokens;
+    w = { words, big: big.length || tokens.length, spare: big.length > 3 ? 0 : 1 };
+    SORTED.set(tokens, w);
+    return w;
+  }
   function matchPrepped(tokens, full, o, fuzzy) {
     if (!tokens.length) return 0;
-    const t = o.tl, u = o.ul, host = o.host;
-    let sum = 0;
-    for (const tok of tokens) {
-      let best = 0;
-      const ti = t.indexOf(tok);
-      if (ti === 0) best = 1;
-      else if (ti > 0) best = isWordStart(t, ti) ? 0.9 : 0.65;
+    const t = o.tl, host = o.host, { words, big, spare } = sorted(tokens);
+    // (an address's own words; what's after its "?" is mostly codes, and a page of search results says what it is in its title)
+    if (o.up === undefined) { const u = o.ul || '', q = u.indexOf('?'); o.up = o.sk ? host : q < 0 ? u : u.slice(0, q); o.uq = o.sk || q < 0 ? '' : u.slice(q, q + LONG); }
+    let sum = 0, all = 0, loose = 0;
+    // (every word as it's written first: most entries are out before anything slower is tried)
+    for (let n = 0; n < words.length; n++) {
+      const tok = words[n], w = n < big ? 1 : 0.25, ti = place(t, tok);
+      let best = ti === 2 ? 1 : ti === 1 ? 0.9 : ti === 0 ? 0.65 : 0;
       if (host.startsWith(tok)) best = Math.max(best, 0.95);
       else if (best < 0.6) {
-        const ui = u.indexOf(tok);
-        if (ui >= 0) best = Math.max(best, isWordStart(u, ui) ? 0.6 : 0.45);
+        const ui = place(o.up, tok);
+        if (ui >= 0) best = Math.max(best, ui ? 0.6 : 0.45);
+        else if (o.uq && tok.length > 2 && place(o.uq, tok) > 0) best = Math.max(best, 0.5);
       }
-      if (!best && fuzzy && tok.length >= 2) {
-        const f = Math.max(fuzzyRatio(tok, t), fuzzyRatio(tok, host));
-        if (f) best = 0.15 + 0.3 * f;
-      }
-      if (!best) return 0;
-      sum += best;
+      if (!best && n < big) { if (!fuzzy || tok.length < 2 || (++loose > spare && fuzzy !== 'any')) return 0; }
+      sum += best * w; all += w;
     }
-    let m = sum / tokens.length;
-    if (t === full) m += 0.2;
+    // (one word of a few may be spelled loosely, not all of a sentence)
+    if (loose) for (let n = 0; n < big; n++) {
+      const tok = words[n];
+      if (place(t, tok) >= 0 || place(o.up, tok) >= 0 || (o.uq && tok.length > 2 && place(o.uq, tok) > 0)) continue;
+      const f = Math.max(fuzzyRatio(tok, t, fuzzy === 'any'), fuzzyRatio(tok, host));
+      if (!f) return 0;
+      sum += 0.15 + 0.3 * f;
+    }
+    let m = sum / all;
+    if (t === full.slice(0, LONG)) m += 0.2;
     else if (full && t.startsWith(full)) m += 0.1;
     return Math.min(1, m);
   }
@@ -185,7 +225,8 @@
       }
     }
     res.text = q.trim();
-    res.tokens = res.text.toLowerCase().split(/\s+/).filter(Boolean);
+    // (without the marks around them: "what's new?")
+    res.tokens = res.text.toLowerCase().split(/\s+/).map((w) => w.replace(/^["'“”‘’(]+(?=.)|(?<=[\p{L}\p{N}])["'“”‘’)?!,;:.]+$/gu, '')).filter(Boolean);
     res.isUrl = !res.engine && !res.only && looksLikeUrl(res.text);
     return res;
   }
@@ -420,7 +461,7 @@
       const base = palette ? 2 : L.wMatch / ((L.wMatch + L.wVisits + L.wRecency) || 1);
       const wPicks = Number.isFinite(L.wPicks) ? Math.max(0, L.wPicks) : 1;
       for (const c of ctx.commands) {
-        const m = matchPrepped(q.tokens, full, palette && c.palette ? c.palette : c, L.fuzzy);
+        const m = matchPrepped(q.tokens, full, palette && c.palette ? c.palette : c, palette && L.fuzzy ? 'any' : L.fuzzy);
         if (!m) continue;
         // (among everything else, a command its letters are only scattered through isn't what was meant: "exa"
         // brought up "Next tab" and "Split view with the next tab". After ">", every match counts)

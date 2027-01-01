@@ -85,7 +85,8 @@ Suites: `extras` (Peek, the media player, the small window, zapping, macros, fin
 sponsors, with the real pointer and keyboard), `tools` (video speed: its keys, its box, sites that put their own back, frames, an extension that
 sets speeds itself; screenshots of a part and of a whole page, marked up; tabs as they were, also after a crash; links copied without their
 tracking), `desk` (servers that ask for a password themselves, "Cite page", a search made many times shown once, the
-calculator's graph), `watch` (pages you watch: pointing at a price, right-clicking "Sold out", a whole page; what's told and, as much, what
+calculator's graph), `icons` (each site's own in its tab and the launcher, also when it's slow, gone on from, or only for
+its own pages; extensions' in any format; none of it told to a page), `watch` (pages you watch: pointing at a price, right-clicking "Sold out", a whole page; what's told and, as much, what
 isn't: ads, ages, counts, signed out, "are you human", down; the notification and a click on it; the page of them; started again), `core` (tab close buttons in every layout, Glass menus, palette, launcher, error pages, downloads, a
 small window's toolbar keeping the window's buttons, the menu and the address bar in the window,
 task manager, the window drawing nothing while nothing happens, the lights round the address bar (or the bar over the
@@ -238,7 +239,8 @@ to a bright one, "Go light" and "Exactly the page's"), `settings-migrate` what s
 turn into, `ui-preload`
 that browser.html, and each of Bifrost's own pages, preloads every script it imports, `extras` what goes in and out of My filters by zapping, a macro
 among the launcher's results and the words a page is opened at, `ranking` the launcher's ranking (what you
-use and open comes first; its sources beyond Waypoint's and a sum's answer), `calc` the launcher's sums and
+use and open comes first; a sentence finds what has its words, not a long text with their letters in it; its sources beyond
+Waypoint's and a sum's answer), `calc` the launcher's sums and
 conversions (and what isn't one), `solve` its equations and exact numbers, by other means than they were worked out by
 (solutions put back in, points on a curve measured from its foci, searches that must stay searches), `plot` its graphs, every point drawn measured against the equation it's of, `cite` the citations "Cite page" makes,
 `launcher-settings` that every setting
@@ -359,6 +361,11 @@ nothing is watched before. A silent video, or a sound under 8 seconds, isn't "pl
 from the others in it. What a site plays in an element that isn't in its page, and the next and previous it gives the system's media keys, are only within reach of the page's own world,
 so two functions there (`setActionHandler`, `play`) are wrapped to know of them. A private window's covers, and its tabs'
 icons, come through that window's own session (`main/protocol.js`), so nothing of them is kept on this computer.
+
+A site's icon is taken as it loads and kept (`main/icons.js`), shown from there, and asked for again if it didn't come. One the
+window can't get, because the site gives it only to its own pages or to somebody signed in, comes through your session.
+`bifrost://…/_/favicon`, `/_/icon` and `/_/ext-icon` answer Bifrost's windows and pages only: a web page's `<img>` would learn
+where you've been from them.
 
 A video you leave playing, in full screen too, goes on in a small window of its own (picture-in-picture) and back into its tab when you return;
 closing that window stops it, and its "back to tab" brings its tab to the front. On a tiling desktop it's a window

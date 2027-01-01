@@ -150,34 +150,70 @@ export function hashColor(s) {
   return LETTER_COLORS[Math.abs(x) % LETTER_COLORS.length];
 }
 
-const failedIcons = new Set();
+// Where icons are asked for. What didn't come isn't asked for again for a while, but it is again: with no network yet as Bifrost
+// starts, or a server that's down for a moment, every icon stayed a letter until the next start.
+const failedIcons = new Map();    // address -> when
+const byUs = new Set();           // icons only Bifrost itself can get (main/icons.js ofPage)
+const AGAIN = [4000, 20000, 120000, 600000];
+let ours = true;
+// (a private window's icons come through its own session: ui/js/state.js picture)
+export function setIconSource({ own }) { ours = own; }
+// Boxes with a letter ask again at once as the network's back, or as Bifrost has found an icon ('site-icon' from main/icons.js).
+function askAgain(whichFailed) {
+  for (const a of failedIcons.keys()) if (whichFailed(a)) failedIcons.delete(a);
+  for (const box of document.querySelectorAll('.fbox')) if (box.askAgain) box.askAgain();
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => askAgain(() => true));
+  if (window.wb && window.wb.on) window.wb.on('site-icon', ({ host }) => askAgain((a) => a.startsWith('/_/favicon?') && hostOf(new URL(a, location.href).searchParams.get('url')).replace(/^www\./, '') === host));
+}
+
+const KEY = typeof document === 'undefined' ? '' : document.documentElement.dataset.icons;   // (main/protocol.js)
+export const iconPath = (path) => (KEY ? path + '&k=' + KEY : path);
+function iconAddresses(url, src, opts) {
+  const site = /^https?:/i.test(url || ''), ext = /^chrome-extension:\/\/([a-p]{32})\//.exec(url || ''), list = [];
+  const stored = site ? '/_/favicon?' + (opts && opts.lookup ? '' : 'cached=1&') + 'url=' + encodeURIComponent(url) : '', put = (path) => list.push(iconPath(path));
+  if (opts && opts.hi && stored) put(stored);
+  if (ext) put('/_/ext-icon?id=' + ext[1]);
+  else if (src && /^(https?|data|bifrost):/i.test(src)) {
+    if (!byUs.has(src)) list.push(src);
+    if (ours && /^https?:/i.test(src)) put('/_/icon?src=' + encodeURIComponent(src));
+  }
+  if (!(opts && opts.hi) && stored) put(stored);
+  return list;
+}
+
 // A favicon element: the site's icon, else a colored letter (or an internal page icon).
 // opts.hi: prefer the sharpest icon Bifrost has found for the site (see main/icons.js), falling back
 // to src; opts.lookup also lets it go and find one if none is stored yet.
 export function faviconEl(url, src, iconFn, cls = 'fav', opts = null) {
   const box = h('span.' + cls + '.fbox');
-  const internal = isInternal(url);
-  if (internal && iconFn) { box.classList.add('internal'); box.append(iconFn(pageIcon(url))); return box; }
-  if (opts && opts.hi && /^https?:/i.test(url || '')) {
-    const hiSrc = '/_/favicon?' + (opts.lookup ? '' : 'cached=1&') + 'url=' + encodeURIComponent(url);
-    if (!failedIcons.has(hiSrc)) {
-      const img = h('img', { alt: '', decoding: 'async', draggable: 'false' });
-      img.addEventListener('error', () => { if (!opts.lookup) { failedIcons.add(hiSrc); setTimeout(() => failedIcons.delete(hiSrc), 30000); } img.replaceWith(faviconEl(url, src, iconFn, cls).firstChild || letterEl(url)); }, { once: true });
-      img.src = hiSrc;
-      box.append(img);
-      return box;
+  if (isInternal(url) && iconFn) { box.classList.add('internal'); box.append(iconFn(pageIcon(url))); return box; }
+  const list = iconAddresses(url, src, opts), plain = () => (/^chrome-extension:/i.test(url || '') && iconFn ? iconFn('puzzle') : letterEl(url));
+  const dead = (a) => Date.now() - (failedIcons.get(a) || 0) < 30000;
+  // One after another: the first is in its place from the start, the rest take the letter's once they're there.
+  const ask = (i, first, tries) => {
+    while (i < list.length && dead(list[i])) i++;
+    if (i >= list.length) {
+      // (worth asking again by itself only for an icon the page says it has, or an extension's)
+      const from = list.findIndex((a) => /^(?:\/_\/(?:icon|ext-icon)|bifrost:\/\/ui\/_\/picture)\?/.test(a));
+      const timer = from < 0 || tries >= AGAIN.length ? 0 : setTimeout(() => { box.askAgain = null; if (box.isConnected) { failedIcons.delete(list[from]); ask(from, false, tries + 1); } }, AGAIN[tries]);
+      box.askAgain = () => { if (list.every(dead)) return; clearTimeout(timer); box.askAgain = null; ask(0, false, tries); };
+      return;
     }
-  }
-  if (src && !failedIcons.has(src) && /^(https?|data|bifrost|crx|chrome-extension):/i.test(src)) {
-    const img = h('img', { alt: '', decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer' });
-    img.addEventListener('error', () => { failedIcons.add(src); img.replaceWith(letterEl(url)); }, { once: true });
-    img.src = src;
-    box.append(img);
-  } else if (/^chrome-extension:/i.test(url || '') && iconFn) {
-    box.append(iconFn('puzzle'));
-  } else {
-    box.append(letterEl(url));
-  }
+    const a = list[i], img = h('img', { alt: '', decoding: 'async', draggable: 'false', referrerpolicy: 'no-referrer' });
+    img.addEventListener('error', () => {
+      if (!(opts && opts.lookup && i === 0)) failedIcons.set(a, Date.now());
+      if (first) box.replaceChildren(plain());
+      ask(i + 1, false, tries);
+    }, { once: true });
+    if (!first) img.addEventListener('load', () => { if (/^\/_\/icon\?/.test(a) && src) byUs.add(src); box.replaceChildren(img); }, { once: true });
+    img.src = a;
+    if (first) box.append(img);
+  };
+  const fresh = list.length && !list.some((a) => failedIcons.has(a));
+  if (!fresh) box.append(plain());
+  ask(0, fresh, 0);
   return box;
 }
 
@@ -324,7 +360,9 @@ export async function copyText(text) {
   return ok;
 }
 
-// Highlights query tokens in text (no HTML: page titles are untrusted).
+// Highlights query tokens in text (no HTML: page titles are untrusted): where they count as found (shared/engine.js place),
+// so a word of one or two letters only where a word starts.
+const RUNS_ON = /[\u0E00-\u0E7F\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF]/;
 export function highlight(text, tokens) {
   const frag = document.createDocumentFragment();
   text = text || '';
@@ -333,7 +371,7 @@ export function highlight(text, tokens) {
   const ranges = [];
   for (const t of tokens) {
     if (!t) continue;
-    for (let i = low.indexOf(t); i !== -1; i = low.indexOf(t, i + t.length)) ranges.push([i, i + t.length]);
+    for (let i = low.indexOf(t); i !== -1; i = low.indexOf(t, i + t.length)) if (t.length > 2 || !i || RUNS_ON.test(t) || /[^\p{L}\p{N}]/u.test(low[i - 1])) ranges.push([i, i + t.length]);
   }
   if (!ranges.length) { frag.append(text); return frag; }
   ranges.sort((a, b) => a[0] - b[0]);

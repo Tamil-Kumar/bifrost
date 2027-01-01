@@ -27,10 +27,10 @@ function infoFor(a) {
   return Object.assign({}, a, tabInfo, { tabId });
 }
 
+// (the tab only when it has an icon of its own there: the same address for the rest, so it's drawn at once)
 function iconUrl(a, info) {
-  const q = new URLSearchParams({ tabId: String(info.tabId), partition: 'persist:main' });
-  if (info.iconModified) q.set('t', String(info.iconModified));
-  return `crx://extension-icon/${a.id}/32/2?${q}`;
+  const own = info.tabId >= 0 && a.tabs && a.tabs[info.tabId] && a.tabs[info.tabId].iconModified;
+  return `/_/ext-icon?id=${a.id}${own ? '&tab=' + info.tabId : ''}&v=${info.iconModified || 0}`;
 }
 
 async function activate(id, el, type = 'click') {

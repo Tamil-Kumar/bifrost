@@ -85,8 +85,6 @@ class Extensions {
         if (tab) cm.ctx.router.sendEvent(extensionId, 'contextMenus.onClicked', data, tab);
       };
     }
-    // Toolbar icons (crx://extension-icon/...) are requested by the browser UI's session.
-    ElectronChromeExtensions.handleCRXProtocol(session.defaultSession);
     // Toolbar popups open inside the browser window, under their button (see popup-host.js), unless
     // Settings → Extensions says to use separate windows.
     const lib = require(path.join(VENDOR, 'chrome-extensions', 'index.js'));
@@ -501,6 +499,22 @@ class Extensions {
 
   iconFor(ext) { return iconData(ext.path, ext.manifest); }
 
+  // Its toolbar icon as it is now: what it set for the tab, else for all of them, else its manifest's: { type, body }, or null.
+  // (bifrost://ui/_/ext-icon. The library's own crx:// address came too late for a window that opened before extensions were
+  // up, as the first one does: Chromium gives a page only the kinds of address there are when it opens.)
+  async picture(id, tabId, size = 32) {
+    if (this.ready) await Promise.race([this.ready, new Promise((r) => setTimeout(r, 10000))]);
+    const ext = this.ses && this.ses.extensions.getExtension(id);
+    if (!ext) return null;
+    const bar = this.ece && this.ece.api && this.ece.api.browserAction, a = bar && bar.actionMap ? bar.actionMap.get(id) : null, m = ext.manifest || {};
+    for (const set of [tabId && a && a.tabs && a.tabs[tabId] && a.tabs[tabId].icon, a && a.icon]) {
+      for (const url of listed(set && set.imageData, size)) { const d = /^data:(image\/[a-z+.-]+);base64,(.+)$/is.exec(url); if (d) return { type: d[1], body: Buffer.from(d[2], 'base64') }; }
+      for (const name of listed(set && set.path, size)) { const got = pictureFile(ext.path, name); if (got) return got; }
+    }
+    for (const name of [...listed((m.action || m.browser_action || m.page_action || {}).default_icon, size), ...listed(m.icons, size)]) { const got = pictureFile(ext.path, name); if (got) return got; }
+    return null;
+  }
+
   addTab(wc, win) {
     try { this.ece.addTab(wc, win); wc.once('destroyed', () => { try { this.ece.removeTab(wc); } catch { /* gone */ } }); } catch (e) { console.warn('[extensions] addTab', e.message); }
     const policy = this.webrtcPolicy && this.webrtcPolicy();
@@ -668,27 +682,38 @@ function optionsUrl(ext) {
   return page ? `chrome-extension://${ext.id}/${page.replace(/^\//, '')}` : '';
 }
 
-// The extension's icon as a data URL (internal pages can't load crx:// icons).
-function iconData(dir, manifest) {
-  if (!dir) return '';
-  const icons = (manifest && (manifest.icons || (manifest.action || manifest.browser_action || {}).default_icon)) || {};
-  let file = null;
-  if (typeof icons === 'string') file = icons;
-  else {
-    const sizes = Object.keys(icons).map(Number).filter(Boolean).sort((a, b) => a - b);
-    const pick = sizes.find((s) => s >= 48) || sizes[sizes.length - 1];
-    if (pick) file = icons[String(pick)];
+// One of an extension's own files that's a picture, by the address it gives it ("icons/16.png", "/icons/16.png", or whole):
+// { type, body } as it is, whatever kind it is (Electron itself reads only PNG and JPEG), or null.
+function pictureFile(dir, name) {
+  const rel = String(name || '').replace(/^chrome-extension:\/\/[a-z]+(?=\/)/i, '').replace(/^\/+/, ''), root = path.resolve(dir) + path.sep;
+  const names = [rel];
+  for (const n of [rel.replace(/[?#].*$/, ''), (() => { try { return decodeURIComponent(rel.replace(/[?#].*$/, '')); } catch { return ''; } })()]) if (n && !names.includes(n)) names.push(n);
+  for (const n of names) {
+    const p = path.resolve(dir, n);
+    if (!n || !p.startsWith(root)) continue;
+    try {
+      if (fs.statSync(p).size > 2 * 1024 * 1024) continue;
+      const body = fs.readFileSync(p), kind = require('../icons').sniff(body), type = kind ? kind.mime : body.toString('latin1', 0, 2) === 'BM' ? 'image/bmp' : '';
+      if (type) return { type, body };
+    } catch { /* not there */ }
   }
-  if (!file) return '';
-  const p = path.resolve(dir, String(file).replace(/^\//, ''));
-  if (!p.startsWith(path.resolve(dir) + path.sep)) return '';
-  try {
-    const buf = fs.readFileSync(p);
-    if (buf.length > 512 * 1024) return '';
-    const ext = path.extname(p).toLowerCase();
-    const mime = ext === '.svg' ? 'image/svg+xml' : ext === '.jpg' || ext === '.jpeg' ? 'image/jpeg' : ext === '.webp' ? 'image/webp' : 'image/png';
-    return `data:${mime};base64,${buf.toString('base64')}`;
-  } catch { return ''; }
+  return null;
+}
+// Of a picture in several sizes, the smallest that's big enough, then the others, biggest first.
+function bySize(set, size) {
+  const sizes = Object.keys(set || {}).map(Number).filter((n) => n > 0 && set[n]).sort((a, b) => a - b), best = sizes.find((n) => n >= size);
+  return [...(best ? [best] : []), ...sizes.filter((n) => n !== best).reverse()].map((n) => set[n]);
+}
+const listed = (v, size) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? bySize(v, size) : []);
+
+// The extension's icon as a data URL, for prompts and lists.
+function iconData(dir, manifest) {
+  if (!dir || !manifest) return '';
+  for (const name of [...listed(manifest.icons, 48), ...listed((manifest.action || manifest.browser_action || {}).default_icon, 48)]) {
+    const got = pictureFile(dir, name);
+    if (got && got.body.length <= 512 * 1024) return `data:${got.type};base64,${got.body.toString('base64')}`;
+  }
+  return '';
 }
 
 function latestVersionDir(dir) {

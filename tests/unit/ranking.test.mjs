@@ -152,6 +152,19 @@ check('a command only scattered through by what you typed stays out (after ">" i
   assert(cmds('> exa').includes('nextTab'), 'after ">": ' + cmds('> exa').join());
 });
 
+check('a sentence finds what has its words, not a long text with their letters somewhere', () => {
+  const g = (q) => ['https://www.google.com/search?q=' + encodeURIComponent(q) + '&ei=pLaNxYz9Q4Om&ved=0ahUKEwiMseFq', q + ' - Google Search'];
+  const card = 'what is functionally eliminated in this debate card Similarly, invasive species can introduce novel threats to native ecosystems, and because research on inline monitoring is limited, plans fail. Citations omitted. Managers have to do early detection in place before the species spread, and the msef efforts have to be funded.';
+  const pages = [g(card), ['https://github.com/a/b', 'a/b: a tool'], ['https://calendar.google.com/calendar/u/0/r', 'Google Calendar'], ['https://docs.google.com/document/d/1xY/edit', 'MSEF research plan - Google Docs'], g('what does nsda stand for'), ['https://ja.wikipedia.org/wiki/x', '東京都の天気予報']];
+  const ctx = world(); ctx.bookmarks = [];
+  for (const [url, title] of pages) { const h = E.prep({ url, title, visitCount: 9, lastVisitTime: now }); ctx.visitIndex.set(h.key, h); }
+  const L = L0(), found = (text) => { const q = E.parseQuery(text, L, []); ctx.cache = {}; return E.searchLocal(q, L, ctx).map((it) => it.title.slice(0, 12)).join('|'); };
+  const is = (text, want) => assert(found(text) === want, `${text}: ${found(text)}`);
+  is('do i have to have inline citations in the MSEF research plan', '');
+  is('msef research plan', 'MSEF researc'); is('is the msef plan in my docs', 'MSEF researc'); is('whats nsda?', 'what does ns');
+  is('invasive species', 'what is func'); is('hub', 'a/b: a tool'); is('gthb', 'a/b: a tool'); is('gcal', 'Google Calen'); is('天気', '東京都の天気予報');
+});
+
 // ---------------------------------------------------------------- the sources beyond Waypoint's
 const C = require(path.join(ROOT, 'src', 'shared', 'calc.js'));
 function more({ closed = [], remote = [], downloads = [], spaces = [] } = {}) {

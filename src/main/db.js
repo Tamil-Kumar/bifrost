@@ -15,7 +15,7 @@ process.emitWarning = function (w, ...rest) {
 };
 const { DatabaseSync } = require('node:sqlite');
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 const ROOT = 1, BAR = 2, OTHER = 3, MOBILE = 4;
 // A bookmark's lasting id, the same on every computer it syncs to (the fixed folders use their role).
 const newGuid = () => crypto.randomBytes(9).toString('base64url');
@@ -126,8 +126,18 @@ class Database extends EventEmitter {
         CREATE TABLE IF NOT EXISTS watch_changes (id INTEGER PRIMARY KEY, watch_id INTEGER NOT NULL REFERENCES watches(id) ON DELETE CASCADE, time INTEGER NOT NULL, seen INTEGER NOT NULL DEFAULT 0, data TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS watch_changes_watch ON watch_changes(watch_id, time DESC);`);
     }
-    // (Google's icon may be Maps', from when all of google.com had one: icons.js siteKey. The next search brings the right one)
-    if (v >= 4 && v < 8) this.db.exec("DELETE FROM site_icons WHERE host LIKE 'google.%'");
+    // (an icon may be the next site's you went to, kept as the one's you'd left: icons.js DOM_SCRIPT. Those that came from another
+    // site go, and Google's, which has many; the next visit brings the right ones)
+    if (v >= 4 && v < 9) {
+      const site = (h) => String(h || '').split('/')[0].split('.').slice(-2).join('.'), drop = this.db.prepare('DELETE FROM site_icons WHERE host = ?');
+      for (const r of this.db.prepare('SELECT host, source FROM site_icons').all()) { let from = ''; try { from = new URL(r.source).hostname; } catch { /* none was found */ } if (site(from) !== site(r.host) || /^(?:[a-z]+\.)?google\./.test(r.host)) drop.run(r.host); }
+      // (and the addresses of icons kept with pages, where they're of another site you've been to)
+      const at = (u) => site((/^https?:\/\/([^/:?#]+)/i.exec(u) || [])[1]), pages = this.db.prepare('SELECT id, url, favicon FROM urls').all(), been = new Set(pages.map((r) => at(r.url)));
+      for (const [table, rows] of [['urls', pages], ['bookmarks', this.db.prepare("SELECT id, url, favicon FROM bookmarks WHERE favicon <> ''").all()]]) {
+        const clear = this.db.prepare(`UPDATE ${table} SET favicon = '' WHERE id = ?`);
+        for (const r of rows) if (r.favicon && at(r.favicon) && at(r.favicon) !== at(r.url) && been.has(at(r.favicon))) clear.run(r.id);
+      }
+    }
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
 

@@ -769,7 +769,7 @@ img.pa-fav { object-fit: contain; border-radius: 3px; }
 .tb-btn.busy { color: var(--accent); }
 #ext-actions { display: flex; align-items: center; gap: var(--btn-gap); }
 .ext-icon { width: calc(var(--icon-size) + 1px); height: calc(var(--icon-size) + 1px); display: block; border-radius: 3px; object-fit: contain; }
-.ext-icon.letter, .ext-mini.letter { font-size: 11px; width: 18px; height: 18px; }
+.ext-icon.letter, .ext-mini.letter { display: grid; font-size: 11px; width: 18px; height: 18px; }
 .ext-mini { width: 16px; height: 16px; display: block; }
 .ext-badge { position: absolute; right: 0; bottom: 1px; min-width: 14px; height: 13px; padding: 0 3px; border-radius: 5px; color: #fff; font-size: 9px; font-weight: 800; line-height: 13px; text-align: center; pointer-events: none; }
 

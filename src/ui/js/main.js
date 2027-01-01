@@ -31,7 +31,7 @@ import * as Site from './siteinfo.js';
 import * as AppMenu from './appmenu.js';
 import { showPageMenu } from './contextmenu.js';
 import { menuOpen } from './menus.js';
-import { isEditable, isEditingChord, isInternal, h, setupRipples, hostOf } from './util.js';
+import { setIconSource, isEditable, isEditingChord, isInternal, h, setupRipples, hostOf } from './util.js';
 import { icon } from './icons.js';
 
 const wb = window.wb;
@@ -346,6 +346,7 @@ async function start() {
   S.settings = init.settings;
   S.windowId = init.windowId;
   S.isPrivate = !!init.isPrivate;
+  setIconSource({ own: !S.isPrivate });
   S.partition = init.partition;
   S.systemDark = init.systemDark !== false;
   S.maximized = !!init.maximized;
