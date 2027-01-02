@@ -225,6 +225,8 @@ function init() {
   // A two-finger swipe in a tab (preload/tab.js): on to the window, which shows the arrow and goes back or
   // forward (ui/js/swipe.js) once the fingers lift (see swipeInput below).
   ipcMain.on('tab:ran', (event, id, r) => { const w = running.get(id); if (w && w.wcId === event.sender.id) w.done(r); });
+  // Two fingers moving apart or together over a page on a Mac (preload/tab.js): how many steps bigger or smaller.
+  ipcMain.on('tab:pinch', (event, n) => { const wc = event.sender; if (MAC && Number.isInteger(n) && wc.getType() === 'webview') zoomBy(wc, 0.5 * n); });
   ipcMain.on('tab:swipe', (event, msg) => {
     const wc = event.sender;
     if (!msg || typeof msg !== 'object') return;
@@ -645,10 +647,7 @@ function setup(guest, ctl, src) {
   // Large icons for Speed Dial tiles (icons.js), looked for once a page has finished loading.
   if (!isPrivate) guest.on('did-stop-loading', () => { setTimeout(() => require('./icons').fromPage(guest).catch(() => {}), 400); });
 
-  guest.on('zoom-changed', (e, dir) => {
-    const z = guest.getZoomLevel() + (dir === 'in' ? 0.5 : -0.5);
-    setZoom(guest, Math.max(-7.6, Math.min(9, z)));
-  });
+  guest.on('zoom-changed', (e, dir) => zoomBy(guest, dir === 'in' ? 0.5 : -0.5));
 
   guest.on('destroyed', () => {
     capturing.delete(guest.id);
@@ -785,6 +784,8 @@ function applyZoom(guest, url) {
   const level = typeof s.zoom === 'number' ? s.zoom : 0;
   if (guest.getZoomLevel() !== level) guest.setZoomLevel(level);
 }
+
+function zoomBy(guest, delta) { setZoom(guest, Math.max(-7.6, Math.min(9, guest.getZoomLevel() + delta))); }
 
 function setZoom(guest, level) {
   guest.setZoomLevel(level);

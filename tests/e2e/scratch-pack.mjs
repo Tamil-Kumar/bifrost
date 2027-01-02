@@ -92,7 +92,7 @@ await part('move', async () => {
     await sleep(3000); sc('m2-moved');
     say('now', sh('pgrep -fl "MacOS/Bifrost$"; pgrep -fl "kill -0"; xattr /Applications/Bifrost.app; ls -d /Volumes/* ' + from + '/Bifrost.app; ls ~/.Trash'));
     const old = sh(`pgrep -f "${from}.*MacOS/Bifrost$"`).trim().split('\n')[0]; if (old) say(sh(`sample ${old} 1 2>/dev/null | sed -n '/Call graph/,/Total number/p' | grep -v "node::inspector\|_v8_internal" | cut -c1-220 | tail -n +30 | head -60`));
-    sh('pkill -f "Bifrost.app/Contents/MacOS/Bifrost"'); await sleep(1500);
+    sh('pkill -9 -f "kill -0"; pkill -9 -f "Bifrost.app/Contents/"'); await sleep(2500); fs.copyFileSync(`${OUT}/m1-asked.png`, `${OUT}/m1-${from.replace(/\W+/g, '-')}.png`); fs.copyFileSync(`${OUT}/m2-moved.png`, `${OUT}/m2-${from.replace(/\W+/g, '-')}.png`);
   }
 });
 x.close(); site.stop(); process.exit(0);

@@ -138,16 +138,21 @@ async function integrateLinux() {
 
 // A Mac: Bifrost opened from its .dmg, or from Downloads, offers once to move to your Applications folder, where updates can
 // reach it and other apps find it. Returns true if it does: macOS starts it there, and this one ends.
-async function moveToApplications() {
+function moveToApplications() {
   if (process.env.BIFROST_TEST === '1' || !require('./newer').build() || app.isInApplicationsFolder() || ctx.db.kvGet('moveAsked', 0)) return false;
   ctx.db.kvSet('moveAsked', 1);
-  const r = await dialog.showMessageBox({
+  // (what ending needs, read while it's here: Bifrost's files go with the move)
+  require('./clear-data');
+  const r = dialog.showMessageBoxSync({
     type: 'question', buttons: ['Move to Applications', 'Not Now'], defaultId: 0, cancelId: 1,
     message: 'Move Bifrost to your Applications folder?', detail: 'It’s running from somewhere else now, where it can’t always update itself.',
   });
-  if (r.response !== 0) return false;
-  // (moved, a script of Electron's starts it there once this one is gone: now)
-  try { if (app.moveToApplicationsFolder({ conflictHandler: () => true })) { app.exit(0); return true; } return false; } catch (e) { dialog.showErrorBox('Bifrost couldn’t be moved', e.message + '\n\nYou can drag it to your Applications folder yourself.'); return false; }
+  if (ctx.quitting) return true;
+  if (r !== 0) return false;
+  try { return app.moveToApplicationsFolder({ conflictHandler: () => true }); } catch (e) {
+    dialog.showErrorBox('Bifrost couldn’t be moved', e.message + '\n\nYou can drag it to your Applications folder yourself.');
+    return false;
+  }
 }
 
 async function makeDefault() {
