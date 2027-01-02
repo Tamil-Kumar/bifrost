@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['everyday','behavior']
+        suite: ['core']
     runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
@@ -165,3 +165,14 @@ jobs:
           name: intel-${{ matrix.os }}
           path: /tmp/out
           retention-days: 2
+
+  labels:
+    if: contains(github.event.head_commit.message, '[labels]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers; uname -m; xcodebuild -version
