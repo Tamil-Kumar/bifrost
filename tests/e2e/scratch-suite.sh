@@ -11,6 +11,8 @@ cd tests/e2e
 (i=0; while sleep 15; do i=$((i+1)); [ $i -gt 24 ] && break; screencapture -x /tmp/out/screen-$i.png; done) &
 for q in $1; do
   s=${q%%@*}; only=""; [ "$s" != "$q" ] && only=$(echo "${q#*@}" | tr '_' ' ')
+  case "$s" in *+lldb) s=${s%+lldb}
+    printf '#!/bin/sh\nlldb --batch -o "process handle SIGPIPE -n false -p true -s false" -o "process launch" -k "thread backtrace -c 100" -k "register read" -k quit -- %s "$@" 2>&1 | tee -a /tmp/out/lldb-suite.log 1>&2\n' "/tmp/el/Electron.app/Contents/MacOS/Electron" > /tmp/el/lldb.sh; chmod +x /tmp/el/lldb.sh; export ELECTRON=/tmp/el/lldb.sh;; esac
   echo "== $s $only"; (ONLY="$only" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p);
   grep -v "SharedImage\|MaxListeners\|TASK_CATEGORY\|TASK_SUPPRESSION" /tmp/out/$s.log | tail -150
 done
