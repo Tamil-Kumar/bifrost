@@ -1,0 +1,64 @@
+// keys on a Mac with nothing attached to the pages (the test driver keeps them thinking they have the keyboard): only the main process is spoken to
+import { startSite, sleep, xinput, ELECTRON, APP, OUT, PROFILES, freePort } from './lib.mjs';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+const say = (...a) => console.log('[raw]', ...a);
+const sc = (n) => { spawnSync('screencapture', ['-x', `${OUT}/${n}.png`]); };
+const MACOS = process.platform === 'darwin';
+const site = await startSite(undefined, { routes: { '/box': (q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Box</title><body style="font:16px sans-serif"><textarea id=a rows=6 cols=60>one two three four</textarea><p>words on the page'); } } });
+const x = xinput(), OY = MACOS ? 31 : 0;
+const click = async (a, b) => { await x.cmd('move', a, b + OY); await sleep(40); await x.cmd('down', 1); await sleep(30); await x.cmd('up', 1); };
+async function start(name, settings = {}) {
+  const dir = PROFILES + '/' + name; fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(dir + '/settings.json', JSON.stringify({ onboarding: { done: true }, ...settings }));
+  const port = await freePort();
+  const p = spawn(ELECTRON, [`--inspect=127.0.0.1:${port}`, APP, '--profile=' + dir, '--use-mock-keychain'], { env: { ...process.env, BIFROST_TEST: '1' }, stdio: 'ignore' });
+  let ws; for (let i = 0; i < 60 && !ws; i++) { await sleep(300); try { ws = (await (await fetch(`http://127.0.0.1:${port}/json`)).json())[0].webSocketDebuggerUrl; } catch { /* soon */ } }
+  const s = new WebSocket(ws); await new Promise((r) => { s.onopen = r; });
+  let id = 0; const wait = new Map(); s.onmessage = (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d.result); wait.delete(d.id); } };
+  const ev = async (expression) => { const r = await new Promise((res) => { wait.set(++id, res); s.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async () => { const { webContents, BrowserWindow, app, screen } = global.__require('electron'); ${expression} })()`, awaitPromise: true, returnByValue: true } })); }); return r.exceptionDetails ? 'ERR ' + (r.exceptionDetails.exception || {}).description : r.result.value; };
+  for (let i = 0; i < 60; i++) { if (await ev('return !!(global.__bifrost && global.__bifrost.registry && global.__bifrost.registry.list().length && global.__bifrost.registry.list()[0].uiReady)') === true) break; await sleep(300); }
+  await ev(`const w = BrowserWindow.getAllWindows()[0]; w.setContentBounds({ x: 0, y: ${OY}, width: 1280, height: 800 }); app.focus({ steal: true }); w.focus();`); await sleep(2000);
+  return { ev, ui: (code) => ev(`return await global.__bifrost.registry.list()[0].win.webContents.executeJavaScript(${JSON.stringify(code)}, true)`), guest: (m, code) => ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('${m}')); return g ? await g.executeJavaScript(${JSON.stringify(code)}) : 'no page'`), close: async () => { s.send(JSON.stringify({ id: ++id, method: 'Runtime.evaluate', params: { expression: 'global.__require("electron").app.exit(0)' } })); await sleep(1500); p.kill(); } };
+}
+const M = MACOS ? { c: 'Control_L', s: 'Shift_L', a: 'Alt_L', m: 'Mac_Control' } : { c: 'Control_L', s: 'Shift_L', a: 'Alt_L', m: 'Super_L' };
+const press = async (mods, k) => { for (const q of mods) { await x.keyDown(M[q]); await sleep(15); } await x.key(k); await sleep(20); for (const q of [...mods].reverse()) await x.keyUp(M[q]); await sleep(15); };
+const KEYS = [
+  ['c', 't', 'newTab'], ['c', 'l', 'focusAddress'], ['c', 'k', 'launcher'], ['m', 'space', 'launcher'], ['sc', 'p', 'commandPalette'], ['c', 'f', 'find'], ['c', 'g', 'findNext'], ['sc', 'g', 'findPrev'],
+  ['c', 'bracketleft', 'back'], ['c', 'bracketright', 'forward'], ['c', 'Left', 'back'], ['c', 'Right', 'forward'], ['c', 'r', 'reload'], ['sc', 'r', 'hardReload'], ['sc', 'h', 'home'],
+  ['c', 'equal', 'zoomIn'], ['sc', 'equal', 'zoomIn'], ['c', 'minus', 'zoomOut'], ['c', '0', 'zoomReset'], ['c', 'd', 'bookmarkPage'], ['ac', 'r', 'readerMode'], ['sc', 's', 'screenshot'], ['m', 'm', 'muteTab'],
+  ['m', 'Tab', 'nextTab'], ['ms', 'Tab', 'prevTab'], ['ac', 'Right', 'nextTab'], ['sc', 'bracketright', 'nextTab'], ['c', '1', 'tab1'], ['c', '9', 'lastTab'], ['sc', 'backslash', 'splitWithNext'], ['c', 'backslash', 'splitPick'],
+  ['mc', 'Right', 'focusNextPane'], ['mc', 's', 'toggleSidebar'], ['sc', 'b', 'toggleBookmarksBar'], ['sc', 'f', 'toggleCompact'], ['sc', 'o', 'panelBookmarks'], ['c', 'y', 'panelHistory'], ['sc', 'j', 'panelDownloads'],
+  ['c', 'comma', 'openSettings'], ['sc', 'BackSpace', 'clearData'], ['ms', 'z', 'zap'], ['ms', 'w', 'watchPage'], ['ms', 'a', 'toggleWebDarkSite'], ['ms', 'd', 'toggleWebDark'], ['ac', 'u', 'viewSource'], ['ac', 'i', 'devtools'],
+  ['', 'F12', 'devtools'], ['', 'F5', 'reload'], ['', 'F6', 'focusAddress'], ['', 'F3', 'findNext'], ['mc', 'f', 'fullscreen'], ['m', '1', 'workspace1'], ['ac', 'Down', 'nextWorkspace'], ['s', 'Escape', 'taskManager'], ['c', 'p', 'print'], ['c', 's', 'savePage'],
+  ['c', 'w', 'closeTab'], ['sc', 't', 'reopenTab'], ['c', 'n', 'newWindow'], ['sc', 'n', 'newPrivateWindow'], ['sc', 'w', 'closeWindow'],
+];
+const b = await start('raw');
+// commands, told apart by how they came (from main: a reserved key or the menu; from the window itself), and not run
+await b.ev(`const c = global.__bifrost.registry.list()[0]; const send = c.send; global.__cmds = []; c.send = function (ch, ...a) { if (ch === 'command') { global.__cmds.push(a[0] + (a[1] && a[1].wcId != null ? ' reserved' : ' menu')); return; } return send.call(c, ch, ...a); };`);
+await b.ev(`global.__bifrost.registry.lastFocused().send('open-url', { url: '${site.url}/box', background: false })`); await sleep(2500);
+// (the window's own, and the page's hand-me-downs: a click listener on what main.js calls)
+await b.ui(`(async () => { const st = await import('bifrost://ui/js/state.js'); window.__ran = []; st.on('ran', (id) => window.__ran.push(id + ' window')); })()`);
+const got = async () => [...(await b.ev('return global.__cmds.splice(0)') || []), ...(await b.ui('window.__ran.splice(0)') || [])];
+const text = () => b.guest('/box', 'JSON.stringify([a.value, a.selectionStart, a.selectionEnd, document.activeElement.id, document.hasFocus()])');
+const all = async (label, prepare, skip = new Set()) => {
+  await prepare(); const bad = [], how = {};
+  for (const [mods, k, want] of KEYS) {
+    if (skip.has(mods + '+' + k)) continue;
+    await got(); await press([...mods], k); await sleep(190); const g = await got();
+    if (g.length !== 1 || g[0].split(' ')[0] !== want) bad.push(`${mods}+${k} ${want}: ${JSON.stringify(g)}`); else { const w = g[0].split(' ')[1]; how[w] = (how[w] || 0) + 1; }
+    if (g.some((q) => / window$/.test(q))) { await press([], 'Escape'); await sleep(150); await press([], 'Escape'); await prepare(); }
+  }
+  say('keys', label, JSON.stringify(how), bad.length ? '\n   ' + bad.join('\n   ') : '');
+};
+await click(800, 500); await sleep(400); await x.key('q'); await sleep(200); say('on the page, nothing to write in:', await text());
+await all('on a page', async () => { await click(800, 500); await sleep(300); });
+await click(420, 130); await sleep(300); await x.key('q'); await sleep(200); say('in its box:', await text()); await press([], 'BackSpace');
+const edit = async (label, mods, k) => { await got(); await press([...mods], k); await sleep(220); say('editing', label, await text(), JSON.stringify(await got())); };
+await edit('⌘←', 'c', 'Left'); await edit('⌥→', 'a', 'Right'); await edit('⇧⌘→', 'sc', 'Right'); await edit('⌘X', 'c', 'x'); await edit('⌘V', 'c', 'v'); await edit('⌘V', 'c', 'v'); await edit('⌘Z', 'c', 'z'); await edit('⇧⌘Z', 'sc', 'z');
+await edit('⌘A', 'c', 'a'); await edit('⌘C', 'c', 'c'); await edit('⌘→', 'c', 'Right'); await edit('⌥⌫', 'a', 'BackSpace'); await edit('⌘⌫', 'c', 'BackSpace'); await edit('⌘←, at the start', 'c', 'Left'); await edit('⌥R', 'a', 'r');
+await all('writing in a page', async () => { await click(420, 130); await sleep(250); });
+// Command-Q where a page takes every key
+await b.guest('/box', 'addEventListener("keydown", (e) => e.preventDefault(), true), 1'); await click(800, 500); await sleep(300); await got(); await press(['c'], 'k'); await sleep(250); say('⌘K, a page that takes it', JSON.stringify(await got())); await press(['c'], 't'); await sleep(250); say('⌘T, all the same', JSON.stringify(await got()));
+let alive = true; await b.ev(`app.on('will-quit', () => { global.__quitting = 1; })`); await press(['c'], 'q'); await sleep(2500); try { await Promise.race([b.ev('return 1'), sleep(1500).then(() => { throw new Error('gone'); })]); } catch { alive = false; } say('⌘Q, a page that takes every key:', alive ? 'still there' : 'quit');
+x.close(); site.stop(); process.exit(0);
