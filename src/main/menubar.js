@@ -3,7 +3,7 @@
 // it. There, a key goes to the page first (or the box you're typing in), and to the menu when that had no use for it,
 // as in other browsers: so every shortcut is in the menu, and the ones with no place in it are items that don't show.
 // (Windows and Linux have Bifrost's own menu alone: ui/js/appmenu.js.)
-const { app, Menu, BrowserWindow, systemPreferences } = require('electron');
+const { app, Menu, BrowserWindow } = require('electron');
 const ctx = require('./context');
 const { shortcutMap, parseAccelerator } = require('../shared/defaults');
 
@@ -56,7 +56,7 @@ function run(id, args) {
 
 // ------------------------------------------------------------ what's in it
 function template() {
-  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s), front = BrowserWindow.getFocusedWindow();
+  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s);
   const left = new Map(Object.entries(map).map(([id, l]) => [id, (l || []).filter(has)]));
   const hidden = (id, acc) => ({ label: id, accelerator: menuKey(acc), visible: false, click: () => run(id) });
   // (a command's other shortcuts are right after it)
@@ -123,8 +123,6 @@ function template() {
       item('Translate Page', 'translatePage'),
       tick('Dark Mode for Websites', 'toggleWebDark', s.webStyles.dark),
       line,
-      item(front && front.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
-      line,
       item('View Page Source', 'viewSource'),
       item('Developer Tools', 'devtools'),
       item('Task Manager', 'taskManager')),
@@ -175,7 +173,8 @@ function template() {
       { label: 'Keyboard Shortcuts', click: () => run('openSettings', { section: 'keyboard' }) },
       { label: 'Bifrost on GitHub', click: () => ctx.windows.openUrls(['https://github.com/Tamil-Kumar/bifrost']) }), { role: 'help' }),
   ];
-  // What's left: tabs and spaces by number, and commands with a key you gave them.
+  // What's left: tabs and spaces by number, commands with a key you gave them, and full screen (macOS has an item of its own
+  // for that at the end of View, with fn-F).
   const view = bar.find((m) => m.label === 'View').submenu;
   for (const [id, accs] of left) view.push(...accs.map((acc) => hidden(id, acc)));
   return bar;
@@ -189,19 +188,15 @@ function build() {
   said = now;
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
 }
-// (Not while macOS is telling of what changed, a window going in or out of full screen, say: it's at the menu then too.)
-let soon = null;
-function update(ms = 60) { clearTimeout(soon); soon = setTimeout(build, ms); }
 
 function init() {
-  // (or macOS adds an Enter Full Screen of its own, which goes on saying that in full screen)
-  systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
   build();
   app.dock.setMenu(Menu.buildFromTemplate([
     { label: 'New Window', click: () => { run('newWindow'); app.focus({ steal: true }); } },
     { label: 'New Private Window', click: () => { run('newPrivateWindow'); app.focus({ steal: true }); } },
   ]));
-  ctx.settings.on('changed', ({ path: p }) => { if (!p || /^(keyboard|macros|appearance|webStyles)/.test(p)) update(); });
+  let soon = null;
+  ctx.settings.on('changed', ({ path: p }) => { if (!p || /^(keyboard|macros|appearance|webStyles)/.test(p)) { clearTimeout(soon); soon = setTimeout(build, 60); } });
 }
 
-module.exports = { init, build, update, has, menuKey, run, template };
+module.exports = { init, has, menuKey, run, template };

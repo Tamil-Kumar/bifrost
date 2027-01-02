@@ -1,5 +1,5 @@
 // Bifrost — Downloads: live progress, and everything downloaded before.
-import { boot, wb, h, icon, fmtBytes, fmtDuration, timeAgo, debounce, showMenu, confirmDialog, toast, hostOf } from '/_/common/page.js';
+import { boot, wb, h, icon, fmtBytes, fmtDuration, timeAgo, debounce, showMenu, confirmDialog, toast, hostOf, SHOW_FILE } from '/_/common/page.js';
 
 const recs = new Map();
 let list, search;

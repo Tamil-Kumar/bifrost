@@ -26,7 +26,7 @@ struct name { const char *n; int code; CGEventFlags flag; };
 static const struct name NAMES[] = {
   {"Return", 36, 0}, {"Tab", 48, 0}, {"space", 49, 0}, {"BackSpace", 51, 0}, {"Escape", 53, 0}, {"Delete", 117, 0},
   {"Control_L", 55, kCGEventFlagMaskCommand}, {"Shift_L", 56, kCGEventFlagMaskShift}, {"Alt_L", 58, kCGEventFlagMaskAlternate},
-  {"Mac_Control", 59, kCGEventFlagMaskControl}, {"Left", 123, 0}, {"Right", 124, 0}, {"Down", 125, 0}, {"Up", 126, 0},
+  {"Mac_Control", 59, kCGEventFlagMaskControl}, {"Fn", 63, kCGEventFlagMaskSecondaryFn}, {"Left", 123, 0}, {"Right", 124, 0}, {"Down", 125, 0}, {"Up", 126, 0},
   {"Home", 115, 0}, {"End", 119, 0}, {"Prior", 116, 0}, {"Next", 121, 0}, {"period", 47, 0}, {"comma", 43, 0}, {"slash", 44, 0},
   {"minus", 27, 0}, {"equal", 24, 0}, {"bracketleft", 33, 0}, {"bracketright", 30, 0}, {"backslash", 42, 0}, {"semicolon", 41, 0},
   {"apostrophe", 39, 0}, {"grave", 50, 0}, {"F1", 122, 0}, {"F2", 120, 0}, {"F3", 99, 0}, {"F4", 118, 0}, {"F5", 96, 0}, {"F6", 97, 0},

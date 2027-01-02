@@ -107,6 +107,15 @@ for (const [n, mx] of [['bifrost', 60], ['file', 110], ['edit', 150], ['view', 1
 await part('menufs', async () => {
   const view = async (n) => { await x.cmd("move", 228, 0); await sleep(1500); await x.cmd("move", 228, 12); await sleep(300); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); await sleep(900); sc(n); await press([], 'Escape'); await sleep(300); await x.cmd('move', 700, 500); await sleep(500); };
   await view('menufs-1'); await press(['m', 'c'], 'f'); await sleep(3000); await view('menufs-2'); await press(['m', 'c'], 'f'); await sleep(3000); await view('menufs-3');
+  const fs = () => t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+  const fn = async () => { await x.keyDown('Fn'); await x.key('f'); await x.keyUp('Fn'); await sleep(3000); return fs(); };
+  say('fn F', await fn(), await fn());
+  // the menu bar's own item, by the mouse: the last one
+  const pick = async () => { await x.cmd('move', 228, 12); await sleep(300); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); await sleep(900); await press([], 'Up'); await sleep(200); sc('menufs-4'); await press([], 'Return'); await sleep(3000); return fs(); };
+  say('from the menu', await pick()); await press(['m', 'c'], 'f'); await sleep(3000); say('and back', await fs());
+  // a page in full screen, out with fn F
+  await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /box/.test(w.getURL())).executeJavaScript('document.documentElement.requestFullscreen().then(() => 1)', true)); await sleep(3000);
+  say('a page in it', await fs(), 'fn F', await fn(), 'the page', await t.main(({ webContents }) => webContents.getAllWebContents().find((w) => w.getType() === 'webview' && /box/.test(w.getURL())).executeJavaScript('!!document.fullscreenElement', true)), 'the window', await t.ui(() => [!!document.fullscreenElement, document.documentElement.className]));
 });
 // no window open
 await part('nowindow', async () => {

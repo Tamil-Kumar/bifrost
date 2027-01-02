@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { launch, startSite, reporter, assert, sleep, ELECTRON, ROOT, PROFILES } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, ELECTRON, ROOT, PROFILES, MAC } from './lib.mjs';
 
 // A small site of our own for this suite.
 const DIR = path.join(PROFILES, '..', 'daily-site');
@@ -266,7 +266,7 @@ try {
       assert(!fs.readdirSync(DOWNLOADS).some((f) => /^slow/.test(f)), 'nothing of it left: ' + fs.readdirSync(DOWNLOADS).join(', '));
       await t.main((_, url) => { global.__bifrost.mainSession.downloadURL(url); }, site.url + '/files/report.bin');
       const done = await waitFor(async () => (await rows('^report')).find((r) => /done/.test(r.cls)) || null, 8000, 'a finished one');
-      assert(JSON.stringify(done.buttons) === '["Show in folder","Remove from downloads (the file stays)"]', 'finished: ' + JSON.stringify(done.buttons));
+      assert(JSON.stringify(done.buttons) === `["Show in ${MAC ? 'Finder' : 'folder'}","Remove from downloads (the file stays)"]`, 'finished: ' + JSON.stringify(done.buttons));
       const file = await t.main((_, id) => (global.__bifrost.downloads.list().find((d) => d.id === id) || {}).path, done.id);
       await click(done.id, 'Remove from downloads (the file stays)');
       await gone(done.id);
@@ -275,6 +275,34 @@ try {
       await t.main(() => { for (const d of global.__bifrost.downloads.list()) if (d.state === 'progressing') global.__bifrost.downloads.action(d.id, 'cancel'); });
       await setSetting('downloads.showOnStart', true);
     }
+  });
+
+  await R.step('Bifrost’s own pages, with something in each: all there, and nothing goes wrong in them', async () => {
+    await t.main(({ app }, u) => {
+      global.__wrong = [];
+      app.on('web-contents-created', (_, wc) => wc.on('console-message', (d) => { if (d.level === 'error' && /^bifrost:/.test(wc.getURL())) global.__wrong.push(wc.getURL() + ' ' + d.message); }));
+      const B = global.__bifrost;
+      B.db.createBookmark({ parentId: 2, title: 'A bookmark', url: u + '/next.html' });
+      B.mainSession.downloadURL(u + '/files/report.bin');
+    }, site.url);
+    await waitFor(() => t.main(() => global.__bifrost.downloads.list().some((d) => /report/.test(d.filename || '') && d.state === 'completed')), 8000, 'a finished download');
+    const n = await tabCount();
+    for (const [name, says] of [['about', /Bifrost/], ['bookmarks', /A bookmark/], ['downloads', /report\.bin/], ['extensions', /Extensions/], ['history', /Daily/], ['tasks', /processes/], ['watching', /Watch/], ['welcome', /Welcome to Bifrost/]]) {
+      await openTab(`bifrost://${name}/`);
+      await waitFor(async () => says.test(await inTab(`bifrost://${name}`, 'document.readyState === "complete" && document.body.innerText')), 8000, name);
+      await sleep(500);
+      await t.shot('daily-page-' + name);
+      if (name === 'downloads') {
+        const show = MAC ? 'Show in Finder' : 'Show in folder';
+        assert(await inTab('bifrost://downloads', `[...document.querySelectorAll('button')].some((b) => b.textContent === ${JSON.stringify(show)})`), 'no “' + show + '” with a finished one');
+        await inTab('bifrost://downloads', `[...document.querySelectorAll('body *')].filter((e) => /^report.*\\.bin$/.test(e.textContent.trim())).pop().dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 }))`);
+        await waitFor(() => inTab('bifrost://downloads', `(document.querySelector('.menu') || {}).innerText || ''`).then((v) => v.includes(show)), 3000, 'its menu');
+      }
+      await cmd('closeTab');
+      await waitFor(async () => await tabCount() === n, 4000, name + ' to close');
+    }
+    const wrong = await t.main(() => global.__wrong);
+    assert(!wrong.length, wrong.join('\n'));
   });
 
   await R.step('prompt(), confirm() and alert() from a page get answers', async () => {
