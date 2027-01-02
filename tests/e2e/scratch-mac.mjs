@@ -121,20 +121,21 @@ await part('menufs', async () => {
 await part('menuv', async () => {
   const see = async (n) => { await x.cmd("move", 228, 0); await sleep(1500); await x.cmd("move", 228, 12); await sleep(300); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); await sleep(900); sc(n); await press([], 'Escape'); await sleep(300); await x.cmd('move', 700, 500); await sleep(500); };
   const isFs = () => t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
-  const put = (k, off) => t.main(({ Menu, BrowserWindow, systemPreferences }, [k, off]) => {
-    systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', !off);
+  const put = (k) => t.main(({ Menu, BrowserWindow }, k) => {
     const w = BrowserWindow.getAllWindows()[0], go = () => w.setFullScreen(!w.isFullScreen());
     const label = w.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', T = (l, ...s) => ({ label: l, submenu: s });
-    const own = k === 'own' ? [{ label, accelerator: 'Control+Command+F', click: go }] : [];
-    Menu.setApplicationMenu(Menu.buildFromTemplate([T('Bifrost', { role: 'quit' }), T('File', { role: 'close' }), T('Edit', { role: 'undo' }), T('View', { label: 'First' }, { type: 'separator' }, ...own, { label: 'Last ' + k + (off ? ' off' : '') }, ...(k === 'own' ? [] : [{ label: 'hidden', accelerator: 'Control+Command+F', visible: false, click: go }])), T('History', { label: 'x' }), T('Window', { role: 'minimize' })]));
-  }, [k, off]);
-  for (const k of ['none', 'own']) for (const off of [false, true]) {
-    const n = k + (off ? '-off' : '');
-    await put(k, off); await sleep(600); await see(`mw-${n}-1`);
-    await press(['m', 'c'], 'f'); await sleep(3000); say(n, 'in', await isFs()); await see(`mw-${n}-2`);
-    await put(k, off); await sleep(600); await see(`mw-${n}-3`);
-    await press(['m', 'c'], 'f'); await sleep(3000); say('   out', await isFs()); await see(`mw-${n}-4`);
-    await x.keyDown('Fn'); await x.key('f'); await x.keyUp('Fn'); await sleep(3000); say('   fn F', await isFs()); if (await isFs()) { await press(['m', 'c'], 'f'); await sleep(3000); }
+    const hid = { label, role: 'togglefullscreen', accelerator: 'Control+Command+F', visible: false };
+    const own = { d1: [hid, { label, role: 'togglefullscreen', accelerator: '' }], d2: [hid, { label, role: 'togglefullscreen', accelerator: 'Control+Command+F' }], d3: [hid, { label, accelerator: 'Control+Command+F', click: go }], d4: [{ label, accelerator: 'Control+Command+F', click: go }, hid] }[k];
+    Menu.setApplicationMenu(Menu.buildFromTemplate([T('Bifrost', { role: 'quit' }), T('File', { role: 'close' }), T('Edit', { role: 'undo' }), T('View', { label: 'First' }, { type: 'separator' }, ...own, { type: 'separator' }, { label: 'Last ' + k }), T('History', { label: 'x' }), T('Window', { role: 'minimize' })]));
+  }, k);
+  const fn = async () => { await x.keyDown('Fn'); await x.key('f'); await x.keyUp('Fn'); await sleep(3000); return isFs(); };
+  for (const k of ['d1', 'd2', 'd3', 'd4']) {
+    await put(k); await sleep(600); await see(`mx-${k}-1`);
+    say(k, 'fn F in', await fn()); if (!(await isFs())) { await press(['m', 'c'], 'f'); await sleep(3000); }
+    await put(k); await sleep(600); await see(`mx-${k}-2`);
+    say('   fn F out', await fn()); if (await isFs()) { await press(['m', 'c'], 'f'); await sleep(3000); }
+    await put(k); await sleep(600); await see(`mx-${k}-3`);
+    await press(['m', 'c'], 'f'); await sleep(3000); say('   control-command-F in', await isFs()); await put(k); await sleep(600); await see(`mx-${k}-4`); await press(['m', 'c'], 'f'); await sleep(3000); say('   and out', await isFs());
   }
 });
 // no window open
