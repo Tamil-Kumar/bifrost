@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['scratch-src','scratch-sym@scratch-fsclose','scratch-sym@extras','scratch-sym@extras extras']
+        suite: ['scratch-fsloop@leave leave','scratch-fsloop@esc esc','scratch-fsloop@reload leave','scratch-rawfull','everyday']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

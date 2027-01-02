@@ -202,6 +202,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
 
   // Extension shortcuts work while the browser UI has focus too.
   win.webContents.on('before-input-event', (e, input) => {
+    if (input.key === 'Escape' && guests.escWasInPage()) { e.preventDefault(); return; }
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) e.preventDefault();
   });
 
@@ -226,6 +227,15 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   win.on('blur', () => ctl.send('window-focus', false));
   win.on('enter-full-screen', () => { ctl.send('fullscreen', true); menus(); });
   win.on('leave-full-screen', () => { ctl.send('fullscreen', false); menus(); });
+  // A Mac slides a window into full screen. A page that's out of it again before the window is there, or gone, would leave
+  // the window in it: it's brought back then.
+  if (MAC) {
+    let full = false, byPage = false, pageIn = false;
+    win.on('enter-html-full-screen', () => { byPage = byPage || !full; pageIn = true; });
+    win.on('leave-html-full-screen', () => { pageIn = false; });
+    win.on('enter-full-screen', () => { full = true; setTimeout(() => { if (byPage && !pageIn && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false); }, 100); });
+    win.on('leave-full-screen', () => { full = byPage = false; });
+  }
   win.on('maximize', () => ctl.send('maximized', true));
   win.on('unmaximize', () => ctl.send('maximized', false));
   win.on('enter-html-full-screen', () => ctl.send('html-fullscreen', true));

@@ -29,6 +29,16 @@ function forwardModifier(ctl, input) {
   if (!MODIFIERS.has(input.key) || input.isAutoRepeat || (input.type !== 'keyDown' && input.type !== 'keyUp')) return;
   ctl.send('modifier-key', { key: input.key, down: input.type === 'keyDown' });
 }
+// A Mac: while a page's full screen comes or goes, Electron asks the window about the page's Esc again and again until it
+// takes it (webview_fullscreen.patch, a loop that never gets further), and Bifrost hangs. So the window takes one that a
+// page was just asked about (windows.js).
+let escInPage = false;
+function pageKey(input) {
+  if (!MAC || input.key !== 'Escape' || escInPage) return;
+  escInPage = true;
+  setImmediate(() => { escInPage = false; });
+}
+const escWasInPage = () => escInPage;
 const timing = require('./timing');
 const keyInfo = (input) => ({ key: input.key, at: Date.now(), mods: { control: !!input.control, alt: !!input.alt, meta: !!input.meta, shift: !!input.shift } });
 // Ctrl+Tab with its list of tabs (tabs.ctrlTabMenu) stays on this page until Ctrl comes up, which it has to hear:
@@ -586,6 +596,7 @@ function setup(guest, ctl, src) {
   guest.on('enter-html-full-screen', () => { htmlFullscreen = true; });
   guest.on('leave-html-full-screen', () => { htmlFullscreen = false; });
   guest.on('before-input-event', (e, input) => {
+    pageKey(input);
     forwardModifier(ctl, input);
     if (input.type === 'keyDown' && htmlFullscreen && input.key === 'Escape' && !input.isAutoRepeat) {
       e.preventDefault();
@@ -721,6 +732,7 @@ function setupPanel(guest, ctl, panel) {
   }
   guest.on('will-navigate', (e) => { if (protocol.isInternal(e.url)) e.preventDefault(); });
   guest.on('before-input-event', (e, input) => {
+    pageKey(input);
     forwardModifier(ctl, input);
     if (input.type !== 'keyDown') return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
@@ -1258,4 +1270,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, escWasInPage, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
