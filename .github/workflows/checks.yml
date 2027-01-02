@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['scratch-sym']
+        suite: ['scratch-sym','extensions','extras']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

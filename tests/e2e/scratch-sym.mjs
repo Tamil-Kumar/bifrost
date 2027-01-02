@@ -1,27 +1,17 @@
 // names for the addresses in a crash or a hang: castlabs' debug symbols
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-const sh = (c, t = 600000) => { const r = spawnSync('/bin/bash', ['-c', c], { encoding: 'utf8', timeout: t, maxBuffer: 1 << 28 }); return (r.stdout + r.stderr).trim(); };
+const sh = (c, t = 900000) => { const r = spawnSync('/bin/bash', ['-c', c], { encoding: 'utf8', timeout: t, maxBuffer: 1 << 28 }); return (r.stdout + r.stderr).trim(); };
 const say = (...a) => console.log('[sym]', ...a);
-const OUT = process.env.OUT, V = JSON.parse(fs.readFileSync('../../package.json', 'utf8')).engines.electron;
-const list = JSON.parse(sh(`curl -sSfL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/castlabs/electron-releases/releases/tags/v${V.replace('+', '%2B')}"`));
-say(list.assets.map((a) => `${a.name} ${Math.round(a.size / 1e6)}`).filter((n) => /darwin|sym/i.test(n)).join('\n      '));
-const want = list.assets.find((a) => /darwin-arm64.*dsym(?!.*snapshot)/i.test(a.name)) || list.assets.find((a) => /darwin-arm64.*symbols/i.test(a.name));
-say('want', want && want.name, sh('df -h / | tail -1'));
-if (want) { say(sh(`mkdir -p /tmp/dsym && cd /tmp/dsym && curl -sSfL -o s.zip "${want.browser_download_url}" && ls -la s.zip && (unzip -q -o s.zip || tar xf s.zip) && rm s.zip; find /tmp/dsym -maxdepth 2 | head -20; du -sh /tmp/dsym`)); }
+const OUT = process.env.OUT, V = JSON.parse(fs.readFileSync('../../package.json', 'utf8')).engines.electron.replace('+', '%2B');
+say(sh(`mkdir -p /tmp/dsym && cd /tmp/dsym && curl -sSfL -o s.tar.xz "https://github.com/castlabs/electron-releases/releases/download/v${V}/electron-v${V}-darwin-arm64-dsym.tar.xz" && tar xf s.tar.xz && rm s.tar.xz; du -sh /tmp/dsym`));
 const dwarf = sh('find /tmp/dsym -path "*DWARF*" -name "Electron Framework" | head -1'); say('dwarf', dwarf);
 const names = (base, addrs) => { const r = []; for (let i = 0; i < addrs.length; i += 400) r.push(...sh(`atos -arch arm64 -o "${dwarf}" -l ${base} ${addrs.slice(i, i + 400).join(' ')}`).split('\n')); return r; };
-// the hang
-say(sh('node scratch-rawfull.mjs 2>&1 | tail -6'));
-const f = `${OUT}/sample-Escagain.txt`;
-if (fs.existsSync(f) && dwarf) {
-  const s = fs.readFileSync(f, 'utf8'); const base = (/^\s+(0x[0-9a-f]+) -\s+0x[0-9a-f]+ .*Electron Framework.framework/m.exec(s) || [])[1]; say('base', base);
-  const L = s.slice(s.indexOf('Call graph')).split('\n'); const main = []; for (const l of L.slice(1)) { if (/^\s+\d+ Thread_/.test(l) && main.length) break; main.push(l); }
-  const rows = main.map((l) => /^([\s+!:|]*)(\d+) (.*?)\s+\(in ([^)]*)\).*?\[(0x[0-9a-f]+)/.exec(l)).filter((m) => m && Number(m[2]) >= 20);
-  const el = rows.filter((m) => m[4] === 'Electron Framework'); const n = names(base, el.map((m) => m[5])); el.forEach((m, i) => { m.name = n[i]; });
-  for (const m of rows) say(String(m[1].length / 2 | 0).padStart(3), m[2].padStart(4), (m.name || m[3]).slice(0, 230));
+const off = JSON.parse(fs.readFileSync('scratch-offsets.json', 'utf8'));
+for (const [k, rows] of Object.entries(off)) {
+  const el = rows.filter((m) => m[3]); const n = names('0x200000000', el.map((m) => '0x' + (0x200000000 + m[3]).toString(16))); el.forEach((m, i) => { m[2] = n[i]; });
+  say('the hang', k); for (const m of rows) say(String(m[0]).padStart(3), String(m[1]).padStart(4), m[2].slice(0, 250));
 }
-// the crash
 fs.writeFileSync('/tmp/walk.py', `import lldb
 def __lldb_init_module(d, _):
     p = d.GetSelectedTarget().GetProcess()
@@ -36,10 +26,10 @@ def __lldb_init_module(d, _):
         if m.file.basename == 'Electron Framework': print('BASE', hex(m.GetObjectFileHeaderAddress().GetLoadAddress(d.GetSelectedTarget())))
 `);
 fs.writeFileSync('/tmp/el/lldb2.sh', `#!/bin/sh\nlldb --batch -o "process handle SIGPIPE -n false -p true -s false" -o "process launch" -k "command script import /tmp/walk.py" -k quit -- /tmp/el/Electron.app/Contents/MacOS/Electron "$@" 2>&1 | tee -a ${OUT}/lldb-walk.log 1>&2\n`, { mode: 0o755 });
-for (let k = 0; k < 2; k++) {
+for (const s of (process.env.RUNS || 'extensions extras extras scratch-fsclose').split(' ')) {
   fs.writeFileSync(`${OUT}/lldb-walk.log`, '');
-  say(sh('ELECTRON=/tmp/el/lldb2.sh node extensions.mjs 2>&1 | grep "✓\\|✗\\|passed$" | cut -c1-120', 900000));
+  say(s, sh(`ELECTRON=/tmp/el/lldb2.sh node ${s}.mjs 2>&1 | grep "✓\\|✗\\|passed$\\|^\\[fs\\]" | cut -c1-200`, 1500000));
   const w = fs.readFileSync(`${OUT}/lldb-walk.log`, 'utf8'); const base = (/BASE (0x[0-9a-f]+)/.exec(w) || [])[1], at = [...w.matchAll(/WALK (0x[0-9a-f]+)/g)].map((m) => m[1]);
-  say('crash', base, at.length); if (base && dwarf) names(base, at).forEach((q, i) => say('  #' + i, q.slice(0, 260)));
+  say('crash', s, base, at.length); if (base && dwarf) names(base, at.slice(0, 92)).forEach((q, i) => say('  #' + i, q.slice(0, 260)));
 }
 process.exit(0);
