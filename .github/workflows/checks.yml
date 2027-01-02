@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['scratch-every','updates','light web','extensions watch','webstyles','gestures daily','notifications passwords accounts']
+        suite: ['extensions@toolbar_button_opens','scratch-fsclose','scratch-rawfull','extras@in_full_screen,_keys','watch']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

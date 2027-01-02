@@ -9,7 +9,10 @@ npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 cd tests/e2e
 (i=0; while sleep 15; do i=$((i+1)); [ $i -gt 24 ] && break; screencapture -x /tmp/out/screen-$i.png; done) &
-for s in $1; do
-  echo "== $s"; (ONLY="${ONLY:-}" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p); 
-  grep -v SharedImage /tmp/out/$s.log | tail -150
+defaults write com.apple.CrashReporter DialogType none
+for q in $1; do
+  s=${q%%@*}; only=""; [ "$s" != "$q" ] && only=$(echo "${q#*@}" | tr '_' ' ')
+  echo "== $s $only"; (ONLY="$only" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p);
+  grep -v "SharedImage\|MaxListeners\|TASK_CATEGORY\|TASK_SUPPRESSION" /tmp/out/$s.log | tail -150
 done
+sleep 5; ls ~/Library/Logs/DiagnosticReports 2>/dev/null; cp -r ~/Library/Logs/DiagnosticReports /tmp/out/reports 2>/dev/null; true
