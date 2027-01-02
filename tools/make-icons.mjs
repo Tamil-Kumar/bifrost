@@ -8,6 +8,9 @@
 // first, so no white from the background fringes it. Writes assets/icons/icon-{16..1024}.png (the tile
 // fills 15/16 of the square, like other app icons) and icon.ico (one PNG frame per size, 16 to 256, with the
 // in-between sizes Windows uses on scaled displays). Small sizes are sharpened a little. Needs sharp.
+// And the Mac's, tools/mac/Bifrost.icns (only Bifrost.app needs it, so it isn't among the assets every build has): the tile in
+// Apple's shape and size for one (824 of 1024, its corners' own curve, a soft shadow under it), or macOS puts it in a
+// gray frame.
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
@@ -129,10 +132,10 @@ const FILL = 15 / 16;   // of the square, as the tile
 // At the smallest sizes the dragon is shown bigger in its tile (the tile's empty edge cropped away), so it
 // still reads as a dragon at 16 pixels.
 const ZOOM = (size) => (size <= 24 ? 1.22 : size <= 32 ? 1.12 : 1);
-async function iconAt(size) {
+async function iconAt(size, { fill = FILL, shape = null, shadow = false } = {}) {
   // Work at 4× for the small sizes (then shrink: crisper than shrinking the full picture once).
   const work = size < 256 ? Math.min(1024, size * 4) : size;
-  const tile = Math.round(work * FILL), pad = Math.round((work - tile) / 2);
+  const tile = Math.round(work * fill), pad = Math.round((work - tile) / 2);
   const tileH = Math.round(tile * (bottom - top) / (right - left));
   // The part of the picture shown: all of the tile, or its middle for the smallest sizes (the dragon sits a
   // little above the middle).
@@ -141,14 +144,57 @@ async function iconAt(size) {
   const art = await sharp(rgb, { raw: { width: W, height: H, channels: C } })
     .extract({ left: cx, top: cy, width: cw, height: ch })
     .resize(tile, tileH, { kernel: 'lanczos3' }).png().toBuffer();
-  const mask = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tileH}"><path d="${outline(tile)}" fill="#fff"/></svg>`))
+  const mask = await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${tile}" height="${tileH}"><path d="${shape ? shape(tile) : outline(tile)}" fill="#fff"/></svg>`))
     .ensureAlpha().extractChannel(3).toBuffer();
   const cut = await sharp(art).joinChannel(mask).png().toBuffer();   // (art has no alpha of its own)
+  const at = { left: pad, top: pad + Math.round((tile - tileH) / 2) }, k = work / 1024;
+  const under = shadow ? await sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${work}" height="${work}"><path transform="translate(${at.left} ${at.top + 10 * k})" d="${shape(tile)}" fill="#000" fill-opacity=".3"/></svg>`)).blur(Math.max(0.3, 10 * k)).png().toBuffer() : null;
   let img = sharp({ create: { width: work, height: work, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
-    .composite([{ input: cut, left: pad, top: pad + Math.round((tile - tileH) / 2) }]);
+    .composite([...(under ? [{ input: under, left: 0, top: 0 }] : []), { input: cut, ...at }]);
   if (work !== size) img = sharp(await img.png().toBuffer()).resize(size, size, { kernel: 'lanczos3' });
   if (size <= 64) img = sharp(await img.png().toBuffer()).sharpen({ sigma: size <= 32 ? 0.6 : 0.5, m1: 0.6, m2: 2 });
   return img.png({ compressionLevel: 9 }).toBuffer();
+}
+
+// Apple's rounded square: straight sides that bend into the corner little by little (the curve UIKit and SwiftUI draw for
+// "continuous" corners, in units of the corner's radius), 185.4 on a side of 824.
+function appleShape(size) {
+  const r = size * 185.4 / 824, n = (v) => v.toFixed(3);
+  const corner = (px, py) => [[[1.088493, 0], [0.868407, 0], [0.669934, 0.065496]], null, [[0.372824, 0.169059], [0.16906, 0.372824], [0.074911, 0.631494]], [[0, 0.868407], [0, 1.088493], [0, 1.528665]]]
+    .map((c) => (c ? 'C ' + c.map(([a, b]) => px(a, b)).join(' ') : 'L ' + px(0.631494, 0.074911))).join(' ');
+  // (each corner in turn, as seen from it: along the side it's come to, then the next)
+  const tr = (a, b) => n(size - a * r) + ' ' + n(b * r), br = (a, b) => n(size - b * r) + ' ' + n(size - a * r), bl = (a, b) => n(a * r) + ' ' + n(size - b * r), tl = (a, b) => n(b * r) + ' ' + n(a * r);
+  return `M ${n(1.528665 * r)} 0 L ${tr(1.528665, 0)} ${corner(tr)} L ${br(1.528665, 0)} ${corner(br)} L ${bl(1.528665, 0)} ${corner(bl)} L ${tl(1.528665, 0)} ${corner(tl)} Z`;
+}
+
+// Apple's icon file: each picture with its kind, as PNG; 16 and 32 at 1x as runs of alpha, red, green and blue, the only
+// way every macOS reads those.
+async function icns() {
+  const out = [], png = {};
+  for (const s of [16, 32, 64, 128, 256, 512, 1024]) png[s] = await iconAt(s, { fill: 824 / 1024, shape: appleShape, shadow: true });
+  const argb = async (s) => {
+    const px = await sharp(png[s]).ensureAlpha().raw().toBuffer(), parts = [Buffer.from('ARGB')];
+    for (const ch of [3, 0, 1, 2]) {
+      const v = Array.from({ length: s * s }, (_, i) => px[i * 4 + ch]);
+      for (let i = 0; i < v.length;) {
+        let run = 1;
+        while (i + run < v.length && run < 130 && v[i + run] === v[i]) run++;
+        if (run >= 3) { parts.push(Buffer.from([run + 125, v[i]])); i += run; continue; }
+        let j = i;
+        while (j < v.length && j - i < 128 && !(j + 2 < v.length && v[j] === v[j + 1] && v[j] === v[j + 2])) j++;
+        parts.push(Buffer.from([j - i - 1, ...v.slice(i, j)])); i = j;
+      }
+    }
+    return Buffer.concat(parts);
+  };
+  for (const [kind, data] of [['ic04', await argb(16)], ['ic05', await argb(32)], ['ic11', png[32]], ['ic12', png[64]], ['ic07', png[128]], ['ic13', png[256]], ['ic08', png[256]], ['ic14', png[512]], ['ic09', png[512]], ['ic10', png[1024]]]) {
+    const head = Buffer.alloc(8);
+    head.write(kind, 0, 'latin1'); head.writeUInt32BE(data.length + 8, 4);
+    out.push(head, data);
+  }
+  const head = Buffer.alloc(8);
+  head.write('icns', 0, 'latin1'); head.writeUInt32BE(8 + out.reduce((a, b) => a + b.length, 0), 4);
+  return Buffer.concat([head, ...out]);
 }
 
 function ico(frames) {
@@ -175,5 +221,7 @@ for (const size of [16, 20, 24, 32, 40, 48, 64, 75, 128, 256, 512, 1024]) {
   if (size <= 256 && size !== 75) frames.push({ size, png });
 }
 fs.writeFileSync(path.join(OUT, 'icon.ico'), ico(frames));
+fs.mkdirSync(path.join(ROOT, 'tools', 'mac'), { recursive: true });
+fs.writeFileSync(path.join(ROOT, 'tools', 'mac', 'Bifrost.icns'), await icns());
 try { fs.rmSync(path.join(OUT, 'icon.svg')); } catch { /* already gone */ }
 console.log(`tile ${right - left}×${bottom - top} at ${left},${top}; corners R=${best.R} n=${best.n.toFixed(2)}; icons written to ${OUT}`);

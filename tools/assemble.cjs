@@ -414,7 +414,7 @@ function assembleDual({ runtimes, app, out, installers = null, stubs = null, log
   return { out, arches, installers: made, version: pkg.version };
 }
 
-module.exports = { assemble, assembleDual, makeInstaller, writeZip, flipFuses, brandExe };
+module.exports = { assemble, assembleDual, makeInstaller, writeZip, copyTree, flipFuses, brandExe };
 
 if (require.main === module) {
   const arg = (name) => { const a = process.argv.find((x) => x.startsWith(`--${name}=`)); return a ? a.slice(name.length + 3) : null; };

@@ -2,6 +2,8 @@
 // a step reporter, and real pointer/keyboard input through the X server (tools/xinput.py), so hover,
 // clicks and drags reach Bifrost the way a person's would. Run suites as a normal user under Xvfb:
 //   xvfb-run -a -s '-screen 0 1920x1080x24' node <suite>.mjs
+// On a Mac, on its own screen, with MACINPUT=<tools/macinput.c, built> for the pointer and the keys:
+//   ELECTRON=<Electron.app>/Contents/MacOS/Electron MACINPUT=… OUT=… PROFILES=… node <suite>.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -25,6 +27,9 @@ export const OUT = process.env.OUT || '/home/claude/bf-test/shots';
 export const PROFILES = process.env.PROFILES || '/home/claude/bf-test/profiles';
 fs.mkdirSync(OUT, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const MAC = process.platform === 'darwin';
+// Where the window is on the screen: the tests count from its corner. (A Mac's menu bar is above it.)
+const origin = { x: 0, y: 0 };
 
 export async function freePort() {
   return new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
@@ -87,7 +92,7 @@ export function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion
 // --------------------------------------------------------- real pointer and keys
 // One long-running helper that sends XTest input to the display Bifrost is on.
 export function xinput() {
-  const proc = spawn('python3', ['-I', path.join(HERE, 'tools', 'xinput.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const proc = MAC ? spawn(process.env.MACINPUT, [], { stdio: ['pipe', 'pipe', 'inherit'] }) : spawn('python3', ['-I', path.join(HERE, 'tools', 'xinput.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
   let buf = '';
   const waiting = [];
   proc.stdout.on('data', (d) => {
@@ -96,16 +101,17 @@ export function xinput() {
     while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiting.shift(); if (w) w(line); }
   });
   const cmd = (...a) => new Promise((resolve) => { waiting.push(resolve); proc.stdin.write(a.join(' ') + '\n'); });
+  const move = (x, y) => cmd('move', Math.round(x + origin.x), Math.round(y + origin.y));
   return {
-    move: (x, y) => cmd('move', Math.round(x), Math.round(y)),
+    cmd, move,
     down: (b = 1) => cmd('down', b),
     up: (b = 1) => cmd('up', b),
-    async click(x, y, b = 1) { if (x != null) await cmd('move', Math.round(x), Math.round(y)); await sleep(40); await cmd('down', b); await sleep(30); return cmd('up', b); },
+    async click(x, y, b = 1) { if (x != null) await move(x, y); await sleep(40); await cmd('down', b); await sleep(30); return cmd('up', b); },
     wheel: (dir = 'down', n = 1) => cmd('wheel', dir, n),
     key: (keysym) => cmd('key', keysym),
     keyDown: (keysym) => cmd('keydown', keysym),
     keyUp: (keysym) => cmd('keyup', keysym),
-    pos: () => cmd('pos').then((s) => s.split(' ').map(Number)),
+    pos: () => cmd('pos').then((s) => s.split(' ').map(Number)).then(([x, y]) => [x - origin.x, y - origin.y]),
     // (how many of the pointer's pixels show: 0 when it's hidden)
     cursor: () => cmd('cursor').then(Number),
     close() { try { proc.stdin.end(); proc.kill(); } catch { /* gone */ } },
@@ -123,7 +129,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   if (settings && fresh) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings, null, 2));
   const app = await _electron.launch({
     executablePath: ELECTRON,
-    args: [APP, `--profile=${dir}`, ...args],
+    args: [APP, `--profile=${dir}`, ...(MAC ? ['--use-mock-keychain'] : []), ...args],
     env: { ...process.env, BIFROST_TEST: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env },
     timeout: 60000,
   });
@@ -194,10 +200,12 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   }
   if (!win) throw new Error('no browser window: ' + app.windows().map((p) => p.url()).join(', '));
   await win.waitForFunction(() => window.__wbTest && document.readyState === 'complete', null, { timeout: 30000 });
-  await app.evaluate(({ BrowserWindow }, [width, height]) => {
+  Object.assign(origin, await app.evaluate(({ BrowserWindow, app, screen }, [width, height]) => {
     const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui'));
     if (w.isMaximized()) w.unmaximize();
-    w.setContentBounds({ x: 0, y: 0, width, height });
+    const at = process.platform === 'darwin' ? screen.getPrimaryDisplay().workArea : { x: 0, y: 0 };
+    w.setContentBounds({ x: at.x, y: at.y, width, height });
+    if (process.platform === 'darwin') app.focus({ steal: true });
     w.focus();
     // (the tests' pictures of pages asked for again when Chromium's compositor drops the request, as Bifrost asks
     // for its own again: main/capture.js. With nothing moving in the window, one now and then fails at once,
@@ -215,7 +223,8 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       };
       proto.__testRetry = true;
     }
-  }, [width, height]);
+    return { x: at.x, y: at.y };
+  }, [width, height]));
   await sleep(300);
   return t;
 }
