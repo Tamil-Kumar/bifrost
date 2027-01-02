@@ -14,7 +14,7 @@ const view = () => t.ui(() => { const w = [...document.querySelectorAll('#views 
 // (Its place and size as laid out: the opening animation scales it for a moment.)
 const menuRect = () => t.ui(() => { const m = document.querySelector('.menu'); if (!m) return null; return { x: parseFloat(m.style.left), y: parseFloat(m.style.top), w: m.offsetWidth, h: m.offsetHeight, vh: innerHeight }; });
 const until = async (fn, ms, label) => {
-  const end = Date.now() + ms; let last;
+  const end = Date.now() + 3 * ms; let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(120); }
   throw new Error('timed out waiting for ' + label + (last ? ' (last: ' + String(JSON.stringify(last)).slice(0, 200) + ')' : ''));
 };

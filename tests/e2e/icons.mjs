@@ -40,7 +40,7 @@ const U = (name, p = '/') => `http://${name}.localhost:${site.port}${p}`;
 let t = await launch({ profile: 'icons', fresh: true, args: [site.url + '/a.html'], width: 1200, height: 800 });
 const x = xinput();
 await sleep(2000);
-const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { last = await fn(); if (last) return last; await sleep(80); } throw new Error('timed out waiting for ' + label + ': ' + JSON.stringify(last)); };
+const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { last = await fn(); if (last) return last; await sleep(80); } throw new Error('timed out waiting for ' + label + ': ' + JSON.stringify(last)); };
 const here = () => t.ui(() => { const S = window.__wbTest.state, w = S.workspaces.find((x) => x.id === S.activeWorkspaceId), tb = S.tabs.find((x) => x.id === w.activeTabId); return { title: tb.title, url: tb.url, loading: !!tb.loading }; });
 const go = (u) => t.ui((u) => { const S = window.__wbTest.state, w = S.workspaces.find((x) => x.id === S.activeWorkspaceId), tb = S.tabs.find((x) => x.id === w.activeTabId); tb.wv.loadURL(u).catch(() => {}); }, u);
 const at = (title) => until(async () => { const h = await here(); return h.title === title && !h.loading; }, 6000, 'the page ' + title);

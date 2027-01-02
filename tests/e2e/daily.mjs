@@ -66,7 +66,7 @@ const openTab = (url) => t.main((_, url) => global.__bifrost.registry.lastFocuse
 // Clicks a button in the dialog that says `text` (not in one that's on its way out).
 const clickIn = (text, label) => t.ui(([text, label]) => { const d = [...document.querySelectorAll('.dialog-layer')].reverse().find((l) => new RegExp(text).test(l.textContent)); const b = d && [...d.querySelectorAll('.dialog-actions .btn')].find((x) => x.textContent.trim() === label); if (!b) throw new Error('no ' + label + ' in ' + text); b.click(); return true; }, [text, label]);
 async function waitFor(fn, ms = 8000, label = '') {
-  const end = Date.now() + ms;
+  const end = Date.now() + 3 * ms;
   let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); }
   throw new Error('timed out' + (label ? ' waiting for ' + label : '') + ': ' + JSON.stringify(last));

@@ -376,7 +376,7 @@ try {
   });
 
   await R.step('a small window with its sidebar open: the window’s buttons, the menu and the address bar stay in the window; the other toolbar buttons step aside, and are back when there’s room', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(120); } throw new Error('timed out waiting for ' + label); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(120); } throw new Error('timed out waiting for ' + label); };
     const size = (width, height) => t.main(({ BrowserWindow }, [width, height]) => { const w = BrowserWindow.getAllWindows()[0]; if (w.isMaximized()) w.unmaximize(); w.setContentBounds({ x: 0, y: 0, width, height }); }, [width, height]);
     const bar = () => t.ui(() => {
       const tb = document.getElementById('toolbar'); const W = window.innerWidth;

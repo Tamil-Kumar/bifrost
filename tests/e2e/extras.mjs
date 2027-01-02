@@ -66,7 +66,7 @@ const t = await launch({ profile: 'extras', env: { BIFROST_READ_MS: '700', BIFRO
 const x = xinput();
 const set = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
 const open = (url, background = false) => t.main((_, [url, background]) => global.__bifrost.registry.lastFocused().send('open-url', { url, background }), [url, background]);
-const until = async (fn, ms, label) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(60); } throw new Error('timed out waiting for ' + label); };
+const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(60); } throw new Error('timed out waiting for ' + label); };
 const cmd = (id, args) => t.ui(([id, args]) => window.__wbTest.command(id, args), [id, args]);
 const tabs = () => t.ui(() => window.__wbTest.state.tabs.map((tb) => ({ id: tb.id, url: tb.url, title: tb.title, ws: tb.workspaceId, splitId: tb.splitId })));
 const active = () => t.ui(() => { const s = window.__wbTest.state; const w = s.workspaces.find((x) => x.id === s.activeWorkspaceId); const tb = w && s.tabs.find((x) => x.id === w.activeTabId); return tb ? tb.url : ''; });

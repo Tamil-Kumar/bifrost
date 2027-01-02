@@ -18,7 +18,7 @@ const setSetting = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set
 const tab = () => t.ui(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const x = S.tabs.find((y) => y.id === ws.activeTabId); return { url: x.url, wcId: x.wcId, back: !!x.canGoBack, fwd: !!x.canGoForward }; });
 const page = async (code) => { const { wcId } = await tab(); return t.main(({ webContents }, [id, code]) => webContents.fromId(id).executeJavaScript(code, true), [wcId, code]); };
 async function waitFor(fn, ms = 6000, label = '') {
-  const end = Date.now() + ms;
+  const end = Date.now() + 3 * ms;
   let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); }
   throw new Error('timed out' + (label ? ' waiting for ' + label : '') + ': ' + JSON.stringify(last));

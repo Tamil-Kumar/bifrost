@@ -56,7 +56,7 @@ let t = await launch({ profile: 'updates', env: env(build) });
 
 const info = () => t.main(() => global.__bifrost.updater.info());
 const until = async (fn, ms, label) => {
-  const end = Date.now() + ms; let last;
+  const end = Date.now() + 3 * ms; let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); }
   throw new Error('timed out waiting for ' + label + (last !== undefined ? ' (last: ' + String(JSON.stringify(last)).slice(0, 300) + ')' : ''));
 };

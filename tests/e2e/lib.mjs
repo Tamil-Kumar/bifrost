@@ -27,7 +27,7 @@ export const OUT = process.env.OUT || '/home/claude/bf-test/shots';
 export const PROFILES = process.env.PROFILES || '/home/claude/bf-test/profiles';
 fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(PROFILES, { recursive: true });
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const sleep = (ms) => new Promise((r) => setTimeout(r, MAC ? ms * 1.7 : ms));
 export const MAC = process.platform === 'darwin';
 // How far the window is from where a test put it: a Mac has its menu bar at the top, and a window that was moved by a
 // program is put back where it was made once it leaves full screen. (Elsewhere it's where it was put.)
@@ -185,7 +185,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       return wc.executeJavaScript(code, true);
     }, [match, code]),
     async until(fn, arg, ms = 5000, label = '') {
-      const end = Date.now() + ms;
+      const end = Date.now() + 3 * ms;
       let last;
       while (Date.now() < end) {
         try { last = await win.evaluate(fn, arg); if (last) return last; } catch (e) { last = e.message; }

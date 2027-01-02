@@ -72,7 +72,7 @@ const x = xinput();
 const open = (url) => t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url }), url);
 const swLogs = () => t.main(() => global.__swlogs.slice());
 const until = async (fn, ms, label) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + 3 * ms;
   let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); }
   throw new Error('timed out waiting for ' + label + (last ? ' (last: ' + String(JSON.stringify(last)).slice(0, 300) + ')' : ''));

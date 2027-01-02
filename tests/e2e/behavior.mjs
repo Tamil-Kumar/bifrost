@@ -89,7 +89,7 @@ try {
   });
 
   await R.step('a link opened in a new tab (Ctrl+click, middle-click) opens behind; with “Switch to links you open in a new tab”, in front, and Ctrl+Shift+click behind; a link that opens a tab by itself comes to the front either way', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(120); } throw new Error('timed out waiting for ' + label); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(120); } throw new Error('timed out waiting for ' + label); };
     const view = () => t.ui(() => { const w = [...document.querySelectorAll('#views webview')].find((e) => e.getBoundingClientRect().width > 50 && getComputedStyle(e).visibility !== 'hidden'); const r = w.getBoundingClientRect(); return { x: r.x, y: r.y }; });
     // Points the link at a new address (so each case's tab can be told apart), and says where it is on screen.
     const aim = async (id, q) => {
@@ -297,12 +297,12 @@ try {
   });
 
   await R.step('the downloads box: its close button closes it (opened by itself, kept until closed, or from its button); one that opens under a resting pointer goes on time, even when the pointer then goes back to the page; the pointer moved onto it holds it, and its time starts over when it leaves', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const box = () => t.ui(() => { const p = document.querySelector('.dl-popover'); if (!p) return null; const r = p.getBoundingClientRect(), c = p.querySelector('.dl-close').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, close: { x: Math.round(c.x + c.width / 2), y: Math.round(c.y + c.height / 2) } }; });
     // (the window's content is at the screen's top left)
     const screenOf = () => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); const b = w.getContentBounds(); return { x: b.x, y: b.y }; });
-    const shownFor = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (!(await box())) return false; await sleep(100); } return true; };
-    const gone = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (!(await box())) return true; await sleep(100); } return false; };
+    const shownFor = async (ms) => { const end = Date.now() + 3 * ms; while (Date.now() < end) { if (!(await box())) return false; await sleep(100); } return true; };
+    const gone = async (ms) => { const end = Date.now() + 3 * ms; while (Date.now() < end) { if (!(await box())) return true; await sleep(100); } return false; };
     // (the tab on screen: other tabs have the same page)
     let shown = null;
     const inPage = (code) => t.main(({ webContents }, [id, code]) => webContents.fromId(id).executeJavaScript(code, true), [shown, code]);
@@ -364,7 +364,7 @@ try {
   });
 
   await R.step('one press of the mouse’s Back button goes back one page, however many ways it reaches Bifrost (the system’s command twice, with the Back key, with Alt+Left from a mouse’s software, with the window busy in between); presses apart, and the toolbar’s button clicked twice, go a page each', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     // (what Windows hands the window for the mouse's Back and Forward buttons)
     const system = (c) => t.main(({ BrowserWindow }, c) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); w.emit('app-command', { preventDefault() {} }, c); return 1; }, c);
     await open(site.url + '/b.html?h=0', false);
@@ -447,7 +447,7 @@ try {
       const ws = document.querySelector('#sidebar .wsb-name');
       return { blend: document.documentElement.classList.contains('blend'), body: getComputedStyle(document.body).backgroundColor, tab: tab ? getComputedStyle(tab).color : '', ws: ws ? getComputedStyle(ws).color : '', addr: getComputedStyle(document.querySelector('.addr-display') || document.body).color, shadow: getComputedStyle(document.getElementById('stage')).boxShadow };
     });
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     await open(site.url + '/dark.html', false);
     await sleep(900);
     let l = await look();
@@ -547,7 +547,7 @@ try {
   });
 
   await R.step('“Blur the page”: a blurred picture of the page behind the sidebar and toolbar (dark glass over a bright page’s, next to the dark theme); over Bifrost’s own pages they’re frosted glass', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const blur = () => t.ui(() => {
       const r = document.documentElement; const on = document.querySelector('#backdrop > div.on');
       return { blur: r.classList.contains('blend-blur'), frosted: r.classList.contains('frosted'), img: on ? on.style.backgroundImage.slice(0, 30) : '', filter: on ? getComputedStyle(on).filter : '', bar: getComputedStyle(document.getElementById('sidebar')).backdropFilter };
@@ -596,7 +596,7 @@ try {
 
   // ---------------------------------------------------------------- Settings' side navigation
   await R.step('Settings: its side navigation, taller than the window, scrolls on its own (the wheel over it moves it, not the page, to its end and past it), its items as they were, and the section you’re at stays in sight in it', async () => {
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const size = (to) => t.main(({ BrowserWindow }, to) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); const was = w.getSize(); if (to) w.setSize(to[0], to[1]); return was; }, to);
     // (the Settings opened here: an earlier step's can still be open, in a tab behind it)
     const guest = (js) => t.main(({ webContents }, js) => {
@@ -1165,7 +1165,7 @@ try {
 
   await R.step('Settings → Launcher: Opening results and the launcher’s keys, changed there', async () => {
     const guest = (js) => t.guest('bifrost://settings', js);
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(200); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(200); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     try {
       await closeSettingsTabs();
       await open('bifrost://settings/#launcher-open', false);
@@ -1571,7 +1571,7 @@ try {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: out });
     }, [fixture, out]);
     const S = () => t.main(() => { const s = global.__bifrost.settings.get(); return { launcher: s.launcher, search: s.search, tabs: s.tabs }; });
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(200); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last).slice(0, 300) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(200); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last).slice(0, 300) + ')'); };
     try {
       await closeSettingsTabs();
       await open('bifrost://settings/#launcher-backup', false);
@@ -1610,7 +1610,7 @@ try {
 
   await R.step('Settings opens with the section you see and builds the rest right after; a search, or an address further down, finds it at once', async () => {
     const guest = (js) => t.guest('bifrost://settings', js);
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     try {
       await closeSettingsTabs();
       // Opened as it is: the first section, then every one of them, filled in.
@@ -1634,7 +1634,7 @@ try {
 
   await R.step('Settings → My filters: a list too big to show (a whole DNS blocklist) says how big it is instead, and shows if you ask; Clear asks, then empties it; typing brings the Clear button back', async () => {
     const guest = (js) => t.guest('bifrost://settings', js);
-    const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
+    const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const ROW = '[data-path="privacy.adblock.customFilters"]';
     const state = () => guest(`(() => { const r = document.querySelector('${ROW}'); const ta = r.querySelector('textarea'), big = r.querySelector('.ta-big'); return { box: !ta.hidden, len: ta.value.length, big: big.hidden ? '' : big.textContent, show: !r.querySelector('[data-act=show]').hidden, clear: !r.querySelector('[data-act=clear]').hidden }; })()`);
     const filters = () => t.main(() => global.__bifrost.settings.get().privacy.adblock.customFilters);

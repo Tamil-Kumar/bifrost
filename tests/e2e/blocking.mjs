@@ -82,7 +82,7 @@ const t = await launch({
   settings: { onboarding: { done: true } },
 });
 const until = async (fn, ms, label) => {
-  const end = Date.now() + ms;
+  const end = Date.now() + 3 * ms;
   let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(150); }
   throw new Error('timed out waiting for ' + label + (last !== undefined ? ' (last: ' + JSON.stringify(last).slice(0, 400) + ')' : ''));

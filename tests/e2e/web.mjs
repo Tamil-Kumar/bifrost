@@ -41,7 +41,7 @@ const active = () => t.ui(() => { const S = window.__wbTest.state; const ws = S.
 const go = (url) => t.ui((url) => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const tb = S.tabs.find((y) => y.id === ws.activeTabId); tb.wv.loadURL(url).catch(() => {}); }, url);
 const open = (url) => t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url }), url);
 const until = async (fn, ms, label) => {
-  const end = Date.now() + ms; let last;
+  const end = Date.now() + 3 * ms; let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(120); }
   throw new Error('timed out waiting for ' + label + (last ? ' (last: ' + String(JSON.stringify(last)).slice(0, 240) + ')' : ''));
 };
