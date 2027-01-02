@@ -15,7 +15,7 @@ const at = await t.ui(() => { const w = [...document.querySelectorAll('#views we
 await x.move(at[0] + 130, at[1] + 120); await sleep(300); say('over the button:', await seen('a'), 'pixels of it');
 for (const how of ['a click', 'the page itself']) {
   if (how === 'a click') await x.click(at[0] + 130, at[1] + 120); else { await x.move(at[0] + 500, at[1] + 400); await sleep(400); await t.guest('/player', 'document.getElementById("p").requestFullscreen().then(() => 1)'); }
-  await sleep(1200); say(how + ': going in', await seen('b')); await sleep(2500); say('   in full screen, still:', await seen('c'));
+  await sleep(5000); say(how + ': in full screen, still:', await seen('c'), await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()));
   const [mx, my] = await x.pos(); await x.cmd('move', Math.round(mx + 40), Math.round(my + 40)); await sleep(300); say('   moved:', await seen('d')); await sleep(2600); say('   still again:', await seen('e'));
   await x.key('Escape'); await sleep(2500); say('   out:', await seen('f'), await t.guest('/player', '!!document.fullscreenElement'));
 }
