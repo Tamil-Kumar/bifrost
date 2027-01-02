@@ -137,6 +137,7 @@ function register() {
   ipc.on('net:preconnect', 'ui', (event, url) => { const ctl = ctlOf(event); if (ctl && typeof url === 'string') require('./predictor').preconnect(ctl.ses, url, 1); });
   // Auto-hiding bars: follow the pointer for this window, and hide Windows' caption buttons with the top bar.
   ipc.on('window:edges', 'ui', (event, on) => { const ctl = ctlOf(event); if (ctl) require('./edges').set(ctl, !!on); });
+  ipc.on('window:nudge', 'ui', (event) => { const ctl = ctlOf(event); if (ctl && !ctl.win.isDestroyed()) windows.nudge(ctl.win); });
   ipc.on('window:caption-hidden', 'ui', (event, hidden) => { const ctl = ctlOf(event); if (ctl) windows.setCaptionHidden(ctl, !!hidden); });
   // Where the pointer really is, in the window (over a page, the window's UI hears nothing of it).
   ipc.handle('window:pointer', 'ui', (event) => {

@@ -234,7 +234,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     win.on('enter-html-full-screen', () => { byPage = byPage || !full; pageIn = true; });
     win.on('leave-html-full-screen', () => { pageIn = false; });
     win.on('enter-full-screen', () => { full = true; setTimeout(() => { if (byPage && !pageIn && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false); }, 100); });
-    win.on('leave-full-screen', () => { full = byPage = false; });
+    win.on('leave-full-screen', () => { full = byPage = false; ctl.send('left-full-screen'); });
     // (on its way back already, with its buttons: the toolbar makes room for them now, not once it's there)
     win.on('resize', () => { if (full && !win.isFullScreen()) { full = false; ctl.send('fullscreen', false); } });
   }
@@ -365,6 +365,14 @@ function setCaptionColors(ctl, colors) {
   applyOverlay(ctl);
 }
 
+// A pixel higher and back: Chromium tells the window's page how things are again (ui/js/views.js, afterFullScreen).
+function nudge(win) {
+  if (win.isFullScreen()) return;
+  const b = win.getBounds();
+  win.setBounds({ ...b, height: b.height + 1 });
+  setTimeout(() => { if (!win.isDestroyed() && !win.isFullScreen()) win.setBounds(b); }, 60);
+}
+
 // A window made before the top bar was set to auto-hide still has Windows' caption buttons: while the bar
 // is hidden they're shrunk to nothing and painted in the page's colors (a new window gets Bifrost's own).
 // A Mac's just go, and come back.
@@ -407,4 +415,4 @@ function openUrls(urls, { newWindow = false } = {}) {
   return !newWindow && ctx.openFirst ? ctx.openFirst(urls) : create({ urls });
 }
 
-module.exports = { create, openUrls, updateTitleBars, setCaptionColors, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };
+module.exports = { create, openUrls, updateTitleBars, setCaptionColors, nudge, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };

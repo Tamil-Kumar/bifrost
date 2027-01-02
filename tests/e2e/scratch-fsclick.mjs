@@ -22,7 +22,7 @@ async function start(name) {
 }
 const tap = async (px, py) => { await x.cmd('move', Math.round(px), Math.round(py)); await sleep(80); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); };
 const FIX = { none: '', resize: 'const w = BrowserWindow.getAllWindows()[0], b = w.getBounds(); w.setBounds({ ...b, height: b.height - 1 }); await new Promise((r) => setTimeout(r, 300)); w.setBounds(b);', invalidate: 'for (const w of webContents.getAllWebContents()) w.invalidate();' };
-for (const [how, moved, fix] of [['esc', false, 'none'], ['page', false, 'none'], ['esc', true, 'none'], ['page', true, 'none'], ['esc', true, 'invalidate'], ['esc', true, 'resize']]) {
+for (const [how, moved, fix] of [['esc', false, 'none'], ['page', false, 'none'], ['tab', false, 'none'], ['green', false, 'none'], ['esc', true, 'none'], ['again', false, 'none']]) {
   const b = await start('fsclick'), tag = how + (moved ? ', moved before' : '') + (fix === 'none' ? '' : ', then ' + fix);
   if (moved) { await b.ev('BrowserWindow.getAllWindows()[0].setBounds({ x: 0, y: 31, width: 1440, height: 900 })'); await sleep(600); }
   await b.ev(`global.__bifrost.registry.lastFocused().send('open-url', { url: '${site.url}/full', background: false })`); await sleep(3000);
@@ -37,7 +37,9 @@ for (const [how, moved, fix] of [['esc', false, 'none'], ['page', false, 'none']
   };
   await check('before');
   { const { w, v } = await at(); await tap(w.x + v[0] + 300, w.y + v[1] + 300); } await sleep(3000); say(tag, 'in full screen', await PAGE('JSON.stringify([!!document.fullscreenElement, innerWidth, innerHeight])'));
-  if (how === 'esc') await x.key('Escape'); else await tap(500, 500);
+  const M = { c: 'Control_L', m: 'Mac_Control' }, press = async (mods, k) => { for (const q of mods) { await x.cmd('keydown', M[q]); await sleep(15); } await x.cmd('key', k); for (const q of [...mods].reverse()) await x.cmd('keyup', M[q]); };
+  if (how === 'esc') await x.key('Escape'); else if (how === 'page') await tap(500, 500); else if (how === 'tab') { await press(['c'], '1'); await sleep(3500); await press(['c'], '2'); } else if (how === 'green') await press(['m', 'c'], 'f');
+  else { await x.key('Escape'); await sleep(1500); const { w, v } = await at(); await tap(w.x + v[0] + 300, w.y + v[1] + 300); await sleep(3000); say(tag, 'in again', await PAGE('JSON.stringify([!!document.fullscreenElement, innerWidth, innerHeight])')); await x.key('Escape'); }
   await sleep(3000); if (fix !== 'none') { await b.ev(FIX[fix]); await sleep(1200); }
   await check('after'); await sleep(1500); await check('later'); spawnSync('screencapture', ['-x', `${OUT}/fsclick-${how}-${moved}.png`]);
   await b.close();

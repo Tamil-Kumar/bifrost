@@ -51,6 +51,7 @@ function listen() {
   wb.on('tab-backdrop', ({ wcId, color } = {}) => V.setBackdrop(wcId, color));
   wb.on('window-focus', (f) => { S.focused = !!f; Theme.applyWindowState(); });
   wb.on('fullscreen', (f) => { S.fullscreen = !!f; Theme.applyWindowState(); });
+  wb.on('left-full-screen', V.afterFullScreen);
   wb.on('maximized', (m) => { S.maximized = !!m; Theme.applyWindowState(); TB.refreshCaption(); });
   wb.on('adblock-count', ({ wcId, count }) => { const t = tabByWc(wcId); if (t) setTab(t, { blocked: count }); });
   wb.on('settings-changed', ({ path, settings }) => {

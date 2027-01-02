@@ -199,7 +199,8 @@ function signWidevine(apps) {
 function codesign(app) {
   const inside = (...p) => path.join(app, 'Contents', 'Frameworks', ...p), fw = inside('Electron Framework.framework', 'Versions', 'A');
   const sign = (p) => run('codesign', ['--force', '--sign', '-', '--timestamp=none', p], { stdio: ['ignore', 'ignore', 'inherit'] });
-  for (const d of ['Libraries', 'Helpers']) for (const f of fs.existsSync(path.join(fw, d)) ? fs.readdirSync(path.join(fw, d)) : []) if (/\.dylib$|^chrome_crashpad_handler$/.test(f)) sign(path.join(fw, d, f));
+  const program = (f) => { const b = Buffer.alloc(4), fd = fs.openSync(f, 'r'); try { fs.readSync(fd, b, 0, 4, 0); } finally { fs.closeSync(fd); } return /^(cffaedfe|cafebabe)$/.test(b.toString('hex')); };
+  for (const d of ['Libraries', 'Helpers']) for (const f of fs.existsSync(path.join(fw, d)) ? fs.readdirSync(path.join(fw, d)) : []) if (program(path.join(fw, d, f))) sign(path.join(fw, d, f));
   const ship = inside('Squirrel.framework', 'Versions', 'A', 'Resources', 'ShipIt');
   if (fs.existsSync(ship)) sign(ship);
   for (const f of fs.readdirSync(inside())) if (f.endsWith('.framework')) sign(inside(f));
