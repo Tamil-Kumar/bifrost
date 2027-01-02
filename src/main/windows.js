@@ -222,10 +222,11 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   win.once('ready-to-show', () => { timing.once('ui-painted'); if (show && whenPainted) reveal(); });
   win.webContents.once('dom-ready', () => timing.once('ui-dom'));
   win.webContents.once('did-finish-load', () => timing.once('ui-loaded'));
-  win.on('focus', () => { ctx.registry.focus(win.id); ctl.send('window-focus', true); });
+  const menu = () => { if (MAC) require('./menubar').fullScreen(); };
+  win.on('focus', () => { ctx.registry.focus(win.id); ctl.send('window-focus', true); menu(); });
   win.on('blur', () => ctl.send('window-focus', false));
-  win.on('enter-full-screen', () => ctl.send('fullscreen', true));
-  win.on('leave-full-screen', () => ctl.send('fullscreen', false));
+  win.on('enter-full-screen', () => { ctl.send('fullscreen', true); menu(); });
+  win.on('leave-full-screen', () => { ctl.send('fullscreen', false); menu(); });
   // A Mac slides a window into full screen. A page that's out of it again before the window is there, or gone, would leave
   // the window in it: it's brought back then.
   if (MAC) {
@@ -234,6 +235,8 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     win.on('leave-html-full-screen', () => { pageIn = false; });
     win.on('enter-full-screen', () => { full = true; setTimeout(() => { if (byPage && !pageIn && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false); }, 100); });
     win.on('leave-full-screen', () => { full = byPage = false; });
+    // (on its way back already, with its buttons: the toolbar makes room for them now, not once it's there)
+    win.on('resize', () => { if (full && !win.isFullScreen()) { full = false; ctl.send('fullscreen', false); } });
   }
   win.on('maximize', () => ctl.send('maximized', true));
   win.on('unmaximize', () => ctl.send('maximized', false));

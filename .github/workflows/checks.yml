@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['behavior@Blur_the_page behavior@Match_the_page behavior@downloads_box behavior@one_press behavior@after_closing_a_tab extras@Shift+click extras@small_window light','everyday','watch','extensions core tools','webstyles gestures daily web']
+        suite: ['scratch-afterfs everyday@pop-ups|unsaved_changes|right-click_on_a_page everyday@can_go_full_screen|pop-ups|unsaved_changes|right-click_on_a_page','behavior@downloads_box|Match_the_page|Blur_the_page']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

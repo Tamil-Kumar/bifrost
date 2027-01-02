@@ -3,7 +3,7 @@
 // it. There, a key goes to the page first (or the box you're typing in), and to the menu when that had no use for it,
 // as in other browsers: so every shortcut is in the menu, and the ones with no place in it are items that don't show.
 // (Windows and Linux have Bifrost's own menu alone: ui/js/appmenu.js.)
-const { app, Menu, BrowserWindow } = require('electron');
+const { app, Menu, BrowserWindow, systemPreferences } = require('electron');
 const ctx = require('./context');
 const { shortcutMap, parseAccelerator } = require('../shared/defaults');
 
@@ -60,9 +60,9 @@ function template() {
   const left = new Map(Object.entries(map).map(([id, l]) => [id, (l || []).filter(has)]));
   const hidden = (id, acc) => ({ label: id, accelerator: menuKey(acc), visible: false, click: () => run(id) });
   // (a command's other shortcuts are right after it)
-  const item = (label, id, extra = {}) => {
+  const item = (label, id, extra = {}, taken = true) => {
     const [first, ...more] = left.get(id) || [];
-    left.delete(id);
+    if (taken) left.delete(id);
     return [Object.assign({ label, click: () => run(id, extra.args) }, first ? { accelerator: menuKey(first) } : null, extra, { args: undefined }), ...more.map((acc) => hidden(id, acc))];
   };
   const tick = (label, id, on) => item(label, id, { type: 'checkbox', checked: !!on });
@@ -123,8 +123,9 @@ function template() {
       item('Translate Page', 'translatePage'),
       tick('Dark Mode for Websites', 'toggleWebDark', s.webStyles.dark),
       line,
-      // (the system's own, or it adds another: it says Exit itself, in full screen)
-      item('Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
+      // (one of the two: fullScreen() below)
+      item('Exit Full Screen', 'fullscreen', { role: 'togglefullscreen', id: 'exitFull', visible: false, acceleratorWorksWhenHidden: false }, false)[0],
+      item('Enter Full Screen', 'fullscreen', { role: 'togglefullscreen', id: 'enterFull', acceleratorWorksWhenHidden: false }),
       line,
       item('View Page Source', 'viewSource'),
       item('Developer Tools', 'devtools'),
@@ -189,9 +190,19 @@ function build() {
   if (now === said) return;
   said = now;
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
+  fullScreen();
+}
+
+// Enter or Exit Full Screen, as the window in front is.
+function fullScreen() {
+  const m = Menu.getApplicationMenu(), w = BrowserWindow.getFocusedWindow(), on = !!w && w.isFullScreen();
+  const enter = m && m.getMenuItemById('enterFull'), exit = m && m.getMenuItemById('exitFull');
+  if (enter && exit) { enter.visible = !on; exit.visible = on; }
 }
 
 function init() {
+  // (or macOS adds an Enter Full Screen of its own, which goes on saying that in full screen)
+  systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', false);
   build();
   app.dock.setMenu(Menu.buildFromTemplate([
     { label: 'New Window', click: () => { run('newWindow'); app.focus({ steal: true }); } },
@@ -201,4 +212,4 @@ function init() {
   ctx.settings.on('changed', ({ path: p }) => { if (!p || /^(keyboard|macros|appearance|webStyles)/.test(p)) { clearTimeout(t); t = setTimeout(build, 60); } });
 }
 
-module.exports = { init, build, has, menuKey, run, template };
+module.exports = { init, build, fullScreen, has, menuKey, run, template };
