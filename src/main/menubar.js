@@ -56,13 +56,13 @@ function run(id, args) {
 
 // ------------------------------------------------------------ what's in it
 function template() {
-  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s);
+  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s), front = BrowserWindow.getFocusedWindow();
   const left = new Map(Object.entries(map).map(([id, l]) => [id, (l || []).filter(has)]));
   const hidden = (id, acc) => ({ label: id, accelerator: menuKey(acc), visible: false, click: () => run(id) });
   // (a command's other shortcuts are right after it)
-  const item = (label, id, extra = {}, taken = true) => {
+  const item = (label, id, extra = {}) => {
     const [first, ...more] = left.get(id) || [];
-    if (taken) left.delete(id);
+    left.delete(id);
     return [Object.assign({ label, click: () => run(id, extra.args) }, first ? { accelerator: menuKey(first) } : null, extra, { args: undefined }), ...more.map((acc) => hidden(id, acc))];
   };
   const tick = (label, id, on) => item(label, id, { type: 'checkbox', checked: !!on });
@@ -123,9 +123,7 @@ function template() {
       item('Translate Page', 'translatePage'),
       tick('Dark Mode for Websites', 'toggleWebDark', s.webStyles.dark),
       line,
-      // (one of the two: fullScreen() below)
-      item('Exit Full Screen', 'fullscreen', { role: 'togglefullscreen', id: 'exitFull', visible: false, acceleratorWorksWhenHidden: false }, false)[0],
-      item('Enter Full Screen', 'fullscreen', { role: 'togglefullscreen', id: 'enterFull', acceleratorWorksWhenHidden: false }),
+      item(front && front.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
       line,
       item('View Page Source', 'viewSource'),
       item('Developer Tools', 'devtools'),
@@ -190,15 +188,10 @@ function build() {
   if (now === said) return;
   said = now;
   Menu.setApplicationMenu(Menu.buildFromTemplate(t));
-  fullScreen();
 }
-
-// Enter or Exit Full Screen, as the window in front is.
-function fullScreen() {
-  const m = Menu.getApplicationMenu(), w = BrowserWindow.getFocusedWindow(), on = !!w && w.isFullScreen();
-  const enter = m && m.getMenuItemById('enterFull'), exit = m && m.getMenuItemById('exitFull');
-  if (enter && exit) { enter.visible = !on; exit.visible = on; }
-}
+// (Not while macOS is telling of what changed, a window going in or out of full screen, say: it's at the menu then too.)
+let soon = null;
+function update(ms = 60) { clearTimeout(soon); soon = setTimeout(build, ms); }
 
 function init() {
   // (or macOS adds an Enter Full Screen of its own, which goes on saying that in full screen)
@@ -208,8 +201,7 @@ function init() {
     { label: 'New Window', click: () => { run('newWindow'); app.focus({ steal: true }); } },
     { label: 'New Private Window', click: () => { run('newPrivateWindow'); app.focus({ steal: true }); } },
   ]));
-  let t = null;
-  ctx.settings.on('changed', ({ path: p }) => { if (!p || /^(keyboard|macros|appearance|webStyles)/.test(p)) { clearTimeout(t); t = setTimeout(build, 60); } });
+  ctx.settings.on('changed', ({ path: p }) => { if (!p || /^(keyboard|macros|appearance|webStyles)/.test(p)) update(); });
 }
 
-module.exports = { init, build, fullScreen, has, menuKey, run, template };
+module.exports = { init, build, update, has, menuKey, run, template };

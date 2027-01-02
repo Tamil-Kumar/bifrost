@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['scratch-afterfs everyday@pop-ups|unsaved_changes|right-click_on_a_page everyday@can_go_full_screen|pop-ups|unsaved_changes|right-click_on_a_page','behavior@downloads_box|Match_the_page|Blur_the_page']
+        suite: ['core']
     runs-on: macos-26
     timeout-minutes: 45
     steps:
@@ -85,5 +85,83 @@ jobs:
         if: always()
         with:
           name: suite-${{ strategy.job-index }}
+          path: /tmp/out
+          retention-days: 2
+
+  rel-mac:
+    if: contains(github.event.head_commit.message, '[release]')
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+      EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+      VERSION: 0.60.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Electron runtime (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/cache
+          key: electron-macs-${{ hashFiles('package.json') }}
+          restore-keys: electron-macs-
+
+      - name: Tools
+        run: python3 -m pip install --break-system-packages --quiet dmgbuild castlabs-evs
+
+      - name: Build
+        run: node tools/release-mac.mjs --out=dist/mac ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
+
+      - name: It installs, and opens links and files
+        run: node tools/mac/smoke.mjs "dist/mac/Bifrost-$VERSION-mac-arm64.dmg"
+
+      - name: Protected video plays
+        continue-on-error: ${{ env.EVS_ACCOUNT_NAME == '' || env.EVS_PASSWD == '' }}
+        run: node tools/drm-check.mjs /Applications/Bifrost.app --timeout=240
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/mac
+          retention-days: 3
+
+  rel-intel:
+    needs: rel-mac
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      SIGNED: ${{ secrets.EVS_ACCOUNT_NAME != '' && secrets.EVS_PASSWD != '' }}
+      VERSION: 0.60.3
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist/mac
+
+      - name: It installs, and opens links and files
+        run: mkdir -p /tmp/out && node tools/mac/smoke.mjs "dist/mac/Bifrost-$VERSION-mac-x64.dmg" --shot=/tmp/out/smoke.png
+
+      - name: Protected video plays
+        continue-on-error: ${{ env.SIGNED != 'true' }}
+        run: node tools/drm-check.mjs /Applications/Bifrost.app --timeout=240
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intel-${{ matrix.os }}
           path: /tmp/out
           retention-days: 2

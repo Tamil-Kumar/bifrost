@@ -66,7 +66,7 @@ check('the launcher: down and up with the Control key, unless you’ve set your 
 const menus = (settings) => { ctx.settings = { get: () => settings }; const all = []; const walk = (l, at) => { for (const i of l) { if (i.submenu) walk(i.submenu, at + i.label + ' › '); else all.push({ ...i, at: at + (i.label || i.role || '') }); } }; walk(B.template(), ''); return all; };
 check('the menu bar has every shortcut, once', () => {
   const s = JSON.parse(JSON.stringify(D.DEFAULTS)), all = menus(s), seen = new Map();
-  for (const i of all) if (i.accelerator && !(i.visible === false && i.acceleratorWorksWhenHidden === false)) { assert(!seen.has(i.accelerator), `${i.accelerator}: ${seen.get(i.accelerator)} and ${i.at}`); seen.set(i.accelerator, i.at); }
+  for (const i of all) if (i.accelerator) { assert(!seen.has(i.accelerator), `${i.accelerator}: ${seen.get(i.accelerator)} and ${i.at}`); seen.set(i.accelerator, i.at); }
   for (const [id, l] of Object.entries(D.shortcutMap(s))) for (const a of l) if (!/^Browser/.test(a)) assert(seen.has(B.menuKey(a)), `${id} (${a}, ${B.menuKey(a)}) isn’t in it`);
   const shown = (label) => all.find((i) => i.label === label);
   assert(shown('New Tab').accelerator === 'Command+T' && shown('Zoom In').accelerator === 'Command+Plus' && shown('Back').accelerator === 'Command+[' && shown('Bookmarks Bar').checked === !!s.appearance.showBookmarksBar, 'what’s shown');
