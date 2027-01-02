@@ -15,6 +15,5 @@ npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 echo mode 1920 1080 | /tmp/macinput
 clang -O2 -fobjc-arc -framework AppKit -o assets/bin/touchpad-mac tools/mac/touchpad.m
-mkdir -p /tmp/keys && cp tests/e2e/scratch-keys.cjs /tmp/keys/main.js && echo '{"name":"keys","main":"main.js"}' > /tmp/keys/package.json && $ELECTRON /tmp/keys 2>&1 | grep keys
 cd tests/e2e && MORE=1 node scratch-raw.mjs 2>&1 | tail -60; ELECTRON=/Applications/Bifrost.app/Contents/MacOS/Bifrost PARTS=$PACK node scratch-pack.mjs 2>&1 | grep -v SharedImage | tail -90; PARTS=$MAC node scratch-mac.mjs 2>&1 | grep -v SharedImage | tail -150
 true

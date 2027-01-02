@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['core']
+        suite: ['everyday','core','behavior','tools extras']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

@@ -29,8 +29,10 @@ fs.mkdirSync(OUT, { recursive: true });
 fs.mkdirSync(PROFILES, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const MAC = process.platform === 'darwin';
-// Where the window is on the screen: the tests count from its corner. (A Mac's menu bar is above it.)
+// How far the window is from where a test put it: a Mac has its menu bar at the top, and a window that was moved by a
+// program is put back where it was made once it leaves full screen. (Elsewhere it's where it was put.)
 const origin = { x: 0, y: 0 };
+let whereNow = null;
 
 export async function freePort() {
   return new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
@@ -102,7 +104,7 @@ export function xinput() {
     while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiting.shift(); if (w) w(line); }
   });
   const cmd = (...a) => new Promise((resolve) => { waiting.push(resolve); proc.stdin.write(a.join(' ') + '\n'); });
-  const move = (x, y) => cmd('move', Math.round(x + origin.x), Math.round(y + origin.y));
+  const move = async (x, y) => { if (whereNow) Object.assign(origin, await whereNow().catch(() => origin)); return cmd('move', Math.round(x + origin.x), Math.round(y + origin.y)); };
   return {
     cmd, move,
     down: (b = 1) => cmd('down', b),
@@ -188,7 +190,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
     // The browser window's content area on screen: { x, y, width, height }.
     bounds: () => app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.webContents.getURL().startsWith('bifrost://ui'));
-      return w.getContentBounds();
+      return { ...w.getContentBounds(), ...w.__put };
     }),
     async close() { await app.close(); },
   };
@@ -201,12 +203,20 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   }
   if (!win) throw new Error('no browser window: ' + app.windows().map((p) => p.url()).join(', '));
   await win.waitForFunction(() => window.__wbTest && document.readyState === 'complete', null, { timeout: 30000 });
-  Object.assign(origin, await app.evaluate(({ BrowserWindow, app, screen }, [width, height]) => {
+  await app.evaluate(({ BrowserWindow, app, screen }, [width, height]) => {
     const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui'));
     if (w.isMaximized()) w.unmaximize();
     const at = process.platform === 'darwin' ? screen.getPrimaryDisplay().workArea : { x: 0, y: 0 };
     w.setContentBounds({ x: at.x, y: at.y, width, height });
-    if (process.platform === 'darwin') app.focus({ steal: true });
+    if (process.platform === 'darwin') {
+      const P = BrowserWindow.prototype;
+      if (!P.__testPut) {
+        P.__testPut = true;
+        for (const k of ['setBounds', 'setContentBounds', 'setPosition']) { const own = P[k]; P[k] = function (a, b, ...r) { const p = typeof a === 'number' ? { x: a, y: b } : a; if (p && p.x != null) this.__put = { x: p.x, y: p.y }; return own.call(this, a, b, ...r); }; }
+      }
+      w.__put = { x: 0, y: 0 };
+      app.focus({ steal: true });
+    }
     w.focus();
     // (the tests' pictures of pages asked for again when Chromium's compositor drops the request, as Bifrost asks
     // for its own again: main/capture.js. With nothing moving in the window, one now and then fails at once,
@@ -224,8 +234,14 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       };
       proto.__testRetry = true;
     }
-    return { x: at.x, y: at.y };
-  }, [width, height]));
+  }, [width, height]);
+  if (MAC) {
+    whereNow = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.webContents.getURL().startsWith('bifrost://ui'));
+      const r = w.getBounds(), p = w.__put || { x: 0, y: 0 };
+      return { x: r.x - p.x, y: r.y - p.y };
+    });
+  }
   await sleep(300);
   return t;
 }

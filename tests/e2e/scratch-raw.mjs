@@ -79,7 +79,14 @@ await x.cmd('move', 520, 300 + OY); await x.cmd('down', 3); await x.cmd('up', 3)
 await click(500, 300); await sleep(1500); say('a click on it', await tabsNow()); await n.guest('/box', `globalThis.__m = []; for (const k of ['mousedown', 'mouseup', 'auxclick']) addEventListener(k, (e) => __m.push(k + e.button), true), 1`);
 await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8); await sleep(1200); say('the mouse’s Back button', await tabsNow(), await n.guest('/box', 'JSON.stringify(globalThis.__m || null)'));
 await x.cmd('down', 9); await x.cmd('up', 9); await sleep(1200); say('its Forward button', await tabsNow());
-const scale = () => n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('/box')); return g ? await g.executeJavaScript('visualViewport.scale') : null`);
-const before = await scale(); await x.cmd('move', 600, 300 + OY); await x.cmd('zoom', 'began', 0); for (let i = 0; i < 12; i++) { await x.cmd('zoom', 'changed', 0.06); await sleep(16); } await x.cmd('zoom', 'ended', 0); await sleep(600); say('two fingers apart', before, await scale()); sc('raw-zoomed');
+// two fingers apart: who hears of it, the page or the window
+const hear = `window.__w = window.__w || (addEventListener('wheel', (e) => window.__w.push([e.ctrlKey, +e.deltaY.toFixed(2), e.target.tagName, Math.round(e.clientX), Math.round(e.clientY), e.cancelable]), { passive: true, capture: true }), [])`;
+await n.guest('/box', hear); await n.ui(hear);
+const pinched = async (what) => { await sleep(700); say(what, 'page', JSON.stringify(await n.guest('/box', `[visualViewport.scale, devicePixelRatio, window.__w.splice(0).slice(0, 3)]`)), 'window', JSON.stringify(await n.ui(`[visualViewport.scale, window.__w.splice(0).slice(0, 3)]`))); };
+await pinched('before'); await x.cmd('move', 600, 300 + OY); await sleep(100);
+await x.cmd('zoom', 'began', 0); for (let i = 0; i < 20; i++) { await x.cmd('zoom', 'changed', 0.06); await sleep(16); } await x.cmd('zoom', 'ended', 0); await pinched('two fingers apart'); sc('raw-zoomed');
+await x.cmd('pad', 'began', 'none', 0, -20); for (let i = 0; i < 5; i++) { await x.cmd('pad', 'changed', 'none', 0, -20); await sleep(16); } await x.cmd('pad', 'ended', 'none', 0, 0); await pinched('two fingers up');
+await x.keyDown('Mac_Control'); await x.cmd('pad', 'began', 'none', 0, -20); for (let i = 0; i < 5; i++) { await x.cmd('pad', 'changed', 'none', 0, -20); await sleep(16); } await x.cmd('pad', 'ended', 'none', 0, 0); await x.keyUp('Mac_Control'); await pinched('two fingers up with the Control key');
+say('as the system says it', await n.ev(`const w = BrowserWindow.getAllWindows()[0]; w.webContents.debugger.attach('1.3'); const r = await w.webContents.debugger.sendCommand('Input.synthesizePinchGesture', { x: 600, y: 300, scaleFactor: 2, relativeSpeed: 600, gestureSourceType: 'mouse' }).then(() => 'ok', String); w.webContents.debugger.detach(); return r`)); await pinched('the driver’s pinch');
 await n.close();
 x.close(); site.stop(); process.exit(0);
