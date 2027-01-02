@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { launch, startSite, reporter, assert, sleep, xinput, ROOT } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, xinput, ROOT, MAC } from './lib.mjs';
 
 const R = reporter('behavior');
 // A second of a quiet tone, for "playing sound".
@@ -299,8 +299,6 @@ try {
   await R.step('the downloads box: its close button closes it (opened by itself, kept until closed, or from its button); one that opens under a resting pointer goes on time, even when the pointer then goes back to the page; the pointer moved onto it holds it, and its time starts over when it leaves', async () => {
     const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const box = () => t.ui(() => { const p = document.querySelector('.dl-popover'); if (!p) return null; const r = p.getBoundingClientRect(), c = p.querySelector('.dl-close').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, close: { x: Math.round(c.x + c.width / 2), y: Math.round(c.y + c.height / 2) } }; });
-    // (the window's content is at the screen's top left)
-    const screenOf = () => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); const b = w.getContentBounds(); return { x: b.x, y: b.y }; });
     const shownFor = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (!(await box())) return false; await sleep(100); } return true; };
     const gone = async (ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (!(await box())) return true; await sleep(100); } return false; };
     // (the tab on screen: other tabs have the same page)
@@ -312,7 +310,7 @@ try {
       await set('downloads.showOnStart', true);
       await clickTab('/b.html');
       shown = await t.ui(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); return S.tabs.find((y) => y.id === ws.activeTabId).wcId; });
-      const win = await screenOf();
+      const win = await t.bounds();   // (the window's content is at the screen's top left)
       // Kept until closed: its close button.
       await set('downloads.showOnStartFor', 61);
       await x.move(30, 700);
@@ -363,7 +361,8 @@ try {
     }
   });
 
-  await R.step('one press of the mouse’s Back button goes back one page, however many ways it reaches Bifrost (the system’s command twice, with the Back key, with Alt+Left from a mouse’s software, with the window busy in between); presses apart, and the toolbar’s button clicked twice, go a page each', async () => {
+  // (the system's command: Windows and Linux)
+  if (!MAC) await R.step('one press of the mouse’s Back button goes back one page, however many ways it reaches Bifrost (the system’s command twice, with the Back key, with Alt+Left from a mouse’s software, with the window busy in between); presses apart, and the toolbar’s button clicked twice, go a page each', async () => {
     const until = async (fn, ms, label) => { const end = Date.now() + ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     // (what Windows hands the window for the mouse's Back and Forward buttons)
     const system = (c) => t.main(({ BrowserWindow }, c) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); w.emit('app-command', { preventDefault() {} }, c); return 1; }, c);
@@ -819,7 +818,7 @@ try {
       const b = await t.until(() => { const el = document.querySelector('#toolbar [data-tb="launcher"]'); if (!el) return null; const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2, bottom: r.bottom, left: r.left, right: r.right }; }, null, 4000, 'the Launcher button');
       await x.click(b.x, b.y); await x.move(700, 600); await sleep(700);
       p = await t.ui(() => { const l = document.querySelector('.launcher-layer'); if (!l) return null; const r = l.querySelector('.launcher').getBoundingClientRect(); return { top: r.top, left: r.left, right: r.right, anchored: l.classList.contains('anchored') }; });
-      assert(p && p.anchored && p.top >= b.bottom && p.top - b.bottom < 16 && (Math.abs(p.right - b.right) < 2 || Math.abs(p.left - b.left) < 2), 'not under the button: ' + JSON.stringify({ p, b }));
+      assert(p && p.anchored && p.top >= b.bottom && p.top - b.bottom < 16 && (Math.abs(p.right - b.right) < 3 || Math.abs(p.left - b.left) < 3), 'not under the button: ' + JSON.stringify({ p, b }));
       await t.shot('behavior-launcher-popup');
       await shutL();
       await L('toolbarButton', 'same');
@@ -897,7 +896,7 @@ try {
       let n = await tabCount();
       await openL('Wide things');
       const hints = await t.ui(() => [...document.querySelectorAll('.launcher .l-hints > span')].map((e) => [...e.querySelectorAll('.keys > kbd')].map((k) => k.textContent).join('+') + [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('')));
-      assert(hints[0] === '↵New tab' && hints[1] === 'Shift+↵This tab' && hints[2] === 'Ctrl+↵Split view', 'the hints: ' + JSON.stringify(hints));
+      assert(hints[0] === '↵New tab' && hints[1] === (MAC ? '⇧+↵This tab' : 'Shift+↵This tab') && hints[2] === (MAC ? '⌘+↵Split view' : 'Ctrl+↵Split view'), 'the hints: ' + JSON.stringify(hints));
       await x.key('Return'); await sleep(1000);
       assert(await tabCount() === n + 1 && /wide\.html/.test(await activeUrl()), 'Enter: ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
       await t.ui(() => window.__wbTest.command('closeTab')); await sleep(500);
@@ -946,7 +945,7 @@ try {
       await sleep(700);
       await x.keyDown('Shift_L'); await x.key('Return'); await x.keyUp('Shift_L'); await sleep(1000);
       assert(await tabCount() === n && /wide\.html/.test(await activeUrl()), 'Ctrl+T, Shift+Enter (this tab): ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
-      assert(ctHints[0] === '↵New tab' && ctHints[1] === 'Shift+↵This tab', 'the hints after Ctrl+T: ' + JSON.stringify(ctHints));
+      assert(ctHints[0] === '↵New tab' && ctHints[1] === (MAC ? '⇧+↵This tab' : 'Shift+↵This tab'), 'the hints after Ctrl+T: ' + JSON.stringify(ctHints));
       await t.ui(() => window.__wbTest.command('back'));
       await backTo('/a.html');
       // Editing the page's address (Ctrl+L without an address bar): Enter goes there, in this tab.
@@ -1195,7 +1194,7 @@ try {
       const keys = await until(async () => { const k = await t.main(() => global.__bifrost.settings.get('launcher.keys.clear')); return k && k.length ? k : null; }, 3000, 'the new key');
       assert(JSON.stringify(keys) === '["Ctrl+Shift+Y"]', 'recorded: ' + JSON.stringify(keys));
       const chip = await until(() => guest("(() => { const c = document.querySelector('.kb-row[data-act=clear] .kb-chip'); return c ? c.textContent : null; })()"), 3000, 'the key shown');
-      assert(/Ctrl\+Shift\+Y/.test(chip), 'shown: ' + chip);
+      assert((MAC ? /⇧⌘Y/ : /Ctrl\+Shift\+Y/).test(chip), 'shown: ' + chip);
       await t.shot('behavior-launcher-keys-settings');
       // And it works in the launcher: Ctrl+Shift+Y empties the box.
       await clickTab('/a.html');

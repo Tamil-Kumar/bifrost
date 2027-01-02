@@ -171,6 +171,7 @@ function attach(ses, { isPrivate }) {
         const win = BrowserWindow.getFocusedWindow();
         if (win && win.isMinimized()) win.flashFrame(true);
       }
+      if (state === 'completed' && process.platform === 'darwin') fromTheWeb(rec.path);
     });
     if (ctx.settings.get('downloads.showOnStart')) {
       const host = wc && (wc.hostWebContents || wc);
@@ -180,6 +181,14 @@ function attach(ses, { isPrivate }) {
     }
     broadcast(rec);
   });
+}
+
+// A Mac: the file is marked as one from the web, as browsers there do, so that macOS checks a program before it first runs
+// (Electron doesn't mark them), and the Downloads folder in the Dock bounces.
+function fromTheWeb(file) {
+  const value = ['0081', Math.floor(Date.now() / 1000).toString(16), 'Bifrost', require('node:crypto').randomUUID().toUpperCase()].join(';');
+  require('node:child_process').execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', value, file], (e) => { if (e) console.warn('[downloads] not marked as from the web:', e.message); });
+  require('electron').app.dock.downloadFinished(file);
 }
 
 function list() {
@@ -196,7 +205,8 @@ function list() {
 const RUNNABLE = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'bat', 'cmd', 'com', 'cpl', 'scr', 'pif',
   'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ws', 'hta', 'lnk', 'url', 'reg', 'jar', 'application', 'appref-ms', 'gadget',
   'msc', 'msp', 'mst', 'scf', 'inf', 'ins', 'isp', 'sct', 'shb', 'xbap', 'library-ms', 'settingcontent-ms', 'search-ms', 'iso', 'img', 'vhd', 'vhdx',
-  'sh', 'run', 'bin', 'appimage', 'deb', 'rpm', 'desktop', 'app', 'command', 'pkg', 'dmg']);
+  'sh', 'run', 'bin', 'appimage', 'deb', 'rpm', 'desktop',
+  'app', 'command', 'tool', 'terminal', 'pkg', 'mpkg', 'dmg', 'workflow', 'action', 'scpt', 'scptd', 'applescript', 'prefpane', 'saver', 'service', 'mobileconfig', 'inetloc', 'fileloc', 'webloc']);
 const isRunnable = (p) => RUNNABLE.has(path.extname(p).slice(1).toLowerCase());
 
 async function openFile(p) {

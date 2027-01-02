@@ -16,7 +16,9 @@ function platformKey(sk) {
 }
 
 // Chrome's accelerator syntax ("Command+Shift+Y", "MacCtrl+Comma", "Alt+Up") in Bifrost's form.
-const MODS = { command: 'Meta', macctrl: 'Ctrl', search: 'Meta', ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', meta: 'Meta' };
+// (a Mac: "Ctrl" there is Command too, and "MacCtrl" the Control key; in Bifrost's form those are Ctrl and Meta)
+const MAC = process.platform === 'darwin';
+const MODS = { command: MAC ? 'Ctrl' : 'Meta', macctrl: MAC ? 'Meta' : 'Ctrl', search: 'Meta', ctrl: 'Ctrl', control: 'Ctrl', alt: 'Alt', option: 'Alt', shift: 'Shift', meta: 'Meta' };
 const KEYS = { comma: 'Comma', period: 'Period', home: 'Home', end: 'End', pageup: 'PageUp', pagedown: 'PageDown', space: 'Space', insert: 'Insert', delete: 'Delete',
   up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight', medianexttrack: 'MediaTrackNext', mediaplaypause: 'MediaPlayPause', mediaprevtrack: 'MediaTrackPrevious', mediastop: 'MediaStop' };
 function normalize(acc) {
@@ -128,7 +130,7 @@ class Commands {
       const norm = acc ? normalize(acc) : '';
       if (norm && !label(norm)) throw new Error('That isn’t a valid shortcut');
       const chord = norm && D.parseAccelerator(norm);
-      if (chord && !chord.ctrl && !chord.alt && !chord.meta && !/^F\d+$/.test(chord.code) && !/^Media/.test(chord.code)) throw new Error('Shortcuts need Ctrl or Alt');
+      if (chord && !chord.ctrl && !chord.alt && !chord.meta && !/^F\d+$/.test(chord.code) && !/^Media/.test(chord.code)) throw new Error(MAC ? 'Shortcuts need ⌘, ⌥ or ⌃' : 'Shortcuts need Ctrl or Alt');
       (over[extId] || (over[extId] = {}))[name] = norm;
     }
     ctx.db.kvSet(KEY, over);

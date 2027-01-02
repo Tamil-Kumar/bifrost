@@ -1,6 +1,6 @@
 'use strict';
 // Browser windows: creation, title bar, bounds persistence, and the hardening applied to every <webview>.
-const { BrowserWindow, screen, dialog, nativeTheme, app, session } = require('electron');
+const { BrowserWindow, webContents, screen, dialog, nativeTheme, app, session } = require('electron');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const ctx = require('./context');
@@ -17,6 +17,12 @@ function captionHeight() {
   const v = ctx.settings ? ctx.settings.get('appearance.sizes.toolbarHeight') : -1;
   return typeof v === 'number' && v >= 0 ? Math.max(28, Math.min(64, Math.round(v))) : CAPTION_HEIGHT;
 }
+
+// A Mac's window buttons are the system's, over the window's top left corner (ui/browser.css leaves them the room): in the
+// middle of the caption row, whatever its height.
+const MAC = process.platform === 'darwin';
+const LIGHTS = 14;   // (how tall they are)
+const lightsAt = () => ({ x: 12, y: Math.round((captionHeight() - LIGHTS) / 2) });
 
 class WindowController {
   constructor({ isPrivate, key, restoreState }) {
@@ -89,6 +95,8 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   if (!bounds && ctx.registry.list().length) { b.x += 28; b.y += 28; }
 
   const useSystemFrame = a.useSystemTitleBar;
+  ctl.systemFrame = !!useSystemFrame;
+  ctl.lightsY = lightsAt().y;
   const opts = {
     x: b.x, y: b.y, width: b.width, height: b.height,
     minWidth: 520, minHeight: 360,
@@ -116,8 +124,9 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     } else if (IS_WIN) {
       opts.titleBarStyle = 'hidden';
       opts.titleBarOverlay = { color: t.mantle, symbolColor: t.text, height: captionHeight() };
-    } else if (process.platform === 'darwin') {
-      opts.titleBarStyle = 'hiddenInset';
+    } else if (MAC) {
+      opts.titleBarStyle = 'hidden';
+      opts.trafficLightPosition = lightsAt();
     } else {
       opts.frame = false;
     }
@@ -178,6 +187,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     if (process.platform === 'win32' && ctx.settings.get('advanced.middleClickAutoscroll') !== false) webPreferences.enableBlinkFeatures = 'MiddleClickAutoscroll';
   });
   win.webContents.on('did-attach-webview', (e, guest) => {
+    guest.setMaxListeners(30);   // (several of Bifrost's parts hear when a tab goes: Node took them for a leak)
     // (which one this is: by the <webview> it's for, else by the address it's loading)
     const list = ctl.attachingPanels || [];
     let i = list.findIndex((a) => a.instanceId != null && a.instanceId === guest.viewInstanceId);
@@ -187,12 +197,14 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     guests.watchVisibility(guest);
     const src = ctl.attachSrc ? ctl.attachSrc.get(guest.viewInstanceId) : undefined;
     if (ctl.attachSrc) ctl.attachSrc.delete(guest.viewInstanceId);
+    if (MAC) guest.on('enter-html-full-screen', () => { guest.__wbFull = true; });   // (outOfFullScreen)
     if (panel) guests.setupPanel(guest, ctl, panel);
     else guests.setup(guest, ctl, src);
   });
 
   // Extension shortcuts work while the browser UI has focus too.
   win.webContents.on('before-input-event', (e, input) => {
+    if (input.key === 'Escape' && guests.escWasInPage()) { e.preventDefault(); return; }
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) e.preventDefault();
   });
 
@@ -216,6 +228,17 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   win.on('blur', () => ctl.send('window-focus', false));
   win.on('enter-full-screen', () => ctl.send('fullscreen', true));
   win.on('leave-full-screen', () => ctl.send('fullscreen', false));
+  // A Mac slides a window into full screen. A page that's out of it again before the window is there, or gone, would leave
+  // the window in it: it's brought back then.
+  if (MAC) {
+    let full = false, byPage = false, pageIn = false;
+    win.on('enter-html-full-screen', () => { byPage = byPage || !full; pageIn = true; });
+    win.on('leave-html-full-screen', () => { pageIn = false; });
+    win.on('enter-full-screen', () => { full = true; setTimeout(() => { if (byPage && !pageIn && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false); }, 100); });
+    win.on('leave-full-screen', () => { full = byPage = false; setImmediate(outOfFullScreen, win); });
+    // (on its way back already, with its buttons: the toolbar makes room for them now, not once it's there)
+    win.on('resize', () => { if (full && !win.isFullScreen()) { full = false; ctl.send('fullscreen', false); } });
+  }
   win.on('maximize', () => ctl.send('maximized', true));
   win.on('unmaximize', () => ctl.send('maximized', false));
   win.on('enter-html-full-screen', () => ctl.send('html-fullscreen', true));
@@ -330,6 +353,7 @@ function rebuildMismatched() {
 function updateTitleBars() {
   const t = themeColors();
   for (const ctl of ctx.registry.list()) {
+    if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame) { const p = lightsAt(); if (p.y !== ctl.lightsY) { ctl.lightsY = p.y; ctl.win.setWindowButtonPosition(p); } }
     if (!IS_WIN || ctl.win.isDestroyed() || ctl.ownCaption) continue;
     ctl.captionColors = { background: ctl.isPrivate ? '#221a30' : t.mantle, symbol: t.text };
     applyOverlay(ctl);
@@ -342,9 +366,23 @@ function setCaptionColors(ctl, colors) {
   applyOverlay(ctl);
 }
 
+// A Mac's window slides out of full screen. Electron tells the window's page and the tab's that they're out as that starts, when
+// they still count as in it, and not again: the tab's page goes on thinking so until you're back at it, and the window's, for
+// good: the mouse is the web page's all over the window. Being given its zoom, a page is told how things are: the same again.
+function outOfFullScreen(win) {
+  if (win.isDestroyed()) return;
+  for (const wc of webContents.getAllWebContents()) if (wc === win.webContents || (wc.__wbFull && wc.hostWebContents === win.webContents)) { wc.__wbFull = false; wc.setZoomLevel(wc.getZoomLevel()); }
+}
+
 // A window made before the top bar was set to auto-hide still has Windows' caption buttons: while the bar
 // is hidden they're shrunk to nothing and painted in the page's colors (a new window gets Bifrost's own).
+// A Mac's just go, and come back.
 function setCaptionHidden(ctl, hidden) {
+  if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame && !!hidden !== !!ctl.captionHidden) {
+    ctl.captionHidden = !!hidden;
+    ctl.win.setWindowButtonVisibility(!hidden);
+    if (!hidden) ctl.win.setWindowButtonPosition(lightsAt());   // (back, they'd be where the system has them)
+  }
   if (!IS_WIN || ctl.win.isDestroyed() || ctl.ownCaption) return;
   ctl.captionHidden = !!hidden;
   applyOverlay(ctl);
@@ -374,7 +412,8 @@ function openUrls(urls, { newWindow = false } = {}) {
     ctl.win.focus();
     return ctl;
   }
-  return create({ urls });
+  // (a Mac with no window open: the last ones you closed come back with it, as when Bifrost starts)
+  return !newWindow && ctx.openFirst ? ctx.openFirst(urls) : create({ urls });
 }
 
 module.exports = { create, openUrls, updateTitleBars, setCaptionColors, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };

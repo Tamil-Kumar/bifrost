@@ -21,7 +21,7 @@ const SLACK = 18;     // px past a shown bar's edge that still count as "on it"
 const cfg = () => Object.assign({ showDelay: 0, hideDelay: 300, edge: 6 }, setting('appearance.flyout') || {});
 const menuOpen = () => !!document.querySelector('.menu-layer, .popover-layer:not(.passive), .launcher-layer, .dialog-layer');
 
-function makeBar(name, el, side, zone, span) {
+function makeBar(name, el, side, zone, span, changed) {
   const cls = name + '-peek';
   const enabled = () => root.classList.contains(name + '-autohide');
   const shown = () => root.classList.contains(cls);
@@ -31,10 +31,10 @@ function makeBar(name, el, side, zone, span) {
     clearTimeout(hideT); hideT = null;
     if (shown() || showT) return;
     const d = now ? 0 : Math.max(0, Number(cfg().showDelay) || 0);
-    const go = () => { showT = null; root.classList.add(cls); if (name === 'topbar') wb.send('window:caption-hidden', false); };
+    const go = () => { showT = null; root.classList.add(cls); changed(); };
     if (d) showT = setTimeout(go, d); else go();
   };
-  const hideNow = () => { root.classList.remove(cls); if (name === 'topbar' && enabled()) wb.send('window:caption-hidden', true); };
+  const hideNow = () => { root.classList.remove(cls); if (enabled()) changed(); };
   const hide = () => {
     clearTimeout(showT); showT = null;
     if (!shown() || hideT) return;
@@ -86,15 +86,23 @@ export function init() {
     if (!overContent(p)) return false;
     if (!isShown) return p.y <= edge();
     return p.y <= topbar.getBoundingClientRect().bottom + SLACK;
-  }, overContent);
+  }, overContent, () => buttons('topbar'));
   const side = makeBar('sidebar', sidebar, () => (root.dataset.side === 'right' ? 'right' : 'left'), (p, isShown) => {
     const right = root.dataset.side === 'right';
     if (!isShown) return right ? p.x >= p.w - edge() : p.x <= edge();
     const r = sidebar.getBoundingClientRect();
     return right ? p.x >= r.left - SLACK : p.x <= r.right + SLACK;
-  }, () => root.dataset.layout !== 'horizontal');
+  }, () => root.dataset.layout !== 'horizontal', () => buttons('sidebar'));
   const bars = [top, side];
   const any = () => bars.some((b) => b.enabled());
+  // The window's own buttons go with the bar they're over: Windows' with the top bar; a Mac's, over the window's top left
+  // corner, with the top bar or the sidebar, whichever has it.
+  function buttons(bar) {
+    if (S.platform === 'win32') { if (bar === 'topbar') wb.send('window:caption-hidden', top.enabled() && !top.shown()); return; }
+    if (S.platform !== 'darwin') return;
+    const inSidebar = root.dataset.layout !== 'horizontal' && root.dataset.side !== 'right' && !root.classList.contains('sidebar-collapsed') && (!side.enabled() || side.shown());
+    wb.send('window:caption-hidden', top.enabled() && !top.shown() && !inSidebar);
+  }
 
   // Which edge of a box (the window, or a page in it) the pointer crossed going out from (x, y) that way (dx, dy):
   // the nearest, counting its last step a few times over toward the edges it was going to.
@@ -191,13 +199,13 @@ export function init() {
   // Switching tabs from the sidebar: let it slide away once the pointer leaves.
   on('active', () => { for (const b of bars) if (b.shown() && !b.held()) b.hide(); });
 
-  // Tell the main process whether to follow the pointer, and keep Windows' caption buttons in step.
+  // Tell the main process whether to follow the pointer, and keep the window's own buttons in step.
   let lastAny = null;
   const sync = () => {
     const want = any() && !events;
     if (want !== lastAny) { lastAny = want; wb.send('window:edges', want); }
     for (const b of bars) if (!b.enabled()) b.reset();
-    if (S.platform === 'win32') wb.send('window:caption-hidden', top.enabled() && !top.shown());
+    buttons('topbar');
   };
   on('settings', sync);
   sync();

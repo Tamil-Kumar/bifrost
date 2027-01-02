@@ -1,15 +1,16 @@
 'use strict';
 // Registering as a browser: Windows "Default apps" capabilities (per user, no admin), Start menu and
-// desktop shortcuts, and a .desktop entry on Linux.
+// desktop shortcuts, a .desktop entry on Linux, and on a Mac its place in your Applications folder.
 //
 // All of it runs other programs (reg.exe, xdg-settings), which takes a moment each: always without waiting
 // on them here (a synchronous run holds up everything Bifrost does meanwhile; asking reg.exe whether Bifrost is
 // the default made the settings page slow to open).
-const { app, shell } = require('electron');
+const { app, dialog, shell } = require('electron');
 const { execFile } = require('node:child_process');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
+const ctx = require('./context');
 
 const NAME = 'Bifrost';
 const PROGID = 'BifrostHTML';
@@ -135,13 +136,32 @@ async function integrateLinux() {
   return writeDesktopEntry();
 }
 
+// A Mac: Bifrost opened from its .dmg, or from Downloads, offers once to move to your Applications folder, where updates can
+// reach it and other apps find it. Returns true if it does: macOS starts it there, and this one ends.
+function moveToApplications() {
+  if (process.env.BIFROST_TEST === '1' || !require('./newer').build() || app.isInApplicationsFolder() || ctx.db.kvGet('moveAsked', 0)) return false;
+  ctx.db.kvSet('moveAsked', 1);
+  // (what ending needs, read while it's here: Bifrost's files go with the move)
+  require('./clear-data');
+  const r = dialog.showMessageBoxSync({
+    type: 'question', buttons: ['Move to Applications', 'Not Now'], defaultId: 0, cancelId: 1,
+    message: 'Move Bifrost to your Applications folder?', detail: 'It’s running from somewhere else now, where it can’t always update itself.',
+  });
+  if (ctx.quitting) return true;
+  if (r !== 0) return false;
+  try { return app.moveToApplicationsFolder({ conflictHandler: () => true }); } catch (e) {
+    dialog.showErrorBox('Bifrost couldn’t be moved', e.message + '\n\nYou can drag it to your Applications folder yourself.');
+    return false;
+  }
+}
+
 async function makeDefault() {
   forget();
   if (process.platform === 'win32') {
     await registerWindows();
     // Windows lets only the user pick the default; open the Default apps page for this browser.
     await shell.openExternal(`ms-settings:defaultapps?registeredAppUser=${NAME}`).catch(() => shell.openExternal('ms-settings:defaultapps'));
-    return { opened: 'settings' };
+    return { opened: 'settings', manual: true };
   }
   if (process.platform === 'linux') {
     writeDesktopEntry();
@@ -150,8 +170,10 @@ async function makeDefault() {
     forget();
     return { done: await isDefault() };
   }
+  // (a Mac asks you itself, and says nothing of your answer: looked for until you've given it, for a while)
   app.setAsDefaultProtocolClient('http');
-  app.setAsDefaultProtocolClient('https');
+  for (let i = 0; i < 120 && !app.isDefaultProtocolClient('http'); i++) await new Promise((r) => setTimeout(r, 500));
+  if (app.isDefaultProtocolClient('http') && !app.isDefaultProtocolClient('https')) app.setAsDefaultProtocolClient('https');
   forget();
   return { done: await isDefault() };
 }
@@ -196,4 +218,4 @@ async function registerAppId() {
   return wrote;
 }
 
-module.exports = { isDefault, makeDefault, installShortcuts, registerAppId, integrateLinux, desktopEntry };
+module.exports = { isDefault, makeDefault, moveToApplications, installShortcuts, registerAppId, integrateLinux, desktopEntry };

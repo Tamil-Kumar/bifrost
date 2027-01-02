@@ -9,10 +9,11 @@ const ctx = require('./context');
 const { capture } = require('./capture');
 const touchpad = require('./touchpad');
 const protocol = require('./protocol');
-const { compileShortcuts, findCommand, VIM_KEYS } = require('../shared/defaults');
+const { compileShortcuts, findCommand, chordToEvent, VIM_KEYS } = require('../shared/defaults');
 const ua = require('./useragent');
 const bareUrl = (u) => require('../shared/engine').bareUrl(u);
 const PRELOAD_TAB = require('node:path').join(__dirname, '..', 'preload', 'tab.js');
+const MAC = process.platform === 'darwin';
 
 // Shortcuts the page never gets to see (like Chrome's reserved keys). Everything else is offered to the
 // page first and only runs if the page didn't handle it (see preload/tab.js).
@@ -28,6 +29,16 @@ function forwardModifier(ctl, input) {
   if (!MODIFIERS.has(input.key) || input.isAutoRepeat || (input.type !== 'keyDown' && input.type !== 'keyUp')) return;
   ctl.send('modifier-key', { key: input.key, down: input.type === 'keyDown' });
 }
+// A Mac: while a page's full screen comes or goes, Electron asks the window about the page's Esc again and again until it
+// takes it (webview_fullscreen.patch, a loop that never gets further), and Bifrost hangs. So the window takes one that a
+// page was just asked about (windows.js).
+let escInPage = false;
+function pageKey(input) {
+  if (!MAC || input.key !== 'Escape' || escInPage) return;
+  escInPage = true;
+  setImmediate(() => { escInPage = false; });
+}
+const escWasInPage = () => escInPage;
 const timing = require('./timing');
 const keyInfo = (input) => ({ key: input.key, at: Date.now(), mods: { control: !!input.control, alt: !!input.alt, meta: !!input.meta, shift: !!input.shift } });
 // Ctrl+Tab with its list of tabs (tabs.ctrlTabMenu) stays on this page until Ctrl comes up, which it has to hear:
@@ -224,6 +235,8 @@ function init() {
   // A two-finger swipe in a tab (preload/tab.js): on to the window, which shows the arrow and goes back or
   // forward (ui/js/swipe.js) once the fingers lift (see swipeInput below).
   ipcMain.on('tab:ran', (event, id, r) => { const w = running.get(id); if (w && w.wcId === event.sender.id) w.done(r); });
+  // Two fingers moving apart or together over a page on a Mac (preload/tab.js): how many steps bigger or smaller.
+  ipcMain.on('tab:pinch', (event, n) => { const wc = event.sender; if (MAC && Number.isInteger(n) && wc.getType() === 'webview') zoomBy(wc, 0.5 * n); });
   ipcMain.on('tab:swipe', (event, msg) => {
     const wc = event.sender;
     if (!msg || typeof msg !== 'object') return;
@@ -373,7 +386,8 @@ function tabConfig(url) {
     if (host === h || host.endsWith('.' + h)) { pass = keys.length ? keys : true; break; }
   }
   return {
-    shortcuts: compiledAll.filter((c) => !RESERVED.has(c.id)).map((c) => ({ id: c.id, chord: c.chord })),
+    // (a Mac's menu bar takes its own once the page has let them through: menubar.js)
+    shortcuts: compiledAll.filter((c) => !RESERVED.has(c.id) && !(MAC && require('./menubar').has(c.acc))).map((c) => ({ id: c.id, chord: chordToEvent(c.chord) })),
     vim: { enabled: vim.enabled, hintChars: vim.hintChars || 'asdfghjkl', scrollStep: vim.scrollStep, smoothScroll: vim.smoothScroll },
     keys: Object.assign({}, VIM_KEYS, vim.keys || {}),
     pass,
@@ -582,12 +596,15 @@ function setup(guest, ctl, src) {
   guest.on('enter-html-full-screen', () => { htmlFullscreen = true; });
   guest.on('leave-html-full-screen', () => { htmlFullscreen = false; });
   guest.on('before-input-event', (e, input) => {
+    pageKey(input);
     forwardModifier(ctl, input);
     if (input.type === 'keyDown' && htmlFullscreen && input.key === 'Escape' && !input.isAutoRepeat) {
       e.preventDefault();
       guest.executeJavaScript('document.fullscreenElement ? document.exitFullscreen().then(() => true, () => false) : false', true).catch(() => {});
       return;
     }
+    // (a Mac's ⌘Q quits, whatever the page does with its keys)
+    if (MAC && input.type === 'keyDown' && input.code === 'KeyQ' && input.meta && !input.control && !input.alt && !input.shift) { e.preventDefault(); app.quit(); return; }
     if (input.type !== 'keyDown' || capturing.has(guest.id)) return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
     // (the rest go to the page first, and come back from its preload when it has no use for them; a PDF's viewer has none)
@@ -641,10 +658,7 @@ function setup(guest, ctl, src) {
   // Large icons for Speed Dial tiles (icons.js), looked for once a page has finished loading.
   if (!isPrivate) guest.on('did-stop-loading', () => { setTimeout(() => require('./icons').fromPage(guest).catch(() => {}), 400); });
 
-  guest.on('zoom-changed', (e, dir) => {
-    const z = guest.getZoomLevel() + (dir === 'in' ? 0.5 : -0.5);
-    setZoom(guest, Math.max(-7.6, Math.min(9, z)));
-  });
+  guest.on('zoom-changed', (e, dir) => zoomBy(guest, dir === 'in' ? 0.5 : -0.5));
 
   guest.on('destroyed', () => {
     capturing.delete(guest.id);
@@ -718,6 +732,7 @@ function setupPanel(guest, ctl, panel) {
   }
   guest.on('will-navigate', (e) => { if (protocol.isInternal(e.url)) e.preventDefault(); });
   guest.on('before-input-event', (e, input) => {
+    pageKey(input);
     forwardModifier(ctl, input);
     if (input.type !== 'keyDown') return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
@@ -781,6 +796,8 @@ function applyZoom(guest, url) {
   const level = typeof s.zoom === 'number' ? s.zoom : 0;
   if (guest.getZoomLevel() !== level) guest.setZoomLevel(level);
 }
+
+function zoomBy(guest, delta) { setZoom(guest, Math.max(-7.6, Math.min(9, guest.getZoomLevel() + delta))); }
 
 function setZoom(guest, level) {
   guest.setZoomLevel(level);
@@ -1238,7 +1255,7 @@ async function readerData(token, url) {
   const d = token && readerStore.get(token);
   if (d) return { html: d.html, url: d.url, title: d.title, says: d.says };
   // (what it can't show, said to the page in words: a thrown error was printed as one in the main process too)
-  if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press F9 on one, or use the reader button in the address bar.' };
+  if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press ' + (MAC ? '⌥⌘R' : 'F9') + ' on one, or use the reader button in the address bar.' };
   let r;
   try { r = await ctx.mainSession.fetch(url, { headers: { accept: 'text/html,application/xhtml+xml' } }); } catch (e) { return { error: 'The page couldn’t be loaded (' + String(e && e.message || e).replace(/^net::/, '') + ').' }; }
   if (!r.ok) return { error: 'The page answered with an error (HTTP ' + r.status + ').' };
@@ -1253,4 +1270,4 @@ function browserShortcut(input) {
   return id ? { id, args: keyInfo(input) } : null;
 }
 
-module.exports = { init, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };
+module.exports = { init, escWasInPage, setup, runNow, runIn, tellLess, setupPanel, setupPopup, watchVisibility, showSiteInTitle, guestAction, runExtensionMenuItem, ownerOf, applyZoom, setZoom, RESERVED, tabConfig, screenshotDir, readerData, pushSiteCss, browserShortcut };

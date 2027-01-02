@@ -41,7 +41,7 @@ const ITEMS = {
   reload: () => tbButton('reload', 'reload', tip('Reload', 'reload'), (e) => {
     const t = activeTab();
     if (!t) return;
-    if (t.loading) V.stopLoading(t); else V.reload(t, e.shiftKey || e.ctrlKey);
+    if (t.loading) V.stopLoading(t); else V.reload(t, e.shiftKey || e.ctrlKey || e.metaKey);
   }, { onContext: (e, b) => showMenu([
     { label: 'Reload', icon: 'reload', accel: accelFor('reload'), action: () => emit('command', 'reload') },
     { label: 'Reload, ignoring cache', icon: 'reload', accel: accelFor('hardReload'), action: () => emit('command', 'hardReload') },

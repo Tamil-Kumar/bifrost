@@ -103,7 +103,7 @@ export function showMenu(items, pos, opts = {}) {
         h('span.mi-icon', null, it.checked && !it.toggle ? icon('check') : it.iconEl ? it.iconEl : it.icon ? icon(it.icon) : null),
         h('span.mi-label', null, it.label),
         it.sub ? h('span.mi-sub', null, it.sub) : null,
-        it.accel ? h('span.mi-accel', null, it.accel) : null,
+        it.accel ? h('span.mi-accel', null, window.WBDefaults ? window.WBDefaults.keyText(it.accel) : it.accel) : null,
         it.toggle ? h('span.mi-switch' + (it.checked ? '.on' : ''), { 'aria-hidden': 'true' }) : null,
         hasSub ? h('span.mi-arrow', null, icon('chevronRight')) : null);
       row._item = it;

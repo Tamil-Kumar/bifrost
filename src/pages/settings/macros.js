@@ -53,7 +53,7 @@ export function macrosEditor() {
       if (e.key === 'Escape') { stop(); return; }
       const c = D.eventToChord(e);
       if (!c.code) return;
-      if (!c.ctrl && !c.alt && !c.meta && !/^F\d+$/.test(c.code)) { toast({ text: 'Use Ctrl or Alt (with Shift if you like), or a function key', iconName: 'keyboard', timeout: 2400 }); return; }
+      if (!c.ctrl && !c.alt && !c.meta && !/^F\d+$/.test(c.code)) { toast({ text: D.isMac() ? 'Use ⌘, ⌃ or ⌥ (with ⇧ if you like), or a function key' : 'Use Ctrl or Alt (with Shift if you like), or a function key', iconName: 'keyboard', timeout: 2400 }); return; }
       const acc = [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', c.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
       const label = D.chordToString(c), map = D.shortcutMap({ keyboard: get('keyboard'), macros: get('macros') });
       const other = Object.keys(map).find((id) => id !== 'macro:' + m.id && (map[id] || []).some((a) => { const p = D.parseAccelerator(a); return p && D.chordToString(p) === label; }));

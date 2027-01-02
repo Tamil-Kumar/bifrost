@@ -1,6 +1,8 @@
 'use strict';
 // Bifrost browser — main process entry.
-const { app, session, BrowserWindow, Menu, nativeTheme } = require('electron');
+// (a Mac: an update's files, when they're newer than these in Bifrost.app, start instead: newer.js)
+if (process.platform === 'darwin' && require('./newer').start()) return;
+const { app, session, Menu } = require('electron');
 const timing = require('./timing');
 timing.mark('main');
 const path = require('node:path');
@@ -45,6 +47,18 @@ app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 // running browser. A later start sends what it was asked to open, as it read it (main/open-args.js).
 const openArgs = require('./open-args');
 const launchUrls = openArgs.fromArgv(process.argv);
+// (a Mac hands over a link or a file as an event, the one Bifrost was started for too)
+if (process.platform === 'darwin') {
+  const asked = (e, what) => {
+    e.preventDefault();
+    const url = openArgs.toUrl(what);
+    openArgs.note({ asked: what, opening: url });
+    if (!url) return;
+    if (ctx.openFirst) ctx.windows.openUrls([url]); else launchUrls.push(url);
+  };
+  app.on('open-url', asked);
+  app.on('open-file', asked);
+}
 openArgs.note({ start: true, argv: process.argv.slice(1), opening: launchUrls });
 if (!app.requestSingleInstanceLock({ profile: profile.dir, open: launchUrls })) {
   app.quit();
@@ -72,7 +86,7 @@ function start() {
 
   app.whenReady().then(async () => {
     timing.mark('ready');
-    Menu.setApplicationMenu(null);
+    if (process.platform === 'darwin') require('./menubar').init(); else Menu.setApplicationMenu(null);
     try { require('./web-theme').applyThemeSource(); } catch (e) { console.warn('[theme]', e.message); }
     if (process.platform === 'win32') {
       app.setAppUserModelId('Bifrost.Browser');
@@ -94,6 +108,7 @@ function start() {
     // pages (bifrost://), and the session its pages will be in.
     const db = require('./db').open(profile.dir);
     ctx.db = db;
+    if (process.platform === 'darwin' && require('./default-browser').moveToApplications()) return;
     timing.mark('db');
     ctx.registry = require('./registry');
     const { SessionStore } = require('./session-store');
@@ -118,6 +133,7 @@ function start() {
     ctx.ready = new Promise((resolve) => { ready = resolve; });
     ctx.started = new Promise((resolve) => { started = resolve; });
     restoreOrOpen(launchUrls);
+    if (process.platform === 'darwin') ctx.openFirst = restoreOrOpen;
     timing.mark('window');
 
     // The rest, made here and started below; the answers the window's UI asks for among it (api.js). All of it before
@@ -210,7 +226,12 @@ function start() {
     // (once: private windows before 0.56.1 left their pages' icons in the windows' own cache)
     if (!ctx.db.kvGet('windowsCacheCleared', 0)) setTimeout(() => { session.defaultSession.clearCache().then(() => ctx.db.kvSet('windowsCacheCleared', 1)).catch(() => {}); }, 15000).unref();
 
-    app.on('activate', () => { if (!BrowserWindow.getAllWindows().length) ctx.windows.create(); });
+    // (a Mac: a click on the Dock icon with no window on screen. The last one comes back: from the Dock, or, closed, as it was)
+    app.on('activate', (e, seen) => {
+      if (seen) return;
+      const last = ctx.registry.lastFocused();
+      if (last) { last.win.restore(); last.win.focus(); } else restoreOrOpen([]);
+    });
   }).catch((e) => {
     console.error('[startup]', e);
     require('electron').dialog.showErrorBox('Bifrost couldn’t start', String(e && e.stack || e));
@@ -250,20 +271,19 @@ function start() {
   });
 }
 
-function restoreOrOpen(urls) {
+// The first window: as Bifrost starts, and (on a Mac) once every window has been closed. last: as they were, whatever the
+// startup setting says.
+function restoreOrOpen(urls = [], { last = false } = {}) {
   // After "Restart to update", the tabs come back whatever the startup setting says.
   const once = path.join(profile.dir, 'restore-once');
   const forced = require('node:fs').existsSync(once);
   if (forced) { try { require('node:fs').rmSync(once, { force: true }); } catch { /* best effort */ } }
-  const mode = forced ? 'last' : settings.get('tabs.restoreOnStartup');
+  const mode = forced || last ? 'last' : settings.get('tabs.restoreOnStartup');
   const saved = ctx.sessionStore.windowsToRestore();
   if (mode === 'last' && saved.length) {
-    saved.forEach((w, i) => {
-      ctx.windows.create({ key: w.key, restoreState: w.ui, bounds: w.bounds, maximized: w.maximized, urls: i === saved.length - 1 ? urls : [] });
-    });
-    return;
+    return saved.map((w, i) => ctx.windows.create({ key: w.key, restoreState: w.ui, bounds: w.bounds, maximized: w.maximized, urls: i === saved.length - 1 ? urls : [] })).pop();
   }
   ctx.sessionStore.clear();
   const start = mode === 'urls' ? (settings.get('tabs.startupUrls') || []).filter(Boolean) : [];
-  ctx.windows.create({ urls: start.concat(urls) });
+  return ctx.windows.create({ urls: start.concat(urls) });
 }

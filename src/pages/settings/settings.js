@@ -24,7 +24,10 @@ const restartPaths = new Set();
 let redrawShortcuts = null;
 
 // ---------------------------------------------------------------- rows
+// (the names of keys, a Mac's there: "⌘T opens the launcher")
+const K = D.keyText, MAC = D.isMac();
 function row(label, desc, ctl, opts = {}) {
+  label = K(label); desc = K(desc);
   const el = h('div.srow' + (opts.stack ? '.stack' : ''), { dataset: opts.path ? { path: opts.path } : null },
     h('div.srow-label', null, h('b', null, label), desc ? h('small', null, desc) : null),
     ctl ? h('div.srow-ctl', { style: opts.stack ? { display: 'block' } : null }, ctl) : null);
@@ -107,14 +110,14 @@ const I = {
   },
   select(path, label, desc, options, o = {}) {
     META.push({ path, kind: 'select', label, options: options.map((x) => x[0]) });
-    const sel = h('select.field', null, options.map(([v, l]) => h('option', { value: String(v) }, l)));
+    const sel = h('select.field', null, options.map(([v, l]) => h('option', { value: String(v) }, K(l))));
     sel.value = String(get(path));
     sel.addEventListener('change', () => save(path, o.number ? Number(sel.value) : sel.value, o.restart));
     return withDefault(register(row(label, desc, sel, { path }), () => { sel.value = String(get(path)); }, label + ' ' + (desc || '') + ' ' + (o.keywords || ''), o.when), path, label, o);
   },
   seg(path, label, desc, options, o = {}) {
     META.push({ path, kind: 'seg', label, options: options.map((x) => x[0]) });
-    const seg = segmented(options, get(path), (v) => save(path, v, o.restart));
+    const seg = segmented(options.map(([v, l, ...more]) => [v, K(l), ...more]), get(path), (v) => save(path, v, o.restart));
     return withDefault(register(row(label, desc, h('div', null, seg), { path }), () => seg.choose(get(path)), label + ' ' + (desc || '') + ' ' + options.map((x) => x[1]).join(' ') + ' ' + (o.keywords || ''), o.when), path, label, o);
   },
   range(path, label, desc, { min, max, step, fmt = (v) => String(v), live = true, when, keywords = '' } = {}) {
@@ -705,7 +708,7 @@ function launcherShortcuts() {
       const keys = (map[id] || []).map((a) => { const p = D.parseAccelerator(a); return h('span.kb-chip', { style: { paddingRight: '9px' } }, p ? D.chordToString(p) : a); });
       const btn = h('button.kb-add', { type: 'button', dataset: { cmd: id } }, keys.length ? 'Change' : '+ Add');
       btn.addEventListener('click', () => record(id, btn));
-      return h('div.kb-row', { dataset: { cmd: id } }, h('span.kb-title', null, label), h('div.kb-keys', null, keys.length ? keys : h('span.kb-none', null, 'No shortcut'), btn));
+      return h('div.kb-row', { dataset: { cmd: id } }, h('span.kb-title', null, K(label)), h('div.kb-keys', null, keys.length ? keys : h('span.kb-none', null, 'No shortcut'), btn));
     }));
   };
   // The next key combination replaces the command's shortcuts. Browser shortcuts are paused meanwhile.
@@ -722,7 +725,7 @@ function launcherShortcuts() {
       const chord = D.eventToChord(e);
       if (!chord.code) return;
       if (!chord.ctrl && !chord.alt && !chord.meta && !/^F\d+$/.test(chord.code)) {
-        toast({ text: 'Use a modifier (Ctrl, Alt, Shift+…) or a function key', iconName: 'keyboard', timeout: 2200 });
+        toast({ text: MAC ? 'Use ⌘, ⌃ or ⌥ with it, or a function key' : 'Use a modifier (Ctrl, Alt, Shift+…) or a function key', iconName: 'keyboard', timeout: 2200 });
         return;
       }
       const acc = [chord.ctrl && 'Ctrl', chord.alt && 'Alt', chord.shift && 'Shift', chord.meta && 'Meta', chord.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
@@ -759,7 +762,8 @@ function launcherKeysEditor() {
   let recording = null;
   const label = (a) => { const p = D.parseAccelerator(a); return p ? D.chordToString(p) : String(a); };
   const defaults = D.DEFAULTS.launcher.keys;
-  const keysNow = () => get('launcher.keys') || {};
+  const keysOf = (keys) => Object.fromEntries(LS.KEY_ACTIONS.map((act) => [act, LS.keysFor({ keys }, act)])), usual = keysOf(defaults);
+  const keysNow = () => keysOf(get('launcher.keys'));
   // (with Quick open, Alt+1…9 or Ctrl+1…9 open results before any key here is looked at)
   const quickTakes = (a) => {
     const q = get('launcher.quickPick');
@@ -781,9 +785,9 @@ function launcherKeysEditor() {
       });
       const add = h('button.kb-add', { type: 'button', dataset: { act } }, '+ Add');
       add.addEventListener('click', () => record(act, add));
-      const def = defaults[act] || [];
+      const def = usual[act] || [];
       const changed = JSON.stringify(list) !== JSON.stringify(def);
-      const reset = changed ? h('button.icon-btn.kb-reset', { type: 'button', title: 'Back to ' + (def.map(label).join(', ') || 'no key'), onclick: () => save('launcher.keys.' + act, def.slice()) }, icon('rotate')) : null;
+      const reset = changed ? h('button.icon-btn.kb-reset', { type: 'button', title: 'Back to ' + (def.map(label).join(', ') || 'no key'), onclick: () => save('launcher.keys.' + act, (defaults[act] || []).slice()) }, icon('rotate')) : null;
       return h('div.kb-row', { dataset: { act } }, h('span.kb-title' + (changed ? '.changed' : ''), null, LAUNCHER_KEY_LABELS[act] || act),
         h('div.kb-keys', null, chips.length ? chips : h('span.kb-none', null, 'No key'), add, reset));
     });
@@ -807,7 +811,7 @@ function launcherKeysEditor() {
       // (Esc stops recording, except for closing the launcher, which it's the usual key for)
       if (chord.code === 'Escape' && !chord.ctrl && !chord.alt && !chord.shift && !chord.meta && act !== 'close') { stop(); return; }
       if (!LS.keyAllowed(chord)) {
-        toast({ text: /Enter$/.test(chord.code) ? 'Enter is set under Opening results' : 'A key that types needs Ctrl or Alt with it', iconName: 'keyboard', timeout: 2600 });
+        toast({ text: /Enter$/.test(chord.code) ? 'Enter is set under Opening results' : MAC ? 'A key that types needs ⌘, ⌃ or ⌥ with it' : 'A key that types needs Ctrl or Alt with it', iconName: 'keyboard', timeout: 2600 });
         return;
       }
       const acc = [chord.ctrl && 'Ctrl', chord.alt && 'Alt', chord.shift && 'Shift', chord.meta && 'Meta', chord.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
@@ -1145,7 +1149,7 @@ function shortcutsEditor() {
       const chord = D.eventToChord(e);
       if (!chord.code) return;
       if (!chord.ctrl && !chord.alt && !chord.meta && !/^F\d+$/.test(chord.code) && !['Escape', 'Delete', 'Insert', 'Home', 'End', 'PageUp', 'PageDown', 'BrowserBack', 'BrowserForward', 'MediaPlayPause'].includes(chord.code)) {
-        toast({ text: 'Use a modifier (Ctrl, Alt, Shift+…) or a function key', iconName: 'keyboard', timeout: 2200 });
+        toast({ text: MAC ? 'Use ⌘, ⌃ or ⌥ with it, or a function key' : 'Use a modifier (Ctrl, Alt, Shift+…) or a function key', iconName: 'keyboard', timeout: 2200 });
         return;
       }
       const acc = [chord.ctrl && 'Ctrl', chord.alt && 'Alt', chord.shift && 'Shift', chord.meta && 'Meta', chord.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
@@ -1214,7 +1218,7 @@ function extShortcutsEditor() {
       const chord = D.eventToChord(e);
       if (!chord.code) return;
       if (!chord.ctrl && !chord.alt && !chord.meta && !/^F\d+$/.test(chord.code)) {
-        toast({ text: 'Use Ctrl or Alt (with Shift if you like), or a function key', iconName: 'keyboard', timeout: 2400 });
+        toast({ text: MAC ? 'Use ⌘, ⌃ or ⌥ (with ⇧ if you like), or a function key' : 'Use Ctrl or Alt (with Shift if you like), or a function key', iconName: 'keyboard', timeout: 2400 });
         return;
       }
       const acc = [chord.ctrl && 'Ctrl', chord.alt && 'Alt', chord.shift && 'Shift', chord.meta && 'Meta', chord.code.replace(/^Key/, '').replace(/^Digit/, '')].filter(Boolean).join('+');
@@ -1731,7 +1735,7 @@ function aboutWidget() {
     box.replaceChildren(
       h('div.srow', null, h('div.srow-label', null, h('b', null, 'Default browser'), h('small', null, info.isDefault ? 'Bifrost opens your links.' : 'Another browser opens links from other apps.')),
         h('div.srow-ctl', null, info.isDefault ? h('span.chip.ok', null, icon('check'), 'Default') : h('button.btn.primary', { type: 'button', onclick: async () => { const r = await wb.invoke('app:make-default').catch((e) => ({ error: e.message })); if (r && r.error) toast({ text: r.error, iconName: 'warn' }); else if (r && r.manual) toast({ text: 'Choose Bifrost in the Default apps settings that just opened', iconName: 'info', timeout: 7000 }); setTimeout(draw, 1500); } }, 'Make default'))),
-      h('div.srow', null, h('div.srow-label', null, h('b', null, 'Shortcuts'), h('small', null, 'Add Bifrost to the Start menu and desktop.')),
+      MAC ? null : h('div.srow', null, h('div.srow-label', null, h('b', null, 'Shortcuts'), h('small', null, 'Add Bifrost to the Start menu and desktop.')),
         h('div.srow-ctl', null, h('button.btn', { type: 'button', onclick: async () => { const r = await wb.invoke('app:install-shortcuts', { startMenu: true, desktop: true }).catch((e) => ({ error: e.message })); toast({ text: r && r.error ? r.error : 'Shortcuts added', iconName: r && r.error ? 'warn' : 'check' }); } }, 'Add shortcuts'))),
       h('div.srow', null, h('div.srow-label', null, h('b', null, 'Profile folder'), h('small', null, h('code', null, info.profile.dir), info.profile.portable ? ' (portable)' : '')),
         h('div.srow-ctl', null, h('button.btn', { type: 'button', onclick: () => wb.invoke('app:open-path', 'profile') }, icon('folderOpen'), 'Open'))),
@@ -1915,7 +1919,7 @@ function reducedMotionNote() {
     const perfOff = !D.perf(st).animations;
     el.hidden = !osOff && !perfOff;
     el.replaceChildren(...(osOff ? [
-      icon('warn'), ' Your computer is set to reduce motion (on Windows: Settings → Accessibility → Visual effects → Animation effects), so Bifrost’s animations are off. ',
+      icon('warn'), ' Your computer is set to reduce motion ' + (MAC ? '(System Settings → Accessibility → Motion → Reduce motion)' : '(on Windows: Settings → Accessibility → Visual effects → Animation effects)') + ', so Bifrost’s animations are off. ',
       h('button.link-btn', { type: 'button', onclick: () => set('animations.respectReducedMotion', false) }, 'Show them anyway'),
     ] : perfOff ? ['Your performance profile turns animations off. ', h('button.link-btn', { type: 'button', onclick: () => go('performance') }, 'Performance…')] : []));
   };
@@ -1949,7 +1953,7 @@ function sections() {
         I.seg('appearance.sidebarSide', 'Sidebar side', '', [['left', 'Left'], ['right', 'Right']], { when: vertical }),
         I.toggle('appearance.sidebarCollapsed', 'Collapsed sidebar', 'Shows tabs as icons only. F4 toggles it.', { when: vertical }),
         I.toggle('appearance.sidebarAutoHide', 'Hide the sidebar until you point at it', 'It slides in from the window edge.', { when: vertical }),
-        I.toggle('appearance.topbarAutoHide', 'Hide the top bar until you point at it', 'The toolbar, bookmarks bar and horizontal tabs slide down when you point at the top of the window, or press Ctrl+L. The window’s minimize, maximize and close buttons hide with it (on Windows the window reopens to switch them over).', { keywords: 'toolbar autohide auto-hide hidden fullscreen immersive address bar' }),
+        I.toggle('appearance.topbarAutoHide', 'Hide the top bar until you point at it', 'The toolbar, bookmarks bar and horizontal tabs slide down when you point at the top of the window, or press Ctrl+L. ' + (MAC ? 'The window’s buttons hide with it.' : 'The window’s minimize, maximize and close buttons hide with it (on Windows the window reopens to switch them over).'), { keywords: 'toolbar autohide auto-hide hidden fullscreen immersive address bar' }),
         I.range('appearance.sidebarWidth', 'Sidebar width', '', { min: 180, max: 520, step: 4, fmt: (v) => v + ' px', when: vertical }),
         I.range('appearance.horizontalTabMinWidth', 'Smallest tab width', 'Horizontal tabs shrink to this before scrolling.', { min: 40, max: 200, step: 4, fmt: (v) => v + ' px', when: (st) => !vertical(st) }),
         I.range('appearance.horizontalTabMaxWidth', 'Largest tab width', '', { min: 120, max: 400, step: 4, fmt: (v) => v + ' px', when: (st) => !vertical(st) }),
@@ -2072,7 +2076,7 @@ function sections() {
         I.seg('appearance.newTab.clock.ampmSize', 'AM/PM size', '', [['small', 'Small'], ['medium', 'Medium'], ['large', 'Big']], { when: (st) => clockOn(st) && st.appearance.newTab.clock.ampm !== false, keywords: 'am pm meridiem' }),
         I.toggle('appearance.newTab.clock.blink', 'Blinking colons', '', { when: clockOn }),
         I.select('appearance.newTab.clock.date', 'Date under the time', '', [['none', 'No date'], ['long', 'Saturday, October 17'], ['short', 'Sat, Oct 17'], ['numeric', '10/17/2026']], { when: clockOn }),
-        I.select('appearance.newTab.clock.font', 'Font', '', [['ui', 'Same as the browser'], ['thin', 'Light (Segoe UI Variable)'], ['display', 'Digital (Bahnschrift)'], ['rounded', 'Rounded'], ['serif', 'Serif'], ['mono', 'Monospace'], ['custom', 'Another font…']], { when: clockOn, keywords: 'typeface' }),
+        I.select('appearance.newTab.clock.font', 'Font', '', [['ui', 'Same as the browser'], ['thin', MAC ? 'Light (San Francisco)' : 'Light (Segoe UI Variable)'], ['display', MAC ? 'Digital (DIN)' : 'Digital (Bahnschrift)'], ['rounded', 'Rounded'], ['serif', 'Serif'], ['mono', 'Monospace'], ['custom', 'Another font…']], { when: clockOn, keywords: 'typeface' }),
         I.text('appearance.newTab.clock.customFont', 'Font name', 'Any font installed on this computer, or a CSS font list.', { placeholder: 'Consolas', when: (st) => clockOn(st) && st.appearance.newTab.clock.font === 'custom' }),
         I.range('appearance.newTab.clock.size', 'Size', '', { min: 50, max: 200, step: 5, fmt: (v) => v + '%', when: clockOn }),
         I.range('appearance.newTab.clock.weight', 'Weight', 'Thin to bold.', { min: 100, max: 900, step: 100, fmt: (v) => String(v), when: clockOn }),
@@ -2143,7 +2147,7 @@ function sections() {
         I.toggle('tabs.showAudioIndicator', 'Show which tabs are playing sound', ''),
       ] },
       { title: 'Switching tabs', id: 'ctrl-tab', items: [
-        I.select('tabs.ctrlTab', 'Ctrl+Tab', 'Ctrl+Shift+Tab goes the other way. Windows keeps Alt+Tab for switching apps, so this is on Ctrl+Tab.', [
+        I.select('tabs.ctrlTab', 'Ctrl+Tab', 'Ctrl+Shift+Tab goes the other way. ' + (MAC ? 'macOS keeps ⌘⇥ for switching apps.' : 'Windows keeps Alt+Tab for switching apps, so this is on Ctrl+Tab.'), [
           ['recent', 'Quick press: last tab · Hold Ctrl first: in order'],
           ['order', 'Tabs in order (like Chrome)'],
           ['mru', 'Tabs in the order you used them'],
@@ -2219,7 +2223,8 @@ function sections() {
       ] },
       { title: 'Spell check', items: [
         I.toggle('advanced.spellcheck', 'Spell check', ''),
-        I.list('advanced.spellcheckLanguages', 'Spell check languages', 'Language codes such as en-US or fr.', { when: (st) => st.advanced.spellcheck }),
+        // (a Mac checks in its own languages: System Settings → Keyboard)
+        ...(MAC ? [] : [I.list('advanced.spellcheckLanguages', 'Spell check languages', 'Language codes such as en-US or fr.', { when: (st) => st.advanced.spellcheck })]),
       ] },
     ] },
     // Every setting of the Waypoint launcher extension, in its order: Ranking, Sources, Boosts, Search
@@ -2297,7 +2302,7 @@ function sections() {
         I.select('launcher.theme', 'Theme', '', [['browser', 'Like the browser'], ['auto', 'Match the system (Mocha or Latte)'], ...Object.entries(THEMES).map(([k, t]) => [k, t.name])], { keywords: 'colors dark light catppuccin mocha' }),
         I.toggle('launcher.useCustomAccent', 'Custom accent color', ''),
         I.color('launcher.accent', 'Accent', '', { when: (st) => st.launcher.useCustomAccent }),
-        I.text('launcher.font', 'Font', 'Any installed font; separate fallbacks with commas. Empty: the browser’s.', { wide: true, placeholder: '"Segoe UI Variable Text", "Segoe UI", sans-serif', keywords: 'typeface' }),
+        I.text('launcher.font', 'Font', 'Any installed font; separate fallbacks with commas. Empty: the browser’s.', { wide: true, placeholder: MAC ? '"Helvetica Neue", sans-serif' : '"Segoe UI Variable Text", "Segoe UI", sans-serif', keywords: 'typeface' }),
         I.autoRange('launcher.fontSize', 'Text size', '', { min: 11, max: 20, unit: 'px', autoLabel: 'Like the browser', keywords: 'font size' }),
         I.range('launcher.width', 'Width', '', { min: 420, max: 1000, step: 10, fmt: (v) => v + ' px' }),
         I.range('launcher.top', 'Distance from the top', 'Where it sits over the page, as a share of the window height.', { min: 4, max: 40, step: 1, fmt: (v) => v + '%', when: (st) => st.launcher.openMode !== 'window' }),
@@ -2336,7 +2341,7 @@ function sections() {
         I.toggle('privacy.adblock.lists.domains', 'Ad, tracker and scam domains', 'HaGeZi’s DNS blocklists (Ultimate, with its pop-up ads and device trackers): over 280,000 whole domains, blocked wherever a page loads from them, and pop-up ads. Never the site you’re on, nor a company’s own services on its own sites, so sites keep working; if one doesn’t, allow ads on it below.', { when: (st) => st.privacy.adblock.enabled, keywords: 'hagezi dns blocklist ultimate domains popups' }),
         I.select('privacy.adblock.updateHours', 'Update the lists', '', [[6, 'Every 6 hours'], [24, 'Every day'], [72, 'Every 3 days'], [168, 'Every week']], { number: true, when: (st) => st.privacy.adblock.enabled }),
         I.custom('Status', '', adblockStatus, { stack: true }),
-        I.textarea('privacy.adblock.customFilters', 'My filters', 'Adblock Plus / uBlock syntax, one per line. What you zap on a site (Alt+Shift+Z, or right-click → Zap this) is kept here: take a line out and it’s back.', { placeholder: '||ads.example.com^\nexample.com##.banner', keywords: 'custom rules', clear: { ask: 'Clear all your filters?', done: 'Your filters are cleared' } }),
+        I.textarea('privacy.adblock.customFilters', 'My filters', 'Adblock Plus / uBlock syntax, one per line. What you zap on a site (' + (MAC ? '⌃⇧Z' : 'Alt+Shift+Z') + ', or right-click → Zap this) is kept here: take a line out and it’s back.', { placeholder: '||ads.example.com^\nexample.com##.banner', keywords: 'custom rules', clear: { ask: 'Clear all your filters?', done: 'Your filters are cleared' } }),
         I.list('privacy.adblock.allowlist', 'Sites where ads are allowed', '', { placeholder: 'example.com', keywords: 'whitelist allowlist' }),
       ] },
       { title: 'Connections and tracking', items: [

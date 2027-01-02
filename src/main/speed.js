@@ -4,7 +4,7 @@
 // a sound or a video (preload/tab.js setupSpeed), and hears of every change after that.
 const { webContents } = require('electron');
 const ctx = require('./context');
-const { parseAccelerator, chordToString, speedOf } = require('../shared/defaults');
+const { parseAccelerator, chordToString, chordToEvent, speedOf } = require('../shared/defaults');
 
 // Extensions that set every video's speed themselves, again and again: with one of them on, Bifrost leaves it to them.
 const OTHERS = [['jpbjcnkcffbooppibceonlgknpkniiff', 'Global Speed'], ['mjhlabbcmjflkpjknnicihkfnmbdfced', 'Global Speed'], ['nffaoalbilbmmfgbnbgppjihopabppdk', 'Video Speed Controller']];
@@ -50,7 +50,8 @@ function keys() {
   for (const [act, acc] of Object.entries(S().map || {})) {
     const c = acc && parseAccelerator(acc);
     if (!c) continue;
-    map[[c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Meta', c.code].filter(Boolean).join('+')] = act;
+    const e = chordToEvent(c);
+    map[[e.ctrl && 'Ctrl', e.alt && 'Alt', e.shift && 'Shift', e.meta && 'Meta', e.code].filter(Boolean).join('+')] = act;
     names[act] = chordToString(c);
   }
   return (keyMap = { map, names });

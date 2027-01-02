@@ -6,6 +6,9 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  // A Mac (this computer: the tests say otherwise with asMac).
+  let mac = typeof process === 'object' && process && process.platform ? process.platform === 'darwin' : typeof navigator === 'object' && /^Mac/.test(navigator.platform || '');
+
   const DEFAULT_ENGINES = [
     { id: 'google', name: 'Google', keyword: 'g', url: 'https://www.google.com/search?q=%s', suggest: 'google' },
     { id: 'ddg', name: 'DuckDuckGo', keyword: 'd', url: 'https://duckduckgo.com/?q=%s', suggest: 'duckduckgo' },
@@ -675,6 +678,34 @@
     ['cycleTheme', 'Next theme', 'Tools', []],
   ].map(([id, title, category, keys, words = '']) => ({ id, title, category, keys, words }));   // (words: others the launcher finds it by)
 
+  // The ones a Mac has others for. Its own come first: Command-H hides the app, Command-M puts the window in the Dock,
+  // Command-Space is Spotlight, and Option with a letter types another one. Then what its other browsers have, and
+  // Control with a digit for the spaces, as the desktops have there.
+  const MAC_KEYS = {
+    closeTab: ['Ctrl+W'],
+    nextTab: ['Meta+Tab', 'Ctrl+Alt+Right', 'Ctrl+Shift+BracketRight', 'Meta+PageDown'],
+    prevTab: ['Meta+Shift+Tab', 'Ctrl+Alt+Left', 'Ctrl+Shift+BracketLeft', 'Meta+PageUp'],
+    muteTab: ['Meta+M'],
+    moveTabLeft: ['Meta+Shift+PageUp'], moveTabRight: ['Meta+Shift+PageDown'],
+    nextWorkspace: ['Ctrl+Alt+Down', 'Ctrl+Alt+PageDown'], prevWorkspace: ['Ctrl+Alt+Up', 'Ctrl+Alt+PageUp'],
+    focusNextPane: ['Ctrl+Meta+Right'], focusPrevPane: ['Ctrl+Meta+Left'],
+    launcher: ['Ctrl+K', 'Meta+Space'],
+    focusAddress: ['Ctrl+L', 'F6'],
+    back: ['Ctrl+BracketLeft', 'Ctrl+Left', 'BrowserBack'], forward: ['Ctrl+BracketRight', 'Ctrl+Right', 'BrowserForward'],
+    home: ['Ctrl+Shift+H'],
+    findNext: ['Ctrl+G', 'F3'], findPrev: ['Ctrl+Shift+G', 'Shift+F3'],
+    readerMode: ['Ctrl+Alt+R'],
+    zap: ['Meta+Shift+Z'], watchPage: ['Meta+Shift+W'], toggleWebDarkSite: ['Meta+Shift+A'], toggleWebDark: ['Meta+Shift+D'],
+    viewSource: ['Ctrl+Alt+U'], devtools: ['Ctrl+Alt+I', 'F12'],
+    zoomIn: ['Ctrl+Shift+Equal', 'Ctrl+Equal', 'Ctrl+NumpadAdd'],
+    fullscreen: ['Ctrl+Meta+F'],
+    toggleSidebar: ['Ctrl+Meta+S'],
+    panelHistory: ['Ctrl+Y'], panelDownloads: ['Ctrl+Shift+J'],
+    clearData: ['Ctrl+Shift+Backspace'],
+  };
+  for (let n = 1; n <= 9; n++) MAC_KEYS['workspace' + n] = ['Meta+' + n];
+  const keysOf = (c) => (mac && MAC_KEYS[c.id]) || c.keys;
+
   // Vim actions inside pages (handled by the tab preload) with default key sequences.
   const VIM_KEYS = {
     scrollDown: 'j', scrollUp: 'k', scrollLeft: 'h', scrollRight: 'l',
@@ -693,6 +724,8 @@
 
   // ------------------------------------------------------------ accelerators
   // Format: modifiers (Ctrl, Alt, Shift, Meta) + one key, joined with "+".
+  // On a Mac, "Ctrl" is the Command key, which does there what Ctrl does elsewhere, and "Meta" (elsewhere the Windows key) is
+  // the Control key. So a shortcut of yours is the same one on all your computers, and syncs.
   // Keys: letters (T), digits (1), F1-F24, and KeyboardEvent.code names (Space, Tab, PageDown, Left, Equal…).
   const CODE_ALIASES = {
     Left: 'ArrowLeft', Right: 'ArrowRight', Up: 'ArrowUp', Down: 'ArrowDown', Esc: 'Escape', Plus: 'Equal',
@@ -728,33 +761,49 @@
 
   // Normalizes a KeyboardEvent or Electron Input ({type,key,code,control,alt,shift,meta}) to a comparable object.
   function eventToChord(e) {
-    return {
-      ctrl: !!(e.ctrlKey ?? e.control),
-      alt: !!(e.altKey ?? e.alt),
-      shift: !!(e.shiftKey ?? e.shift),
-      meta: !!(e.metaKey ?? e.meta),
-      code: e.code || '',
-    };
+    const ctrl = !!(e.ctrlKey ?? e.control), meta = !!(e.metaKey ?? e.meta);
+    return { ctrl: mac ? meta : ctrl, alt: !!(e.altKey ?? e.alt), shift: !!(e.shiftKey ?? e.shift), meta: mac ? ctrl : meta, code: e.code || '' };
   }
+  // The other way: the keys a chord is, as a page's event has them.
+  function chordToEvent(c) { return { ctrl: mac ? c.meta : c.ctrl, alt: c.alt, shift: c.shift, meta: mac ? c.ctrl : c.meta, code: c.code }; }
 
   function chordMatches(a, chord) {
     return a && a.code === chord.code && a.ctrl === chord.ctrl && a.alt === chord.alt && a.shift === chord.shift && a.meta === chord.meta;
   }
 
+  // (a Mac's menus: ⌃⌥⇧⌘, in that order, then the key)
+  const MAC_NAMES = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Tab: '⇥', Enter: '↩', NumpadEnter: '⌤', Backspace: '⌫', Delete: '⌦', PageUp: '⇞', PageDown: '⇟', Home: '↖', End: '↘' };
   function chordToString(c) {
     const names = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Escape: 'Esc', NumpadAdd: 'Num+', NumpadSubtract: 'Num-', Numpad0: 'Num0' };
     let k = c.code.replace(/^Key/, '').replace(/^Digit/, '');
-    k = names[c.code] || k;
+    k = (mac && MAC_NAMES[c.code]) || names[c.code] || k;
+    if (mac && c.shift && k === '=') return (c.meta ? '⌃' : '') + (c.alt ? '⌥' : '') + (c.ctrl ? '⌘' : '') + '+';
+    if (mac) return (c.meta ? '⌃' : '') + (c.alt ? '⌥' : '') + (c.shift ? '⇧' : '') + (c.ctrl ? '⌘' : '') + k;
     return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Win', k].filter(Boolean).join('+');
   }
 
   function chordFromEventString(e) { return chordToString(eventToChord(e)); }
 
+  // A shortcut as it's shown ("Ctrl+\\", "⌘\\"), from how it's kept ("Ctrl+Backslash").
+  const accText = (acc) => { const c = parseAccelerator(acc); return c ? chordToString(c) : String(acc || ''); };
+
+  // Words that name keys ("Ctrl+T opens the launcher"), with a Mac's names there ("⌘T opens the launcher"). Tab with Ctrl is with
+  // the Control key there too, and so is a Ctrl by itself in the words: those are about Ctrl+Tab.
+  function keyText(s) {
+    if (!mac || !s) return s;
+    return String(s).replace(/\b(?:Ctrl|Alt|Shift|Win)\+(?:(?:Ctrl|Alt|Shift|Win)\+)*(\w+(?:[–…]\w+)?|[^\s\w])/g, (all, key) => {
+      const mods = all.slice(0, all.length - key.length), held = (w) => mods.includes(w + '+');
+      const word = /^(?:click|drag|scroll)/i.test(key), named = { Enter: '↩', Tab: '⇥', Delete: '⌦', Space: 'Space', Home: '↖', End: '↘', PageUp: '⇞', PageDown: '⇟' }[key];
+      const cmd = held('Ctrl') && key !== 'Tab';
+      return (held('Win') || (held('Ctrl') && !cmd) ? '⌃' : '') + (held('Alt') ? '⌥' : '') + (held('Shift') ? '⇧' : '') + (cmd ? '⌘' : '') + (word ? '-' + key : named || key);
+    }).replace(/\bCtrl\b/g, 'Control').replace(/\bAlt\b/g, 'Option');
+  }
+
   // Resolved command -> accelerator list, applying user overrides.
   function shortcutMap(settings) {
     const over = (settings && settings.keyboard && settings.keyboard.shortcuts) || {};
     const map = {};
-    for (const c of COMMANDS) map[c.id] = Array.isArray(over[c.id]) ? over[c.id] : c.keys;
+    for (const c of COMMANDS) map[c.id] = Array.isArray(over[c.id]) ? over[c.id] : keysOf(c);
     // (your macros, each with its key: ui/js/macros.js)
     for (const m of (settings && Array.isArray(settings.macros) && settings.macros) || []) if (m && m.id) map['macro:' + m.id] = Array.isArray(m.keys) ? m.keys : [];
     return map;
@@ -810,6 +859,7 @@
   return {
     DEFAULTS, SPEEDS, SPEED_MIN, SPEED_MAX, speedOf, speedText, pageOf, COMMANDS, VIM_KEYS, VIM_EXCLUDED, DEFAULT_ENGINES, LAYOUT_ITEMS, layoutItem, SIDE_BAR_ITEMS, sideBarOrder, sideBarKeys, PERF_PRESETS, perf, ANIM_STYLES, animStyle, NTP_MODULES, NTP_PLACES,
     clone, deepMerge, getPath, setPath,
-    parseAccelerator, eventToChord, chordMatches, chordToString, chordFromEventString, shortcutMap, compileShortcuts, findCommand, keyToCode,
+    parseAccelerator, eventToChord, chordToEvent, chordMatches, chordToString, chordFromEventString, accText, keyText, keysOf, shortcutMap, compileShortcuts, findCommand, keyToCode,
+    isMac: () => mac, asMac: (on) => { mac = !!on; },
   };
 });

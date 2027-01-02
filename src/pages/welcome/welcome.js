@@ -2,7 +2,7 @@
 import { boot, wb, h, icon, get, set, switchEl, toast, animate, keycaps } from '/_/common/page.js';
 import { importExtensionsDialog } from '/_/common/import-extensions.js';
 
-const THEMES = window.WBThemes.THEMES;
+const THEMES = window.WBThemes.THEMES, MAC = window.WBDefaults.isMac();
 const PICKS = ['mocha', 'macchiato', 'tokyonight', 'rosepine', 'nord', 'latte', 'oled', 'auto'];
 let step = 0;
 let stage;
@@ -60,7 +60,7 @@ const STEPS = [
   () => h('div.w-step.center', null,
     h('img.w-logo', { src: '/_/assets/icons/icon-256.png', alt: '' }),
     h('h1', null, 'Welcome to Bifrost'),
-    h('p.lead', null, 'A browser built around a launcher. Press ', keycaps('Ctrl+T'), ' or ', keycaps('Ctrl+Space'), ' and type: your bookmarks, open tabs, history and the web, ranked the way you like.'),
+    h('p.lead', null, 'A browser built around a launcher. Press ', keycaps('Ctrl+T'), ' or ', keycaps(MAC ? '⌘K' : 'Ctrl+Space'), ' and type: your bookmarks, open tabs, history and the web, ranked the way you like.'),
     h('button.btn.primary.big', { type: 'button', onclick: () => go(1) }, 'Get started', icon('chevronRight'))),
   syncStep,
   () => h('div.w-step', null,
@@ -99,12 +99,12 @@ const STEPS = [
     const def = h('button.btn', { type: 'button', onclick: async () => {
       const r = await wb.invoke('app:make-default').catch((e) => ({ error: e.message }));
       if (r && r.error) toast({ text: r.error, iconName: 'warn' });
-      else { def.replaceChildren(icon('check'), r && r.manual ? 'Pick Bifrost in the window that opened' : 'Done'); def.disabled = true; }
+      else if (!r || r.done !== false) { def.replaceChildren(icon('check'), r && r.manual ? 'Pick Bifrost in the window that opened' : 'Done'); def.disabled = true; }
     } }, 'Make Bifrost my default browser');
     return h('div.w-step', null, h('h2', null, 'A few choices'),
       h('div.card', null,
         row('Block ads and trackers', 'Built in, with uBlock Origin’s filter lists.', 'privacy.adblock.enabled'),
-        row('Ctrl+T opens the launcher', 'Search first; what you pick opens in a new tab.', 'tabs.newTabOpensLauncher'),
+        row(window.WBDefaults.keyText('Ctrl+T opens the launcher'), 'Search first; what you pick opens in a new tab.', 'tabs.newTabOpensLauncher'),
         row('Vim keys', 'For keyboard people: j/k scroll, f clicks links, ? lists the rest. Sites with their own shortcuts (YouTube, Gmail…) keep theirs.', 'keyboard.vim.enabled'),
         row('Animations', 'Each one can also be turned off on its own in Settings.', 'animations.enabled')),
       def);
@@ -112,8 +112,8 @@ const STEPS = [
   () => h('div.w-step.center', null,
     h('h2', null, 'You’re set'),
     h('div.w-tips', null, [
-      ['Ctrl+T', 'Search and open'], ['Ctrl+Shift+P', 'Every command'], ['Ctrl+Shift+\\', 'Split view'], ['Alt+1–9', 'Switch spaces'],
-      ['Ctrl+Shift+T', 'Bring back a closed tab'], ['F4', 'Collapse the sidebar'],
+      ['Ctrl+T', 'Search and open'], ['Ctrl+Shift+P', 'Every command'], ['Ctrl+Shift+\\', 'Split view'], [MAC ? '⌃1–9' : 'Alt+1–9', 'Switch spaces'],
+      ['Ctrl+Shift+T', 'Bring back a closed tab'], [MAC ? '⌃⌘S' : 'F4', 'Collapse the sidebar'],
     ].map(([k, l]) => h('div.w-tip', null, keycaps(k), h('span', null, l)))),
     h('button.btn.primary.big', { type: 'button', onclick: finish }, 'Start browsing', icon('chevronRight'))),
 ];

@@ -10,6 +10,7 @@ const { WebContentsView } = require('electron');
 const { EventEmitter } = require('node:events');
 const ctx = require('../context');
 
+const MAC = process.platform === 'darwin';
 const MARGIN = 6;      // keep popups this far inside the window's edges
 // Until it's measured and shown, a popup's page is laid out at the largest a popup can be (its view, not
 // yet in the window, has that size): as in Chrome, whose popups size themselves down to their page from
@@ -37,7 +38,9 @@ class PopupHost extends EventEmitter {
     this.radius = Math.max(0, Math.min(24, Number(ctx.settings.get('appearance.radius')) || 10));
     try { this.view.setBorderRadius(this.radius); } catch { /* older Electron */ }
     this.view.setBackgroundColor('#ffffff');
-    this.webContents.on('blur', () => this.emit('blur'));
+    // (On a Mac putting the view in the window says "blur" before it's all in, and the library closes a popup that loses
+    // the keyboard: taken out again half in, Electron crashes. So it's asked about a moment later there.)
+    this.webContents.on('blur', () => { if (!MAC) this.emit('blur'); else setImmediate(() => { if (!this.destroyed && !this.webContents.isFocused()) this.emit('blur'); }); });
     this.webContents.on('focus', () => this.emit('focus'));
     // window.close() in the popup, or the page going away.
     this.webContents.on('close', () => this.destroy());

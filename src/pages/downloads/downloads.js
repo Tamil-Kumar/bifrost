@@ -1,5 +1,5 @@
 // Bifrost — Downloads: live progress, and everything downloaded before.
-import { boot, wb, h, icon, fmtBytes, fmtDuration, timeAgo, debounce, showMenu, confirmDialog, toast, hostOf } from '/_/common/page.js';
+import { boot, wb, h, icon, fmtBytes, fmtDuration, timeAgo, debounce, showMenu, confirmDialog, toast, hostOf, SHOW_FILE } from '/_/common/page.js';
 
 const recs = new Map();
 let list, search;
@@ -46,14 +46,14 @@ function card(r) {
       active ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, r.paused ? 'resume' : 'pause') }, icon(r.paused ? 'play' : 'pause'), r.paused ? 'Resume' : 'Pause') : null,
       active ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, 'cancel') }, 'Cancel') : null,
       r.state === 'completed' && !gone ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, 'open') }, 'Open') : null,
-      r.state === 'completed' && !gone ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, 'show') }, icon('folderOpen'), 'Show in folder') : null,
+      r.state === 'completed' && !gone ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, 'show') }, icon('folderOpen'), SHOW_FILE) : null,
       r.state === 'interrupted' || r.state === 'cancelled' || gone ? h('button.btn.small', { type: 'button', onclick: () => act(r.id, 'retry') }, icon('reload'), 'Retry') : null,
       !active ? h('button.icon-btn', { type: 'button', title: 'Remove from list', onclick: async () => { await act(r.id, 'remove'); recs.delete(r.id); render(); } }, icon('close')) : null));
   el.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     showMenu([
       { label: 'Copy download link', icon: 'link', action: () => navigator.clipboard.writeText(r.url) },
-      r.state === 'completed' && !gone ? { label: 'Show in folder', icon: 'folderOpen', action: () => act(r.id, 'show') } : null,
+      r.state === 'completed' && !gone ? { label: SHOW_FILE, icon: 'folderOpen', action: () => act(r.id, 'show') } : null,
       '-',
       !active ? { label: 'Remove from list', icon: 'close', action: async () => { await act(r.id, 'remove'); recs.delete(r.id); render(); } } : null,
       r.state === 'completed' && !gone ? { label: 'Delete the file', icon: 'trash', danger: true, action: async () => {

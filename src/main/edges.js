@@ -42,7 +42,13 @@ function tick(ctl) {
   if (!win.isVisible() || win.isMinimized()) return;
   let p, cb;
   try { p = screen.getCursorScreenPoint(); cb = win.getContentBounds(); } catch { return; }
-  const x = p.x - cb.x, y = p.y - cb.y;
+  const x = p.x - cb.x;
+  let y = p.y - cb.y;
+  // (a Mac's menu bar is right over a window at the top of the screen: a pointer thrown up there is at the window's top)
+  if (process.platform === 'darwin' && y < 0) {
+    const d = screen.getDisplayMatching(cb);
+    if (p.y >= d.bounds.y && cb.y - d.workArea.y <= 2) y = 0;
+  }
   // A few pixels outside count as inside: the resize border around the window, and a maximized window's
   // top edge, which can sit just above the screen.
   const inside = x >= -8 && y >= -8 && x <= cb.width + 8 && y <= cb.height + 8;

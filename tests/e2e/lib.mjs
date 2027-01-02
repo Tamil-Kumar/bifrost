@@ -2,11 +2,13 @@
 // a step reporter, and real pointer/keyboard input through the X server (tools/xinput.py), so hover,
 // clicks and drags reach Bifrost the way a person's would. Run suites as a normal user under Xvfb:
 //   xvfb-run -a -s '-screen 0 1920x1080x24' node <suite>.mjs
+// On a Mac, on its own screen, with MACINPUT=<tools/macinput.c, built> for the pointer and the keys:
+//   ELECTRON=<Electron.app>/Contents/MacOS/Electron MACINPUT=… OUT=… PROFILES=… node <suite>.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -24,7 +26,13 @@ export const ELECTRON = process.env.ELECTRON || '/home/claude/cache/electron-lin
 export const OUT = process.env.OUT || '/home/claude/bf-test/shots';
 export const PROFILES = process.env.PROFILES || '/home/claude/bf-test/profiles';
 fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(PROFILES, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+export const MAC = process.platform === 'darwin';
+// How far the window is from where a test put it: a Mac has its menu bar at the top, and a window that was moved by a
+// program is put back where it was made once it leaves full screen. (Elsewhere it's where it was put.)
+const origin = { x: 0, y: 0 };
+let whereNow = null;
 
 export async function freePort() {
   return new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
@@ -87,7 +95,7 @@ export function assert(cond, msg) { if (!cond) throw new Error(msg || 'assertion
 // --------------------------------------------------------- real pointer and keys
 // One long-running helper that sends XTest input to the display Bifrost is on.
 export function xinput() {
-  const proc = spawn('python3', ['-I', path.join(HERE, 'tools', 'xinput.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
+  const proc = MAC ? spawn(process.env.MACINPUT, [], { stdio: ['pipe', 'pipe', 'inherit'] }) : spawn('python3', ['-I', path.join(HERE, 'tools', 'xinput.py')], { stdio: ['pipe', 'pipe', 'inherit'] });
   let buf = '';
   const waiting = [];
   proc.stdout.on('data', (d) => {
@@ -96,16 +104,33 @@ export function xinput() {
     while ((i = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); const w = waiting.shift(); if (w) w(line); }
   });
   const cmd = (...a) => new Promise((resolve) => { waiting.push(resolve); proc.stdin.write(a.join(' ') + '\n'); });
+  const move = async (x, y) => { if (whereNow) Object.assign(origin, await whereNow().catch(() => origin)); return cmd('move', Math.round(x + origin.x), Math.round(y + origin.y)); };
+  // On a Mac some shortcuts are others (shared/defaults.js, MAC_KEYS): Alt+Shift with a letter is Control+Shift there, Alt
+  // with an arrow Command, and Ctrl with Tab and the page keys is the Control key itself. What's held is let go for the one it is there.
+  const held = new Map();   // (the key a test holds, and the one that's down for it)
+  const other = (k) => (held.has('Alt_L') && held.has('Shift_L') && /^[a-z]$/.test(k) ? ['Alt_L', 'Mac_Control'] : held.has('Alt_L') && /^(Left|Right)$/.test(k) ? ['Alt_L', 'Control_L']
+    : held.has('Control_L') && /^(Tab|Prior|Next)$/.test(k) ? ['Control_L', 'Mac_Control'] : null);
+  const press = async (how, k) => {
+    if (!MAC) return cmd(how, k);
+    if (/_L$/.test(k)) {
+      const down = held.get(k) || k;
+      if (how === 'keyup') held.delete(k); else held.set(k, k);
+      return cmd(how, down);
+    }
+    const s = other(k);
+    if (s && held.get(s[0]) !== s[1]) { await cmd('keyup', held.get(s[0])); held.set(...s); await cmd('keydown', s[1]); }
+    return cmd(how, k);
+  };
   return {
-    move: (x, y) => cmd('move', Math.round(x), Math.round(y)),
+    cmd, move,
     down: (b = 1) => cmd('down', b),
     up: (b = 1) => cmd('up', b),
-    async click(x, y, b = 1) { if (x != null) await cmd('move', Math.round(x), Math.round(y)); await sleep(40); await cmd('down', b); await sleep(30); return cmd('up', b); },
+    async click(x, y, b = 1) { if (x != null) await move(x, y); await sleep(40); await cmd('down', b); await sleep(30); return cmd('up', b); },
     wheel: (dir = 'down', n = 1) => cmd('wheel', dir, n),
-    key: (keysym) => cmd('key', keysym),
-    keyDown: (keysym) => cmd('keydown', keysym),
-    keyUp: (keysym) => cmd('keyup', keysym),
-    pos: () => cmd('pos').then((s) => s.split(' ').map(Number)),
+    key: (keysym) => press('key', keysym),
+    keyDown: (keysym) => press('keydown', keysym),
+    keyUp: (keysym) => press('keyup', keysym),
+    pos: () => cmd('pos').then((s) => s.split(' ').map(Number)).then(([x, y]) => [x - origin.x, y - origin.y]),
     // (how many of the pointer's pixels show: 0 when it's hidden)
     cursor: () => cmd('cursor').then(Number),
     close() { try { proc.stdin.end(); proc.kill(); } catch { /* gone */ } },
@@ -123,7 +148,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   if (settings && fresh) fs.writeFileSync(path.join(dir, 'settings.json'), JSON.stringify(settings, null, 2));
   const app = await _electron.launch({
     executablePath: ELECTRON,
-    args: [APP, `--profile=${dir}`, ...args],
+    args: [APP, `--profile=${dir}`, ...(MAC ? ['--use-mock-keychain'] : []), ...args],
     env: { ...process.env, BIFROST_TEST: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env },
     timeout: 60000,
   });
@@ -181,7 +206,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
     // The browser window's content area on screen: { x, y, width, height }.
     bounds: () => app.evaluate(({ BrowserWindow }) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.webContents.getURL().startsWith('bifrost://ui'));
-      return w.getContentBounds();
+      return { ...w.getContentBounds(), ...w.__put };
     }),
     async close() { await app.close(); },
   };
@@ -194,10 +219,20 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
   }
   if (!win) throw new Error('no browser window: ' + app.windows().map((p) => p.url()).join(', '));
   await win.waitForFunction(() => window.__wbTest && document.readyState === 'complete', null, { timeout: 30000 });
-  await app.evaluate(({ BrowserWindow }, [width, height]) => {
+  await app.evaluate(({ BrowserWindow, app, screen }, [width, height]) => {
     const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui'));
     if (w.isMaximized()) w.unmaximize();
-    w.setContentBounds({ x: 0, y: 0, width, height });
+    const at = process.platform === 'darwin' ? screen.getPrimaryDisplay().workArea : { x: 0, y: 0 };
+    w.setContentBounds({ x: at.x, y: at.y, width, height });
+    if (process.platform === 'darwin') {
+      const P = BrowserWindow.prototype;
+      if (!P.__testPut) {
+        P.__testPut = true;
+        for (const k of ['setBounds', 'setContentBounds', 'setPosition']) { const own = P[k]; P[k] = function (a, b, ...r) { const p = typeof a === 'number' ? { x: a, y: b } : a; if (p && p.x != null) this.__put = { x: p.x, y: p.y }; return own.call(this, a, b, ...r); }; }
+      }
+      w.__put = { x: 0, y: 0 };
+      app.focus({ steal: true });
+    }
     w.focus();
     // (the tests' pictures of pages asked for again when Chromium's compositor drops the request, as Bifrost asks
     // for its own again: main/capture.js. With nothing moving in the window, one now and then fails at once,
@@ -216,9 +251,43 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       proto.__testRetry = true;
     }
   }, [width, height]);
+  if (MAC) {
+    whereNow = () => app.evaluate(({ BrowserWindow }) => {
+      const w = BrowserWindow.getFocusedWindow() || BrowserWindow.getAllWindows().find((x) => x.isVisible() && x.webContents.getURL().startsWith('bifrost://ui'));
+      const r = w.getBounds(), p = w.__put || { x: 0, y: 0 };
+      return { x: r.x - p.x, y: r.y - p.y };
+    });
+    // (macOS doesn't always let a program bring itself to the front; then it takes a click, which does nothing more)
+    const front = () => app.evaluate(({ app, BrowserWindow }) => app.isActive() && !!BrowserWindow.getFocusedWindow());
+    for (let i = 0; i < 10 && !(await front()); i++) await sleep(100);
+    if (!(await front())) {
+      const at = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')).getBounds());
+      spawnSync(process.env.MACINPUT, { input: `move ${Math.round(at.x + at.width / 2)} ${at.y + 2}\ndown 1\nup 1\n` });
+      for (let i = 0; i < 20 && !(await front()); i++) await sleep(100);
+      console.log('  (brought to the front by a click: ' + await front() + ')');
+    }
+  }
   await sleep(300);
   return t;
 }
+
+// What fixtures/fake-libnotify.c does on Linux, for a Mac: nothing can stand in for the system's notifications there, so
+// Electron's own are written down instead of shown, and clicked or closed when told to (not the ones a page makes itself:
+// those don't come this way).
+export const standIn = (t, log, ctl) => t.main(({ Notification }, [log, ctl]) => {
+  const fs = process.getBuiltinModule('node:fs'), all = [];
+  const line = (n, event, o) => fs.appendFileSync(log, JSON.stringify({ n, event, ...o }) + '\n');
+  Notification.prototype.show = function () {
+    if (fs.existsSync(ctl + '.none')) setImmediate(() => this.emit('failed', {}, 'none here'));
+    else line(all.push(this), 'show', { summary: this.title, body: this.body });
+  };
+  Notification.prototype.close = function () { const n = all.indexOf(this) + 1; if (n) { line(n, 'close'); this.emit('close', {}); } };
+  setInterval(() => {
+    let m;
+    try { m = /^(click|dismiss) (\d+)/.exec(fs.readFileSync(ctl, 'utf8')); fs.rmSync(ctl); } catch { return; }
+    if (m) all[m[2] - 1].emit(m[1] === 'click' ? 'click' : 'close', {});
+  }, 50).unref();
+}, [log, ctl]);
 
 // Looks for things in the UI that shouldn't be there: text overflowing its box, elements past the window's
 // edge, images that didn't load, and text too faint to read. Returns a list of findings.

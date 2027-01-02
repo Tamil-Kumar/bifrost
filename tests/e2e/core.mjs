@@ -4,7 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, startSite, reporter, assert, sleep, xinput, freePort, PROFILES } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, xinput, freePort, PROFILES, MAC } from './lib.mjs';
 
 const R = reporter('core');
 const site = await startSite(undefined, { routes: {
@@ -392,14 +392,14 @@ try {
       await size(w, h);
       let b;
       // (fitted a frame after the window's new size is known)
-      try { b = await until(async () => { const x = await bar(); return x.W === w && x.over <= 1 && x.aside > 0 ? x : null; }, 5000, 'the toolbar to fit'); } catch { throw new Error('the toolbar doesn’t fit a window ' + w + ' wide: ' + JSON.stringify(await bar())); }
+      try { b = await until(async () => { const x = await bar(); return x.W === w && x.over <= 1 && (x.aside > 0 || (MAC && w > 700)) ? x : null; }, 5000, 'the toolbar to fit'); } catch { throw new Error('the toolbar doesn’t fit a window ' + w + ' wide: ' + JSON.stringify(await bar())); }
       await sleep(250);
       b = await bar();
       // (the window's own buttons: drawn here on Linux; on Windows their place, which the system draws them over)
-      assert(b.caption && b.caption.r <= w + 1 && b.caption.l >= b.menu.r - 1, w + ' wide: the window’s buttons ' + JSON.stringify(b));
-      assert(b.menu && b.menu.r <= b.caption.l + 1 && b.shown.includes('menu'), w + ' wide: the menu ' + JSON.stringify(b));
+      if (!MAC) assert(b.caption && b.caption.r <= w + 1 && b.caption.l >= b.menu.r - 1, w + ' wide: the window’s buttons ' + JSON.stringify(b));
+      assert(b.menu && b.menu.r <= (MAC ? w : b.caption.l) + 1 && b.shown.includes('menu'), w + ' wide: the menu ' + JSON.stringify(b));
       assert(b.address && b.address.w >= (w >= 620 ? 110 : 64) && b.address.r <= b.menu.l + 1, w + ' wide: the address bar ' + JSON.stringify(b));
-      assert(b.aside > 0 && b.shown.length < wide.shown.length, w + ' wide: nothing stepped aside ' + JSON.stringify(b));
+      assert((b.aside > 0 && b.shown.length < wide.shown.length) || (MAC && w > 700), w + ' wide: nothing stepped aside ' + JSON.stringify(b));
       // (and a button at the address bar's end isn't drawn over the ones after it)
       assert(!b.star || b.star.r <= b.address.r + 1, w + ' wide: the star runs out of the address bar ' + JSON.stringify(b));
       if (w === 620) await t.shot('core-toolbar-narrow');
@@ -420,7 +420,24 @@ try {
 // on out of the window by that edge keeps it out, and back over the page it goes, slowly or with a quick flick.
 // Followed by polling the pointer (X11, as here) and by the window's own events with what the page says (Wayland,
 // where nothing says where the pointer is outside the window: BIFROST_EDGES=events has this display do it so).
-for (const mode of ['poll', 'events']) {
+if (MAC) {
+  const ta = await launch({ profile: 'core-edges', args: [site.url + '/colors.html'], settings: { settingsVersion: 7, onboarding: { done: true }, appearance: { topbarAutoHide: true, tabLayout: 'vertical' } } });
+  const xa = xinput();
+  await R.step('auto-hiding top bar under a Mac’s menu bar: thrown past it, the pointer brings it out; back over the page it goes', async () => {
+    await sleep(1500);
+    const top = () => ta.ui(() => window.__wbTest.flyouts().top);
+    await xa.move(800, 500); await sleep(900);
+    assert(!(await top()), 'out at the start');
+    for (const y of [380, 240, 100, -20]) { await xa.move(800, y); await sleep(8); }
+    await sleep(900);
+    assert(await top(), 'not out, with the pointer in the menu bar');
+    await xa.move(800, 300); await xa.move(800, 500); await sleep(1200);
+    assert(!(await top()), 'still out over the page');
+  });
+  xa.close();
+  await ta.close();
+}
+for (const mode of MAC ? [] : ['poll', 'events']) {
   const ta = await launch({ profile: 'core-edges-' + mode, args: [site.url + '/colors.html'], env: mode === 'events' ? { BIFROST_EDGES: 'events' } : {}, settings: { settingsVersion: 7, onboarding: { done: true }, appearance: { topbarAutoHide: true, sidebarAutoHide: true, tabLayout: 'vertical' } } });
   const xa = xinput();
   const W = { x: 160, y: 140, w: 1100, h: 680 };

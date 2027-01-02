@@ -13,7 +13,8 @@
 //     site folder: its folder, and the folders above it up to (not including) a "broad" one: a drive,
 //     the home folder, a folder directly in it (Documents, Downloads, Desktop…), AppData, the temp
 //     folder. A page in AppData (temp files, mail attachments) gets just its own folder. Bifrost's
-//     profile, AppData and hidden (dot) folders are never reachable;
+//     profile, AppData and hidden (dot) folders are never reachable. On a Mac, ~/Library is what AppData is,
+//     and the cloud folders in it (iCloud Drive, Google Drive, OneDrive) are like the home folder;
 //   - window.open from a local page opens a tab, never a pop-up it could reach into (guests.js).
 // Pages from the web can't load local files at all (Chromium), and Bifrost's own pages and extensions
 // aren't affected.
@@ -27,11 +28,12 @@ const SCRIPTABLE = /^\s*(text\/html|application\/xhtml\+xml|image\/svg\+xml|text
 const NEVER = new Set(['xhr', 'ping', 'cspReport', 'webSocket']);
 
 // The path logic, for one platform (tests use path.win32 on any OS).
-function makeRules({ path = nodePath, home = os.homedir(), temp = os.tmpdir(), profile = '', windows = path === nodePath.win32 || (path === nodePath && process.platform === 'win32') } = {}) {
+function makeRules({ path = nodePath, home = os.homedir(), temp = os.tmpdir(), profile = '', windows = path === nodePath.win32 || (path === nodePath && process.platform === 'win32'), mac = path === nodePath && process.platform === 'darwin' } = {}) {
   const norm = (p) => {
     let x = path.resolve(String(p));
     if (x.length > path.parse(x).root.length) x = x.replace(/[\\/]+$/, '');
-    return windows ? x.toLowerCase() : x;
+    // (a Mac doesn't tell A from a either, and /tmp is a link to /private/tmp)
+    return windows ? x.toLowerCase() : mac ? x.normalize('NFC').toLowerCase().replace(/^\/private(?=\/(?:tmp|var|etc)(?:\/|$))/, '') : x;
   };
   const parent = (p) => { const d = path.dirname(p); return d === p ? null : d; };
   const base = (p) => path.basename(p).toLowerCase();
@@ -39,7 +41,10 @@ function makeRules({ path = nodePath, home = os.homedir(), temp = os.tmpdir(), p
   const H = home ? norm(home) : null;
   const T = temp ? norm(temp) : null;
   const P = profile ? norm(profile) : null;
-  const inAppData = (p) => p.split(path.sep).some((s) => s.toLowerCase() === 'appdata');
+  const LIB = mac && H ? path.join(H, 'library') : null;
+  // How deep in a cloud folder (0: the folder that holds them, 1: one of them, 2: right in it); -1: not in one.
+  const inCloud = (p) => { for (const d of ['mobile documents', 'cloudstorage']) { const c = LIB && path.join(LIB, d); if (c && within(p, c)) return p.slice(c.length).split(path.sep).filter(Boolean).length; } return -1; };
+  const inAppData = (p) => p.split(path.sep).some((s) => s.toLowerCase() === 'appdata') || (!!LIB && within(p, LIB) && inCloud(p) < 1);
 
   function broad(p) {
     const up = parent(p);
@@ -48,10 +53,11 @@ function makeRules({ path = nodePath, home = os.homedir(), temp = os.tmpdir(), p
     if (H && parent(up) === H && /^onedrive/.test(base(up))) return true;   // OneDrive\Documents and the like
     if (T && p === T) return true;
     if (base(p) === 'appdata' || base(up) === 'appdata') return true;
+    if (inCloud(p) >= 0 && inCloud(p) <= 2) return true;
     if (!windows) {
       // Removable drives and mounts: /media/<user>/<drive>, /run/media/<user>/<drive>, /mnt/<drive>.
       const segs = p.split('/').filter(Boolean);
-      if ((segs[0] === 'media' && segs.length <= 3) || (segs[0] === 'run' && segs[1] === 'media' && segs.length <= 4) || (segs[0] === 'mnt' && segs.length <= 2)) return true;
+      if ((segs[0] === 'media' && segs.length <= 3) || (segs[0] === 'run' && segs[1] === 'media' && segs.length <= 4) || (segs[0] === 'mnt' && segs.length <= 2) || (mac && segs[0] === 'volumes' && segs.length <= 2)) return true;
     }
     return false;
   }
@@ -73,6 +79,7 @@ function makeRules({ path = nodePath, home = os.homedir(), temp = os.tmpdir(), p
     if (P && within(t, P)) return false;
     const root = siteRoot(path.dirname(norm(pageFile)));
     if (!within(t, root)) return false;
+    if (LIB && within(t, LIB) && !within(root, LIB)) return false;
     const rel = t === root ? [] : t.slice(root.length).split(/[\\/]+/).filter(Boolean);
     return !rel.some((s) => s.startsWith('.') || s.toLowerCase() === 'appdata');
   }

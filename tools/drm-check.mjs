@@ -3,9 +3,9 @@
 // Widevine test stream and posts back what happened. Then starts it again with that profile, Widevine in it
 // now, as every start after the first is: the page has to play at once there too (Bifrost doesn't wait for
 // Widevine's update check then: main/drm.js), and how long Bifrost took to start is printed. The release
-// workflow runs it on the portable build.
+// workflow runs it on the portable build, and on the Mac's.
 //
-//   node tools/drm-check.mjs <BifrostPortable-<v>.zip | a folder with Bifrost.exe> [--timeout=180]
+//   node tools/drm-check.mjs <BifrostPortable-<v>.zip | a folder with Bifrost.exe | Bifrost.app> [--timeout=180]
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,6 +21,8 @@ const timeout = Number((process.argv.find((a) => a.startsWith('--timeout=')) || 
 const log = (m) => console.log('[drm-check] ' + m);
 
 function findExe(dir) {
+  const mac = path.join(dir, 'Contents', 'MacOS', 'Bifrost');
+  if (fs.existsSync(mac)) return mac;
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
   for (const c of [path.join(dir, 'BifrostPortable', 'App', 'Bifrost-' + arch), path.join(dir, 'App', 'Bifrost-' + arch), dir]) {
     if (fs.existsSync(path.join(c, 'Bifrost.exe'))) return path.join(c, 'Bifrost.exe');

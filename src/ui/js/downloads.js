@@ -1,6 +1,6 @@
 // Bifrost browser UI — the downloads button (with a progress ring) and its popover.
 import { S, on, emit, setting } from './state.js';
-import { h, fmtBytes, fmtDuration, timeAgo } from './util.js';
+import { h, fmtBytes, fmtDuration, timeAgo, SHOW_FILE } from './util.js';
 import { icon } from './icons.js';
 import { popover } from './menus.js';
 import * as TB from './toolbar.js';
@@ -52,7 +52,7 @@ function item(r) {
       active ? h('button.icon-btn', { type: 'button', title: r.paused ? 'Resume' : 'Pause', onclick: (e) => { e.stopPropagation(); act(r.id, r.paused ? 'resume' : 'pause'); } }, icon(r.paused ? 'play' : 'pause')) : null,
       active ? h('button.icon-btn', { type: 'button', title: 'Cancel', onclick: (e) => { e.stopPropagation(); act(r.id, 'cancel'); } }, icon('close')) : null,
       r.state === 'interrupted' ? h('button.icon-btn', { type: 'button', title: 'Retry', onclick: (e) => { e.stopPropagation(); act(r.id, 'retry'); } }, icon('reload')) : null,
-      r.state === 'completed' ? h('button.icon-btn', { type: 'button', title: 'Show in folder', onclick: (e) => { e.stopPropagation(); act(r.id, 'show'); } }, icon('folderOpen')) : null));
+      r.state === 'completed' ? h('button.icon-btn', { type: 'button', title: SHOW_FILE, onclick: (e) => { e.stopPropagation(); act(r.id, 'show'); } }, icon('folderOpen')) : null));
   if (r.state === 'completed') el.addEventListener('click', () => { act(r.id, 'open'); if (pop) pop.close(); });
   return el;
 }

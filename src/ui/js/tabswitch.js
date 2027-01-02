@@ -148,7 +148,7 @@ function openMenu(c) {
   if (cycle !== c || !c.pick || c.pick.el) return;
   const list = h('div.ts-list', { role: 'listbox', 'aria-label': 'Tabs' });
   const el = h('div.tab-switcher', { tabIndex: -1 },
-    h('div.ts-card', null, list, ring(), h('div.ts-foot', null, h('kbd', null, 'Tab'), ' next · ', keycaps('Shift+Tab'), ' back · let go of Ctrl to switch · ', h('kbd', null, 'Esc'), ' to stay')));
+    h('div.ts-card', null, list, ring(), h('div.ts-foot', null, h('kbd', null, 'Tab'), ' next · ', keycaps('Shift+Tab'), window.WBDefaults.keyText(' back · let go of Ctrl to switch · '), h('kbd', null, 'Esc'), ' to stay')));
   c.pick.el = el;
   // Over the whole window while it shows: the pointer with Ctrl no longer held says it came up (should its
   // release have been missed), and a click outside the list leaves you where you are.

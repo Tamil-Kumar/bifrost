@@ -2,7 +2,7 @@
 // WhatsApp…) and extensions. The side bar has a button for each, as in Firefox: a column at the window's
 // edge with horizontal tabs, a row at the bottom of the sidebar with vertical tabs.
 import { S, on, emit, activeTab, setting, accelFor } from './state.js';
-import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo } from './util.js';
+import { h, faviconEl, displayUrl, hostOf, debounce, animate, fmtBytes, timeAgo, SHOW_FILE } from './util.js';
 import { copyLink } from './links.js';
 import { icon } from './icons.js';
 import { showMenu, popover } from './menus.js';
@@ -839,7 +839,7 @@ function dlRow(d) {
         h('div.p-dl-actions', null,
           kind === 'active' ? btn('Cancel', 'close', 'cancel', '.p-dl-cancel') : null,
           kind !== 'done' ? btn('Restart', 'reload', 'restart', '.p-dl-restart') : null,
-          kind === 'done' ? btn('Show in folder', 'folderOpen', 'show') : null,
+          kind === 'done' ? btn(SHOW_FILE, 'folderOpen', 'show') : null,
           btn(kind === 'active' ? 'Cancel and remove from downloads' : kind === 'done' ? 'Remove from downloads (the file stays)' : 'Remove from downloads', 'trash', 'remove', '.p-dl-remove'))),
       kind === 'active' ? h('div.p-dl-progress', null,
         h('div.dl-bar' + (pct == null ? '.indeterminate' : ''), { role: 'progressbar', 'aria-label': 'Downloaded', 'aria-valuemin': '0', 'aria-valuemax': '100', ...(pct == null ? {} : { 'aria-valuenow': String(pct) }) }, h('span', { style: { width: (pct || 0) + '%' } })),

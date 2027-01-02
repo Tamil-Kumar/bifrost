@@ -87,12 +87,18 @@
 
   // The launcher's other keys. Each is a list of accelerators ("Ctrl+N", "Down", "Shift+Delete").
   const KEY_ACTIONS = ['next', 'prev', 'pageDown', 'pageUp', 'first', 'last', 'close', 'clear', 'remove', 'copy', 'settings'];
+  // (a Mac: down and up are with the Control key, as in its own text boxes, where you haven't changed them: Command-N is a new
+  // window and Command-K the launcher itself)
+  const MAC_KEYS = { next: ['Down', 'Tab', 'Meta+N', 'Meta+J'], prev: ['Up', 'Shift+Tab', 'Meta+P', 'Meta+K'] };
+  function keysFor(cfg, act) {
+    const v = cfg && cfg.keys && Array.isArray(cfg.keys[act]) ? cfg.keys[act] : [];
+    return D.isMac() && MAC_KEYS[act] && v.join() === D.DEFAULTS.launcher.keys[act].join() ? MAC_KEYS[act] : v;
+  }
   // A function from a keydown event to what to do: { act } (one of KEY_ACTIONS), { act: 'pick', index }
   // (Alt+1…9 or Ctrl+1…9: the first…ninth result), or null.
   function keyMatcher(cfg) {
-    const keys = (cfg && cfg.keys) || {};
     const list = [];
-    for (const act of KEY_ACTIONS) for (const acc of Array.isArray(keys[act]) ? keys[act] : []) { const c = D.parseAccelerator(acc); if (c) list.push({ act, c }); }
+    for (const act of KEY_ACTIONS) for (const acc of keysFor(cfg, act)) { const c = D.parseAccelerator(acc); if (c) list.push({ act, c }); }
     const quick = cfg && (cfg.quickPick === 'alt' || cfg.quickPick === 'ctrl') ? cfg.quickPick : null;
     return (e) => {
       const ch = D.eventToChord(e);
@@ -239,6 +245,6 @@
 
   return {
     FORMAT, exportData, importData, fromWaypoint, fromBifrost, isWaypoint, isBifrost, merge, upgrade,
-    OPEN_SLOTS, OPEN_ACTIONS, KEY_ACTIONS, openSlot, openAction, webPlace, keyMatcher, keyAllowed,
+    OPEN_SLOTS, OPEN_ACTIONS, KEY_ACTIONS, keysFor, openSlot, openAction, webPlace, keyMatcher, keyAllowed,
   };
 });

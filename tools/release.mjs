@@ -5,6 +5,7 @@
 //                          [--notes-out=<file>]   (the release notes as published: unsigned builds say so)
 //                          [--linux=<folder>]     (tools/release-linux.mjs's output: its files go in too, and
 //                                                  its linux.json in latest.json)
+//                          [--mac=<folder>]       (the same with tools/release-mac.mjs's output and mac.json)
 //
 // 1. the Electron runtime (castlabs' Electron for Content Security, with Widevine: package.json's
 //    engines.electron) for x64 and ARM64, checked against the release's SHASUMS256.txt
@@ -150,19 +151,22 @@ function packageAll({ portable, stages }, signed) {
   log('app zip');
   // (it's both builds' update: Bifrost's own files are the same in each)
   latest.app = describe(zipFolder(path.join(stages.x64, 'resources', 'app'), path.join(OUT, `Bifrost-${VERSION}-app.zip`)));
-  // Linux's builds (made on Linux by tools/release-linux.mjs): its files, and its part of latest.json.
-  const lin = args.linux && path.resolve(args.linux);
-  if (lin && fs.existsSync(path.join(lin, 'linux.json'))) {
-    const part = JSON.parse(fs.readFileSync(path.join(lin, 'linux.json'), 'utf8'));
-    if (part.runtime !== RUNTIME) throw new Error(`the Linux builds are on Electron ${part.runtime}, not ${RUNTIME}`);
-    for (const f of fs.readdirSync(lin)) {
-      if (f === 'linux.json') continue;
-      fs.copyFileSync(path.join(lin, f), path.join(OUT, f));
-      for (const v of Object.values(part)) for (const a of [v, v && v.tar, v && v.appimage]) if (a && a.file === f && a.sha256 !== sha256(path.join(OUT, f))) throw new Error(f + ' doesn’t match linux.json');
+  // Linux's builds and the Mac's, made there (tools/release-linux.mjs, tools/release-mac.mjs): their files, and their part
+  // of latest.json.
+  for (const [name, dir] of [['linux', args.linux], ['mac', args.mac]]) {
+    const from = dir && path.resolve(dir), json = name + '.json';
+    if (!from) continue;
+    if (!fs.existsSync(path.join(from, json))) { log(`no ${name} builds in ${from}: this release has none`); continue; }
+    const part = JSON.parse(fs.readFileSync(path.join(from, json), 'utf8'));
+    if (part.runtime !== RUNTIME) throw new Error(`the ${name} builds are on Electron ${part.runtime}, not ${RUNTIME}`);
+    for (const f of fs.readdirSync(from)) {
+      if (f === json) continue;
+      fs.copyFileSync(path.join(from, f), path.join(OUT, f));
+      for (const v of Object.values(part)) for (const a of [v, ...Object.values(v || {})]) if (a && a.file === f && a.sha256 !== sha256(path.join(OUT, f))) throw new Error(f + ' doesn’t match ' + json);
     }
     for (const [k, v] of Object.entries(part)) if (k !== 'runtime') latest[k] = v;
-    log('Linux builds: ' + Object.keys(part).filter((k) => k !== 'runtime').join(', '));
-  } else if (lin) log('no Linux builds in ' + lin + ': this release has none');
+    log(`${name} builds: ` + Object.keys(part).filter((k) => k !== 'runtime').join(', '));
+  }
   fs.writeFileSync(path.join(OUT, 'latest.json'), JSON.stringify(latest, null, 2) + '\n');
   const sums = fs.readdirSync(OUT).filter((f) => f !== 'SHA256SUMS.txt').sort().map((f) => `${sha256(path.join(OUT, f))}  ${f}`).join('\n') + '\n';
   fs.writeFileSync(path.join(OUT, 'SHA256SUMS.txt'), sums);

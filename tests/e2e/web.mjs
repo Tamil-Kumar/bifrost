@@ -78,6 +78,7 @@ try {
 
   await R.step('the page’s right-click menu offers it too; a page in your language doesn’t get the button', async () => {
     const v = await t.ui(() => { const w = [...document.querySelectorAll('#views webview')].find((e) => getComputedStyle(e).visibility !== 'hidden' && e.getBoundingClientRect().width > 50); const r = w.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width }; });
+    await sleep(400);   // (a page takes clicks once it's drawn)
     await x.click(Math.round(v.x + v.w / 2), Math.round(v.y + 260), 3);
     const items = await until(() => t.ui(() => { const m = document.querySelector('.menu'); return m ? [...m.querySelectorAll('.menu-item')].map((e) => e.textContent.trim()) : null; }), 4000, 'the page menu');
     assert(items.some((s) => /Translate into English/.test(s)), 'menu items: ' + items.join(' | '));

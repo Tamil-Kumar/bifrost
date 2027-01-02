@@ -85,10 +85,10 @@ function build(c) {
     h('button.icon-btn', { type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: end }, icon('close')));
   const tools = TOOLS.map(([k, label, ic], i) => h('button.shot-tool', { type: 'button', title: `${label} (${i + 1})`, 'aria-label': label, 'aria-pressed': 'false', dataset: { k }, onclick: () => pickTool(c, c.tool === k ? '' : k) }, icon(ic)));
   const colors = COLORS.map(([name, v]) => h('button.shot-color' + (v === color ? '.on' : ''), { type: 'button', title: name, 'aria-label': name, style: { '--c': v }, onclick: () => { color = v; for (const b of colors) b.classList.toggle('on', b.style.getPropertyValue('--c') === v); if (c.word) c.word.el.style.color = v; else if (!c.tool || c.tool === 'blur') pickTool(c, 'arrow'); } }));
-  c.undo = h('button.shot-tool', { type: 'button', title: 'Undo (Ctrl+Z)', 'aria-label': 'Undo', disabled: true, onclick: () => undo(c) }, icon('undo'));
+  c.undo = h('button.shot-tool', { type: 'button', title: window.WBDefaults.keyText('Undo (Ctrl+Z)'), 'aria-label': 'Undo', disabled: true, onclick: () => undo(c) }, icon('undo'));
   c.done = h('button.btn.small.primary', { type: 'button', title: 'Copy it, and keep it in Pictures (Enter)', onclick: () => finish(c, { copy: true, save: true }) }, 'Copy and save');
   c.bar = h('div.shot-bar', { role: 'toolbar', 'aria-label': 'Mark it up', hidden: true }, h('div.shot-tools', null, tools), h('i.shot-sep'), h('div.shot-colors', null, colors), h('i.shot-sep'), c.undo,
-    h('button.btn.small', { type: 'button', title: 'Only copy it (Ctrl+C)', onclick: () => finish(c, { copy: true }) }, 'Copy'), c.done,
+    h('button.btn.small', { type: 'button', title: window.WBDefaults.keyText('Only copy it (Ctrl+C)'), onclick: () => finish(c, { copy: true }) }, 'Copy'), c.done,
     h('button.shot-tool', { type: 'button', title: 'Close (Esc)', 'aria-label': 'Close', onclick: end }, icon('close')));
   c.tools = tools;
   c.pane = h('div.zap.shot' + (c.whole ? '.whole' : ''), { tabIndex: -1, role: 'application', 'aria-label': 'Screenshot' }, c.view, c.tip, c.bar);

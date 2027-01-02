@@ -548,6 +548,34 @@ if (isTop && /^https?:$/.test(location.protocol)) {
   window.addEventListener('pagehide', finish);
 }
 
+if (process.platform === 'darwin') setupPinch();
+
+// A Mac: two fingers moving apart on the touchpad make the page bigger, moving together smaller, by the steps ⌘+ has.
+// The page hears of them first, as the wheel with Ctrl held (Chromium's way, so that a map zooms itself), and keeps
+// what it takes for itself. (Electron leaves the zooming itself out on a Mac; elsewhere it says so: 'zoom-changed' in
+// main/guests.js.) Scrolling with the Control key really held is scrolling, as in Chrome on a Mac: its wheelDelta is three
+// times what it scrolls, a pinch's always a whole notch.
+function setupPinch() {
+  const STEP = 9.1;   // (a step of ⌘+, 1.095 times, in the wheel's measure: 100 × its logarithm)
+  let sum = 0, last = -1e9, going = false;
+  addEventListener('wheel', (e) => {
+    if (!e.ctrlKey || !e.isTrusted || !e.deltaY || Math.abs(e.wheelDeltaY + 3 * e.deltaY) < 3) return;
+    const by = -e.deltaY * (webFrame.getZoomFactor() || 1);   // (it's in the page's own pixels)
+    setTimeout(() => {
+      if (e.defaultPrevented) return;
+      if (e.timeStamp - last > 300) { sum = 0; going = false; }
+      last = e.timeStamp;
+      sum += by;
+      // (the first step takes twice as much: two fingers scrolling are never quite as far apart)
+      const n = Math.trunc(sum / (going ? STEP : 2 * STEP));
+      if (!n) return;
+      going = true;
+      sum -= n * STEP;
+      try { ipcRenderer.send('tab:pinch', n); } catch { /* gone */ }
+    }, 0);
+  }, { capture: true, passive: true });
+}
+
 if (isTop) setupKeys();
 
 // You clicking into the page, in any of its frames: the window makes it the tab in front if it was the one beside it
@@ -1199,6 +1227,13 @@ function setupKeys() {
     if (!hit) return;
     const at = Date.now();
     setTimeout(() => { if (!e.defaultPrevented) toHost('wb-command', hit.id, { key: e.key, at }); }, 0);
+  }, false);
+
+  // A Mac: the mouse's Back and Forward buttons, unless the page uses them (elsewhere the system tells the window: main/windows.js).
+  if (process.platform === 'darwin') window.addEventListener('mouseup', (e) => {
+    if (!e.isTrusted || (e.button !== 3 && e.button !== 4)) return;
+    const at = Date.now();
+    setTimeout(() => { if (!e.defaultPrevented) toHost('wb-command', e.button === 3 ? 'back' : 'forward', { at }); }, 0);
   }, false);
 
   // A page in a peek window (ui/js/peek.js): Esc closes it and Enter keeps it as a tab, unless the page uses the key, or

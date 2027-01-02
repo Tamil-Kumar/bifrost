@@ -1,8 +1,10 @@
 'use strict';
 // Site permissions: camera/microphone, location, notifications, clipboard, screen sharing, MIDI…
 // Decisions are asked in the browser UI (a prompt under the address bar) and remembered per site.
-const { BrowserWindow, dialog, desktopCapturer, ipcMain, webContents: WC } = require('electron');
+const { BrowserWindow, dialog, desktopCapturer, ipcMain, shell, systemPreferences, webContents: WC } = require('electron');
 const ctx = require('./context');
+
+const MAC = process.platform === 'darwin';
 
 const ALWAYS = new Set(['fullscreen', 'pointerLock', 'keyboardLock', 'clipboard-sanitized-write', 'speaker-selection', 'mediaKeySystem', 'top-level-storage-access']);
 const ASK = new Set(['media', 'geolocation', 'notifications', 'midi', 'midiSysex', 'clipboard-read', 'idle-detection', 'window-management', 'storage-access', 'openExternal', 'display-capture', 'hid', 'serial', 'usb', 'fileSystem']);
@@ -108,6 +110,20 @@ function outOfSight(permission, details, host) {
   return permission === 'geolocation' && decision(host, 'geolocation', false) === 'allow';
 }
 
+// A Mac has a say too: the first time a site you let use the camera or microphone does, macOS asks you whether Bifrost may.
+// After a no there, only System Settings changes it, so Bifrost says so (and opens it).
+const MAC_SAYS = { camera: ['use the camera', 'Privacy_Camera'], microphone: ['use the microphone', 'Privacy_Microphone'], screen: ['record the screen', 'Privacy_ScreenCapture'] };
+async function macLets(wc, keys) {
+  if (!MAC) return true;
+  for (const k of keys) if (k !== 'screen' && MAC_SAYS[k] && !(await systemPreferences.askForMediaAccess(k).catch(() => false))) { macSaid(wc, k); return false; }
+  return true;
+}
+function macSaid(wc, what) {
+  const ctl = ownerController(wc) || ctx.registry.lastFocused();
+  if (ctl) ctl.send('toast', { text: `macOS isn’t letting Bifrost ${MAC_SAYS[what][0]}`, iconName: 'warn', timeout: 10000, actions: [{ label: 'Open System Settings', invoke: ['app:mac-privacy', what] }] });
+}
+const openMacPrivacy = (what) => (MAC && MAC_SAYS[what] ? shell.openExternal('x-apple.systempreferences:com.apple.preference.security?' + MAC_SAYS[what][1]) : null);
+
 const pending = new Map(); // dedupe identical concurrent prompts
 
 async function prompt(wc, permission, details, origin, keys) {
@@ -152,7 +168,7 @@ function attach(ses, { isPrivate }) {
       }
       const keys = permKeys(permission, details);
       const stored = keys.map((k) => decision(host, k, isPrivate));
-      if (stored.every((d) => d === 'allow')) { tellWindow(wc, host, keys, true, false); return callback(true); }
+      if (stored.every((d) => d === 'allow')) { const ok = await macLets(wc, keys); tellWindow(wc, host, keys, ok, false); return callback(ok); }
       if (stored.some((d) => d === 'block')) { tellWindow(wc, host, keys, false, false); return callback(false); }
       const r = await prompt(wc, permission, details, origin, keys);
       if (host) {
@@ -161,8 +177,9 @@ function attach(ses, { isPrivate }) {
         else for (const k of keys) sessionDecisions.set(skey(isPrivate, host, k), r.allow ? 'allow' : 'block');
         if (keys.includes('notifications')) pushState(host);
       }
-      tellWindow(wc, host, keys, !!r.allow, true);
-      callback(!!r.allow);
+      const ok = !!r.allow && await macLets(wc, keys);
+      tellWindow(wc, host, keys, ok, true);
+      callback(ok);
     } catch (e) {
       console.error('[permissions]', e);
       callback(false);
@@ -186,11 +203,13 @@ function attach(ses, { isPrivate }) {
     return permission === 'media' || permission === 'geolocation' || permission === 'clipboard-read';
   });
 
-  // Screen sharing picker.
+  // Screen sharing picker. (A Mac has one of its own from macOS 15 on, which shares just what you pick in it, without letting
+  // Bifrost record the whole screen; before that, this one, once macOS lets it.)
   ses.setDisplayMediaRequestHandler(async (request, callback) => {
     try {
       const wc = request.frame && WC.fromFrame ? WC.fromFrame(request.frame) : null;
       const ctl = ownerController(wc) || ctx.registry.lastFocused();
+      if (MAC && systemPreferences.getMediaAccessStatus('screen') === 'denied') { await desktopCapturer.getSources({ types: ['screen'] }).catch(() => {}); macSaid(wc, 'screen'); return callback({}); }
       const sources = await desktopCapturer.getSources({ types: ['screen', 'window'], thumbnailSize: { width: 320, height: 200 }, fetchWindowIcons: true });
       const list = sources.map((s) => ({ id: s.id, name: s.name, type: s.id.startsWith('screen') ? 'screen' : 'window', thumb: s.thumbnail.isEmpty() ? '' : s.thumbnail.toDataURL(), icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : '' }));
       const origin = originOf(request.securityOrigin || (request.frame && request.frame.url) || '');
@@ -205,7 +224,7 @@ function attach(ses, { isPrivate }) {
       console.error('[screen share]', e);
       callback({});
     }
-  });
+  }, { useSystemPicker: MAC });
 
   if (ses.setDevicePermissionHandler) {
     ses.setDevicePermissionHandler((d) => decision(hostOf(d.origin), d.deviceType, isPrivate) === 'allow');
@@ -226,4 +245,4 @@ function listForHost(host, isPrivate = false) {
   return out;
 }
 
-module.exports = { attach, initIpc, listForHost, setDecision, decision, notifyState, LABEL, originOf };
+module.exports = { attach, initIpc, openMacPrivacy, listForHost, setDecision, decision, notifyState, LABEL, originOf };

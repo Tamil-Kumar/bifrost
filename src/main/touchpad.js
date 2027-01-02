@@ -1,9 +1,11 @@
 'use strict';
 // How many fingers are on the touchpad. Windows' precision touchpads tell programs that read them directly
-// (assets/bin/touchpad-<arch>.exe, from tools/win/touchpad.c), and that's what lets a two-finger swipe go back
+// (assets/bin/touchpad-<arch>.exe, from tools/win/touchpad.c), a Mac says it with the scrolling
+// (assets/bin/touchpad-mac, from tools/mac/touchpad.m), and that's what lets a two-finger swipe go back
 // or forward the moment the fingers lift (guests.js): nothing Chromium passes on can tell, since after a quick
 // swipe the touchpad's scroll goes straight on into coasting, and its wheel steps look the same either way.
 // Elsewhere (or with another kind of touchpad, or before it has said anything) nobody knows: fingers is null.
+const fs = require('node:fs');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 const EventEmitter = require('node:events');
@@ -43,8 +45,14 @@ function set(n) {
 function exe() {
   // (tests: a stand-in that says what they tell it to)
   if (process.env.BIFROST_TEST === '1' && process.env.BIFROST_TOUCHPAD) return process.env.BIFROST_TOUCHPAD;
-  if (process.platform !== 'win32') return null;
   const { app } = require('electron');
+  if (process.platform === 'darwin') {
+    const file = path.join(app.getAppPath(), 'assets', 'bin', 'touchpad-mac');
+    // (out of an update's zip, it isn't marked as a program)
+    try { fs.accessSync(file, fs.constants.X_OK); } catch { try { fs.chmodSync(file, 0o755); } catch { return null; } }
+    return file;
+  }
+  if (process.platform !== 'win32') return null;
   return path.join(app.getAppPath(), 'assets', 'bin', `touchpad-${process.arch === 'arm64' ? 'arm64' : 'x64'}.exe`);
 }
 
