@@ -67,8 +67,8 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['scratch-stuck@bare','scratch-stuck@early','scratch-stuck@late','scratch-stuck@dock']
-    runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-26' }}
+        suite: ['everyday','scratch-cursor']
+    runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || contains(github.event.head_commit.message, '[intel15]') && 'macos-15-intel' || contains(github.event.head_commit.message, '[arm15]') && 'macos-15' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
