@@ -297,6 +297,75 @@ try {
       assert(!i.enabled && /isn’t yours to write in/.test(i.why), JSON.stringify(i));
     } finally { fs.chmodSync(ro, 0o755); fs.chmodSync(path.join(b, 'resources'), 0o755); }
   });
+
+  // ---------------------------------------------------------------- Mac
+  // Bifrost's own files go beside the profile, and Bifrost.app (a stand-in here) starts them from there: main/newer.js,
+  // tests/unit/mac.test.mjs. A whole new Bifrost.app is swapped in by a script, run here for real.
+  const macFiles = path.join(TMP, 'mac-files'), bundle = path.join(TMP, 'Applications', 'Bifrost.app'), res = (b) => path.join(b, 'Contents', 'Resources');
+  const macApp = (b, version, signed = false) => { fs.mkdirSync(path.join(res(b), 'app'), { recursive: true }); fs.writeFileSync(path.join(res(b), 'build.json'), JSON.stringify({ version, runtime: RUNTIME, signed })); return b; };
+  macApp(bundle, VERSION);
+  const macDir = path.join(TMP, 'mac-src');
+  fs.mkdirSync(macDir, { recursive: true });
+  fs.writeFileSync(path.join(macDir, 'package.json'), JSON.stringify({ version: NEXT, engines: { electron: RUNTIME } }));
+  const macOwn = zip(macDir, path.join(rel, `Bifrost-${NEXT}-mac-app.zip`));
+  const macWhole = zip(path.dirname(macApp(path.join(TMP, 'mac-whole', 'Bifrost.app'), NEXT)), path.join(rel, `Bifrost-${NEXT}-mac-${ARCH}.zip`));
+  const macEnv = { BIFROST_UPDATE_LAYOUT: 'mac', BIFROST_UPDATE_BUILD: bundle, BIFROST_UPDATE_FILES: macFiles };
+  const macFeed = (o) => ({ version: NEXT, runtime: RUNTIME, macApp: asset(macOwn), ['mac-' + ARCH]: { zip: asset(macWhole) }, ...o });
+  // (macOS's own "open", which starts it again, by a stand-in)
+  const opener = path.join(TMP, 'open'), opened = path.join(TMP, 'opened');
+  fs.writeFileSync(opener, `#!/bin/sh\necho "$1" > '${opened}'\n`);
+  fs.chmodSync(opener, 0o755);
+  const swap = (call) => runScript({ args: ['-c', call.args[1].replace('/usr/bin/open', opener)] });
+
+  await R.step('Mac, the same Electron: only Bifrost’s own files come, beside the profile, and Bifrost.app stays as it is; Restart to update only starts Bifrost again', async () => {
+    fs.mkdirSync(path.join(macFiles, '0.1.0'), { recursive: true });
+    fs.writeFileSync(path.join(macFiles, '0.1.0', 'package.json'), JSON.stringify({ version: '0.1.0' }));
+    await relaunch(macEnv);
+    await until(() => !fs.existsSync(path.join(macFiles, '0.1.0')), 5000, 'an old version’s files to go');
+    feed = macFeed();
+    const i = await check();
+    assert(i.state === 'ready' && i.mode === 'mac' && i.kind === 'app', JSON.stringify(i));
+    assert(readJson(path.join(macFiles, NEXT, 'package.json')).version === NEXT && readJson(path.join(macFiles, NEXT, 'bifrost-update.json')).version === NEXT, 'not there, whole');
+    assert(readJson(path.join(res(bundle), 'build.json')).version === VERSION && !fs.readdirSync(path.join(res(bundle), 'app')).length, 'Bifrost.app was changed');
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the restart');
+    assert(calls[0].relaunch, JSON.stringify(calls));
+  });
+
+  await R.step('Mac, a newer Electron, or a release signed for Widevine where this one isn’t: the whole Bifrost.app, swapped in once Bifrost has quit', async () => {
+    fs.rmSync(macFiles, { recursive: true, force: true });
+    await relaunch(macEnv);
+    feed = macFeed({ macSigned: true });
+    const i = await check();
+    assert(i.state === 'ready' && i.kind === 'full' && !fs.existsSync(macFiles), JSON.stringify(i));
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script');
+    swap(calls[0]);
+    assert(readJson(path.join(res(bundle), 'build.json')).version === NEXT && !fs.existsSync(bundle + '.old') && fs.readFileSync(opened, 'utf8').trim() === bundle, 'not swapped in and started');
+    await relaunch(macEnv);
+    const left = await t.main(() => global.__require('node:fs').existsSync(global.__require('electron').app.getPath('userData') + '/update.json'));
+    assert((await info()).state === 'idle' && !left, 'update.json left behind');
+  });
+
+  await R.step('Mac, where macOS doesn’t let Bifrost.app be replaced: the old one starts again, says so, and only tries again when you ask', async () => {
+    macApp(bundle, VERSION);
+    await relaunch(macEnv);
+    feed = macFeed({ runtime: '99.0.0+wvcus' });
+    assert((await check()).state === 'ready', 'not staged');
+    await t.main(() => global.__bifrost.updater.restart());
+    await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script');
+    await relaunch(macEnv);   // (the script got nowhere)
+    let i = await info();
+    assert(i.state === 'error' && /macOS didn’t let Bifrost/.test(i.error), JSON.stringify(i));
+    i = await t.main(async () => { await global.__bifrost.updater.check({ auto: true }); return global.__bifrost.updater.info(); });
+    assert(i.state === 'error' && /App Management/.test(i.error), 'tried by itself: ' + JSON.stringify(i));
+    i = await check();
+    assert(i.state === 'ready' && i.kind === 'full', JSON.stringify(i));
+    await t.main(() => global.__bifrost.updater.restart());
+    const calls = await until(async () => { const c = await helper(); return c.length ? c : null; }, 3000, 'the script, again');
+    swap(calls[0]);
+    assert(readJson(path.join(res(bundle), 'build.json')).version === NEXT, 'not swapped in the second time');
+  });
 } finally {
   const errs = t.logs.filter((l) => /pageerror|Uncaught|\[ui error\]/.test(l));
   if (errs.length) console.log('page errors:\n  ' + errs.slice(0, 10).join('\n  '));

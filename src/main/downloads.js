@@ -171,8 +171,7 @@ function attach(ses, { isPrivate }) {
         const win = BrowserWindow.getFocusedWindow();
         if (win && win.isMinimized()) win.flashFrame(true);
       }
-      // (a Mac: the Downloads folder in the Dock bounces)
-      if (state === 'completed' && process.platform === 'darwin') require('electron').app.dock.downloadFinished(rec.path);
+      if (state === 'completed' && process.platform === 'darwin') fromTheWeb(rec.path);
     });
     if (ctx.settings.get('downloads.showOnStart')) {
       const host = wc && (wc.hostWebContents || wc);
@@ -182,6 +181,14 @@ function attach(ses, { isPrivate }) {
     }
     broadcast(rec);
   });
+}
+
+// A Mac: the file is marked as one from the web, as browsers there do, so that macOS checks a program before it first runs
+// (Electron doesn't mark them), and the Downloads folder in the Dock bounces.
+function fromTheWeb(file) {
+  const value = ['0081', Math.floor(Date.now() / 1000).toString(16), 'Bifrost', require('node:crypto').randomUUID().toUpperCase()].join(';');
+  require('node:child_process').execFile('/usr/bin/xattr', ['-w', 'com.apple.quarantine', value, file], (e) => { if (e) console.warn('[downloads] not marked as from the web:', e.message); });
+  require('electron').app.dock.downloadFinished(file);
 }
 
 function list() {

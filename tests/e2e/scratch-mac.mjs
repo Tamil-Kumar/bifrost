@@ -41,22 +41,40 @@ const keysAt = async (label, cx, cy) => {
   }
   say('keys', label, bad.length ? '\n   ' + bad.join('\n   ') : 'all ' + KEYS.length);
 };
-await part('back', async () => {
-  const LOG = `(() => { if (globalThis.__kl) return; globalThis.__kl = []; addEventListener('keydown', (e) => { const r = [e.code, e.metaKey, Date.now() % 100000, e.defaultPrevented]; __kl.push(r); setTimeout(() => r.push(e.defaultPrevented), 0); }, true); })()`;
-  await t.guest('/box', LOG); await t.ui((c) => { (0, eval)(c); }, LOG);
-  await t.main(({ webContents, Menu }) => {
-    global.__bi = [];
-    for (const w of webContents.getAllWebContents()) w.on('before-input-event', (e, i) => { if (/Arrow/.test(i.code) && i.type === 'keyDown') global.__bi.push([w.getType(), Date.now() % 100000]); });
-    global.__items = []; const walk = (m, path) => { for (const i of m.items) { if (i.submenu) walk(i.submenu, path + i.label + '/'); else if (/Left|Right/.test(i.accelerator || '')) global.__items.push([path + i.label, i.accelerator, i.visible, i.enabled]); } }; walk(Menu.getApplicationMenu(), '');
-  });
-  say('items', JSON.stringify(await t.main(() => global.__items)));
-  for (const vis of [false, true]) {
-    await t.main(({ Menu }, vis) => { const walk = (m) => { for (const i of m.items) { if (i.submenu) walk(i.submenu); else if (/^Command\+(Left|Right)$/.test(i.accelerator || '')) i.visible = vis; } }; walk(Menu.getApplicationMenu()); global.__bi = []; }, vis);
-    await go(site.url + '/index.html'); await sleep(1200); await go(site.url + '/box'); await sleep(1500); await t.guest('/box', LOG); await x.click(800, 500); await sleep(300);
-    await t.main(() => { global.__cmds = []; }); await ran(); const at = Date.now() % 100000; await press(['c'], 'Left'); await sleep(900);
-    say('⌘←', vis ? 'item shown' : 'item hidden', at, JSON.stringify({ cmds: await t.main(() => global.__cmds), before: await t.main(() => global.__bi), ui: await t.ui(() => globalThis.__kl.splice(0)), ran: await ran(), page: await t.guest('/box', 'globalThis.__kl').catch((e) => 'gone: ' + e.message.slice(0, 40)) }));
-  }
+const who = () => t.main(({ webContents }) => { const w = webContents.getFocusedWebContents(); return w ? w.getType() + ' ' + w.getURL().slice(0, 40) : 'none'; });
+const active = () => t.ui(() => { const a = document.activeElement; return a && (a.id || a.tagName) + ' ' + document.hasFocus(); });
+await part('focus', async () => {
+  await t.main(({ webContents }) => { global.__bi = []; for (const w of webContents.getAllWebContents()) if (!w.__l) { w.__l = true; w.on('before-input-event', (e, i) => { if (i.type === 'keyDown') global.__bi.push([w.getType(), i.code]); }); } });
+  const at = async (label) => { await t.main(() => { global.__bi = []; }); await x.key('q'); await sleep(250); say('focus', label, '|', await who(), '|', await active(), '|', JSON.stringify(await t.main(() => global.__bi))); };
+  await at('start');
+  await go(site.url + '/index.html'); await sleep(1200); await at('another page');
+  await x.click(800, 500); await sleep(400); await at('clicked its blank part');
+  await go(site.url + '/box'); await sleep(1500); await at('another page');
+  await x.click(800, 500); await sleep(400); await at('clicked its blank part');
+  await x.click(420, 130); await sleep(400); await at('clicked its box');
+  await x.click(800, 500); await sleep(400); await at('clicked its blank part');
+  await x.click(800, 500); await sleep(1400); await at('and again');
   await go(site.url + '/box'); await sleep(1500);
+});
+await part('fs', async () => {
+  const b = () => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; return [w.getBounds(), w.isFullScreen()]; });
+  await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 80, width: 900, height: 600 })); await sleep(500); say('bounds', JSON.stringify(await b()));
+  await press(['m', 'c'], 'f'); await sleep(2500); say('full screen', JSON.stringify(await b())); await press(['m', 'c'], 'f'); await sleep(2500); say('back', JSON.stringify(await b()));
+  // by its corner, with the mouse
+  await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 80, width: 900, height: 600 })); await sleep(400);
+  await x.cmd('move', 959, 679); await sleep(200); await x.cmd('down', 1); for (let i = 1; i <= 10; i++) { await x.cmd('move', 959 + i * 10, 679 + i * 5); await sleep(20); } await x.cmd('up', 1); await sleep(500); say('dragged', JSON.stringify(await b()));
+  await press(['m', 'c'], 'f'); await sleep(2500); await press(['m', 'c'], 'f'); await sleep(2500); say('back', JSON.stringify(await b()));
+  // two presses on the bar, where it has nothing
+  for (const [n, sel] of [['sidebar top', '#sidebar-top'], ['toolbar', '#toolbar']]) {
+    const spot = await t.ui((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); for (let px = r.right - 2; px > r.left; px -= 2) { const e = document.elementFromPoint(px, r.top + 20); if (e && !e.closest('button, input, #address, .tab') && getComputedStyle(e).webkitAppRegion !== 'no-drag' && !document.elementFromPoint(px - 8, r.top + 20).closest('button, input, #address')) return [px - 4, r.top + 20, e.id || e.className]; } return null; }, sel);
+    const o = (await b())[0]; if (!spot) { say('two presses', n, 'no room'); continue; }
+    await x.cmd('move', o.x + spot[0], o.y + spot[1]); await sleep(150); await x.cmd('clicks', 1); await x.cmd('down', 1); await x.cmd('up', 1); await x.cmd('clicks', 2); await x.cmd('down', 1); await x.cmd('up', 1); await sleep(1200); say('two presses', n, JSON.stringify(spot), JSON.stringify(o), '->', JSON.stringify(await b()));
+    await t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; if (w.isMaximized()) w.unmaximize(); w.setBounds({ x: 60, y: 80, width: 900, height: 600 }); }); await sleep(600);
+    // and dragged by it
+    await x.cmd('move', 60 + spot[0], 80 + spot[1]); await sleep(150); await x.cmd('down', 1); for (let i = 1; i <= 8; i++) { await x.cmd('move', 60 + spot[0] + i * 10, 80 + spot[1] + i * 5); await sleep(20); } await x.cmd('up', 1); await sleep(500); say('dragged by', n, JSON.stringify(await b()));
+    await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setBounds({ x: 60, y: 80, width: 900, height: 600 })); await sleep(300);
+  }
+  await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentBounds({ x: 0, y: 30, width: 1280, height: 800 })); await sleep(400);
 });
 await part('keys', () => keysAt('on a page', 800, 500));
 await go(site.url + '/box'); await sleep(1500);

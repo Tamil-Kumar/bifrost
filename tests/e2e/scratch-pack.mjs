@@ -28,7 +28,7 @@ await part('app', async () => {
   // the system's questions
   say('media', JSON.stringify(await t.main(({ systemPreferences: s }) => ['camera', 'microphone', 'screen'].map((k) => s.getMediaAccessStatus(k)))));
   t.main(({ systemPreferences: s }) => { s.askForMediaAccess('microphone').then((v) => { global.__mic = v; }); }); await sleep(3000); sc('p3-mic'); say('mic', await t.main(() => String(global.__mic)));
-  await t.main(({ Notification }) => { global.__n = []; const n = new Notification({ title: 'Bifrost test', body: 'a notification' }); for (const k of ['show', 'failed', 'click', 'close']) n.on(k, (e, m) => global.__n.push([k, String(m || '')])); n.show(); global.__keep = n; }); await sleep(4000); sc('p4-notification'); say('notification', JSON.stringify(await t.main(() => global.__n)));
+  await t.main(({ Notification }) => { global.__n = []; const n = new Notification({ title: 'Bifrost test', body: 'a notification' }); for (const k of ['show', 'failed', 'click', 'close']) n.on(k, (e, m) => global.__n.push([k, String(m || '')])); n.show(); global.__keep = n; }); await sleep(900); sc('p4-notification'); await sleep(1500); sc('p4-notification-b'); await sleep(1500); say('notification', JSON.stringify(await t.main(() => global.__n)));
   say('default before', await t.main(({ app }) => app.isDefaultProtocolClient('http') + ' ' + app.isDefaultProtocolClient('https')));
   t.main(() => { global.__require('./default-browser').makeDefault().then((r) => { global.__def = r; }); }); await sleep(3000); sc('p5-default'); say('default', JSON.stringify(await t.main(({ app }) => [global.__def, app.isDefaultProtocolClient('http')])));
   say('log', t.logs.filter((l) => !/DevTools listening|Debugger|SharedImage/.test(l)).slice(-25).join('\n'));

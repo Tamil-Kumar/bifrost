@@ -357,7 +357,11 @@ function setCaptionColors(ctl, colors) {
 // is hidden they're shrunk to nothing and painted in the page's colors (a new window gets Bifrost's own).
 // A Mac's just go, and come back.
 function setCaptionHidden(ctl, hidden) {
-  if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame) ctl.win.setWindowButtonVisibility(!hidden);
+  if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame && !!hidden !== !!ctl.captionHidden) {
+    ctl.captionHidden = !!hidden;
+    ctl.win.setWindowButtonVisibility(!hidden);
+    if (!hidden) ctl.win.setWindowButtonPosition(lightsAt());   // (back, they'd be where the system has them)
+  }
   if (!IS_WIN || ctl.win.isDestroyed() || ctl.ownCaption) return;
   ctl.captionHidden = !!hidden;
   applyOverlay(ctl);

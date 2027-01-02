@@ -303,10 +303,11 @@ class Updater extends EventEmitter {
         await fsp.rm(to, { recursive: true, force: true });
         await fsp.mkdir(to, { recursive: true });
         // (a Mac's own unpacker keeps the links a framework is made of, and what may run; its signature says it's all there)
-        if (TEST) await unzipInWorker(file, to); else await runs('/usr/bin/ditto', ['-x', '-k', file, to]);
+        const here = process.platform === 'darwin';   // (not the suite on Linux)
+        if (here) await runs('/usr/bin/ditto', ['-x', '-k', file, to]); else await unzipInWorker(file, to);
         const next = path.join(to, 'Bifrost.app'), made = readJson(path.join(next, 'Contents', 'Resources', 'build.json'));
         if (!made || made.version !== f.version) throw new Error('the update doesn’t hold Bifrost ' + f.version);
-        if (!TEST) await runs('/usr/bin/codesign', ['--verify', '--deep', '--strict', next]);
+        if (here) await runs('/usr/bin/codesign', ['--verify', '--deep', '--strict', next]);
         await fsp.rm(file, { force: true });
         this.setStaged({ version: f.version, file: next });
       } else if (MAC) {

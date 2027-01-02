@@ -1,4 +1,5 @@
 set -x
+PACK=app,updates MAC=focus,fs,keys,editing
 mkdir -p /tmp/out
 sw_vers; uname -m; csrutil status; system_profiler SPDisplaysDataType | head -30
 python3 --version; which dmgbuild hdiutil iconutil
@@ -13,5 +14,5 @@ spctl -a -vv /Applications/Bifrost.app; echo "spctl $?"
 npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 clang -O2 -fobjc-arc -framework AppKit -o assets/bin/touchpad-mac tools/mac/touchpad.m
-cd tests/e2e && ELECTRON=/Applications/Bifrost.app/Contents/MacOS/Bifrost node scratch-pack.mjs 2>&1 | grep -v SharedImage | tail -90; node scratch-mac.mjs 2>&1 | grep -v SharedImage | tail -150
+cd tests/e2e && ELECTRON=/Applications/Bifrost.app/Contents/MacOS/Bifrost PARTS=$PACK node scratch-pack.mjs 2>&1 | grep -v SharedImage | tail -90; PARTS=$MAC node scratch-mac.mjs 2>&1 | grep -v SharedImage | tail -150
 true
