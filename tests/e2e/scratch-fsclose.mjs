@@ -5,7 +5,7 @@ import fs from 'node:fs';
 const page = (q, r) => { r.writeHead(200, { 'content-type': 'text/html' }); r.end('<!doctype html><title>Full</title><body style="margin:0;background:#264"><video id=v src="/media/clip.webm" muted loop width=320></video><p>words</p><a href="/full.html?peek" id=l>link</a>'); };
 const site = await startSite(undefined, { routes: { '/full.html': page } });
 const only = (process.env.CASES || '').split(',').filter(Boolean);
-const CASES = { 'close 100': ['close', 100], 'close 900': ['close', 900], 'close 3000': ['close', 3000], 'itself 700': ['itself', 700], 'itself 3000': ['itself', 3000], 'leave 3000': ['leave', 3000], 'reload 3000': ['reload', 3000], 'window 3000': ['window', 3000], 'crash 3000': ['crash', 3000], 'switch 3000': ['switch', 3000], 'native 3000': ['native', 3000] };
+const CASES = process.env.SHORT ? { 'leave 1': ['leave', 3000], 'leave 2': ['leave', 2000], 'leave 3': ['leave', 1200], 'leave 4': ['leave', 3000], 'itself': ['itself', 1100], 'reload': ['reload', 2500], 'leave 5': ['leave', 2500], 'close': ['close', 300], 'leave 6': ['leave', 3000] } : { 'close 100': ['close', 100], 'close 900': ['close', 900], 'close 3000': ['close', 3000], 'itself 700': ['itself', 700], 'itself 3000': ['itself', 3000], 'leave 3000': ['leave', 3000], 'reload 3000': ['reload', 3000], 'window 3000': ['window', 3000], 'crash 3000': ['crash', 3000], 'switch 3000': ['switch', 3000], 'native 3000': ['native', 3000] };
 for (const [name, [how, ms]] of Object.entries(CASES)) {
   if (only.length && !only.includes(how)) continue;
   const t = await launch({ profile: 'fsclose', args: [site.url + '/a.html'] }); await sleep(1500);

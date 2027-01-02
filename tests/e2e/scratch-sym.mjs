@@ -7,11 +7,6 @@ const OUT = process.env.OUT, V = JSON.parse(fs.readFileSync('../../package.json'
 say(sh(`mkdir -p /tmp/dsym && cd /tmp/dsym && curl -sSfL -o s.tar.xz "https://github.com/castlabs/electron-releases/releases/download/v${V}/electron-v${V}-darwin-arm64-dsym.tar.xz" && tar xf s.tar.xz && rm s.tar.xz; du -sh /tmp/dsym`));
 const dwarf = sh('find /tmp/dsym -path "*DWARF*" -name "Electron Framework" | head -1'); say('dwarf', dwarf);
 const names = (base, addrs) => { const r = []; for (let i = 0; i < addrs.length; i += 400) r.push(...sh(`atos -arch arm64 -o "${dwarf}" -l ${base} ${addrs.slice(i, i + 400).join(' ')}`).split('\n')); return r; };
-const off = JSON.parse(fs.readFileSync('scratch-offsets.json', 'utf8'));
-for (const [k, rows] of Object.entries(off)) {
-  const el = rows.filter((m) => m[3]); const n = names('0x200000000', el.map((m) => '0x' + (0x200000000 + m[3]).toString(16))); el.forEach((m, i) => { m[2] = n[i]; });
-  say('the hang', k); for (const m of rows) say(String(m[0]).padStart(3), String(m[1]).padStart(4), m[2].slice(0, 250));
-}
 fs.writeFileSync('/tmp/walk.py', `import lldb
 def __lldb_init_module(d, _):
     p = d.GetSelectedTarget().GetProcess()
@@ -26,7 +21,8 @@ def __lldb_init_module(d, _):
         if m.file.basename == 'Electron Framework': print('BASE', hex(m.GetObjectFileHeaderAddress().GetLoadAddress(d.GetSelectedTarget())))
 `);
 fs.writeFileSync('/tmp/el/lldb2.sh', `#!/bin/sh\nlldb --batch -o "process handle SIGPIPE -n false -p true -s false" -o "process launch" -k "command script import /tmp/walk.py" -k quit -- /tmp/el/Electron.app/Contents/MacOS/Electron "$@" 2>&1 | tee -a ${OUT}/lldb-walk.log 1>&2\n`, { mode: 0o755 });
-for (const s of (process.env.RUNS || 'extensions extras extras scratch-fsclose').split(' ')) {
+const runs = (process.env.ONLY || 'scratch-fsclose').split(' '); delete process.env.ONLY;
+for (const s of runs) {
   fs.writeFileSync(`${OUT}/lldb-walk.log`, '');
   say(s, sh(`ELECTRON=/tmp/el/lldb2.sh node ${s}.mjs 2>&1 | grep "✓\\|✗\\|passed$\\|^\\[fs\\]" | cut -c1-200`, 1500000));
   const w = fs.readFileSync(`${OUT}/lldb-walk.log`, 'utf8'); const base = (/BASE (0x[0-9a-f]+)/.exec(w) || [])[1], at = [...w.matchAll(/WALK (0x[0-9a-f]+)/g)].map((m) => m[1]);
