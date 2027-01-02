@@ -36,7 +36,7 @@ const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" 
   ${plate(A)}${plate(B)}
   <path d="M ${W / 2 - 9} ${A.y - 20} l 18 20 l -18 20" fill="none" stroke="#cdd6f4" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
   ${words(336, 17, 600, '#cdd6f4', 'Drag Bifrost over to Applications')}
-  ${words(364, 12.5, 400, '#bac2de', 'macOS stops it the first time: Bifrost isn’t registered with Apple.')}
-  ${words(384, 12.5, 400, '#bac2de', 'Go to System Settings → Privacy &amp; Security, and press Open Anyway.')}
+  ${words(364, 12.5, 400, '#bac2de', 'The first time, macOS says it can’t verify Bifrost. Press Done, not Move to Trash,')}
+  ${words(384, 12.5, 400, '#bac2de', 'then go to System Settings → Privacy &amp; Security and press Open Anyway.')}
 </svg>`;
 for (const [name, k] of [['dmg.png', 1], ['dmg@2x.png', 2]]) await sharp(Buffer.from(svg), { density: 72 * k }).resize(W * k, H * k).png({ compressionLevel: 9, palette: false }).withMetadata({ density: 72 * k }).toFile(path.join(HERE, name));

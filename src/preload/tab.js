@@ -1205,6 +1205,13 @@ function setupKeys() {
     setTimeout(() => { if (!e.defaultPrevented) toHost('wb-command', hit.id, { key: e.key, at }); }, 0);
   }, false);
 
+  // A Mac: the mouse's Back and Forward buttons, unless the page uses them (elsewhere the system tells the window: main/windows.js).
+  if (process.platform === 'darwin') window.addEventListener('mouseup', (e) => {
+    if (!e.isTrusted || (e.button !== 3 && e.button !== 4)) return;
+    const at = Date.now();
+    setTimeout(() => { if (!e.defaultPrevented) toHost('wb-command', e.button === 3 ? 'back' : 'forward', { at }); }, 0);
+  }, false);
+
   // A page in a peek window (ui/js/peek.js): Esc closes it and Enter keeps it as a tab, unless the page uses the key, or
   // you're writing in it or on something Enter presses.
   let peek = false;

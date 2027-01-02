@@ -78,7 +78,7 @@ await part('notify', async () => {
   const t = await launch({ profile: 'notify', width: 900, height: 600, env: { ELECTRON_DEBUG_NOTIFICATIONS: '1' }, settings: { onboarding: { done: true } } });
   await t.main(({ Notification }) => { global.__n = []; const n = new Notification({ title: 'Bifrost test', body: 'a notification' }); for (const k of ['show', 'failed', 'click', 'close']) n.on(k, (e, m) => global.__n.push([k, String(m || '')])); n.show(); global.__keep = n; });
   for (const i of [1, 2, 3]) { await sleep(1000); sc('n' + i); }
-  say('notification', JSON.stringify(await t.main(() => global.__n)), t.logs.filter((l) => /otification/.test(l)).slice(-12).join('\n')); await t.close();
+  say('kept by the system', JSON.stringify(await t.main(async ({ Notification }) => (Notification.getHistory ? (await Notification.getHistory()).map((n) => n.title) : 'no way to ask')))); say('notification', JSON.stringify(await t.main(() => global.__n)), t.logs.filter((l) => /otification/.test(l)).slice(-12).join('\n')); await t.close();
 });
 // opened from somewhere else: it offers to move to Applications
 await part('move', async () => {

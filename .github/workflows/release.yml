@@ -1,8 +1,8 @@
 # Builds Bifrost for Windows (x64 and ARM64) on castlabs' Electron, which has Widevine; signs it for Widevine
 # with the castlabs EVS account in this repository's secrets (EVS_ACCOUNT_NAME, EVS_PASSWD), so streaming
 # services like Netflix play; checks that protected video plays and that files opened with Bifrost open in it;
-# builds it for Linux too (x64 and ARM64: a .tar.gz and an AppImage each), checks that those start; and
-# publishes the release, whose latest.json is what Bifrost's updater reads.
+# builds it for Linux too (x64 and ARM64: a .tar.gz and an AppImage each) and for Macs (Apple silicon and Intel: a
+# .dmg each), checks that those start; and publishes the release, whose latest.json is what Bifrost's updater reads.
 # Runs when main gets a version (package.json) that has no release yet, when a version tag (v1.2.3, matching
 # package.json) is pushed, or by hand (Actions → Release → Run workflow) for the version in package.json.
 name: Release
@@ -139,8 +139,80 @@ jobs:
           path: dist/linux
           retention-days: 3
 
+  # The Mac: tools/release-mac.mjs on castlabs' Mac runtimes, for Apple silicon and Intel, signed for Widevine. Each is
+  # installed from its .dmg and started on a Mac of its kind (here and in mac-intel): its window, a link and a file from
+  # other apps, protected video. The release job publishes them; if one of the two doesn't pass, the release goes out
+  # without them.
+  mac:
+    needs: check
+    if: needs.check.outputs.release == 'true'
+    runs-on: macos-26
+    timeout-minutes: 75
+    env:
+      EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+      EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Electron runtime (cached)
+        uses: actions/cache@v4
+        with:
+          path: ~/cache
+          key: electron-macs-${{ hashFiles('package.json') }}
+          restore-keys: electron-macs-
+
+      - name: Tools
+        run: python3 -m pip install --break-system-packages --quiet dmgbuild castlabs-evs
+
+      - name: Build
+        run: node tools/release-mac.mjs --out=dist/mac ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
+
+      - name: It installs, and opens links and files
+        run: node tools/mac/smoke.mjs "dist/mac/Bifrost-$VERSION-mac-arm64.dmg"
+
+      - name: Protected video plays
+        continue-on-error: ${{ env.EVS_ACCOUNT_NAME == '' || env.EVS_PASSWD == '' }}
+        run: node tools/drm-check.mjs /Applications/Bifrost.app --timeout=240
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: dist/mac
+          retention-days: 3
+
+  mac-intel:
+    needs: [check, mac]
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    env:
+      SIGNED: ${{ secrets.EVS_ACCOUNT_NAME != '' && secrets.EVS_PASSWD != '' }}
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist/mac
+
+      - name: It installs, and opens links and files
+        run: node tools/mac/smoke.mjs "dist/mac/Bifrost-$VERSION-mac-x64.dmg"
+
+      - name: Protected video plays
+        continue-on-error: ${{ env.SIGNED != 'true' }}
+        run: node tools/drm-check.mjs /Applications/Bifrost.app --timeout=240
+
   release:
-    needs: [check, linux]
+    needs: [check, linux, mac, mac-intel]
     if: ${{ !cancelled() && needs.check.outputs.release == 'true' }}
     runs-on: windows-latest
     timeout-minutes: 60
@@ -187,9 +259,18 @@ jobs:
           name: linux
           path: dist/linux
 
+      # (and the mac job's, when both of them passed)
+      - name: Mac builds
+        if: needs.mac.result == 'success' && needs.mac-intel.result == 'success'
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: mac
+          path: dist/mac
+
       - name: Build
         shell: bash
-        run: node tools/release.mjs --out=dist/release --notes=RELEASE_NOTES.md --notes-out=dist/notes.md --linux=dist/linux ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
+        run: node tools/release.mjs --out=dist/release --notes=RELEASE_NOTES.md --notes-out=dist/notes.md --linux=dist/linux --mac=dist/mac ${EVS_ACCOUNT_NAME:+${EVS_PASSWD:+--sign}}
 
       # (Only a signed build has to pass: Google's test license server may refuse an unsigned one.)
       - name: Protected video plays

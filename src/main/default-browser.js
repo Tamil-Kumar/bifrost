@@ -146,7 +146,8 @@ function moveToApplications() {
     message: 'Move Bifrost to your Applications folder?', detail: 'It’s running from somewhere else now, where it can’t always update itself.',
   });
   if (r !== 0) return false;
-  try { return app.moveToApplicationsFolder({ conflictHandler: () => true }); } catch (e) { dialog.showErrorBox('Bifrost couldn’t be moved', e.message + '\n\nYou can drag it to your Applications folder yourself.'); return false; }
+  // (moved, a script of Electron's starts it there once this one is gone: now)
+  try { if (app.moveToApplicationsFolder({ conflictHandler: () => true })) { app.exit(0); return true; } return false; } catch (e) { dialog.showErrorBox('Bifrost couldn’t be moved', e.message + '\n\nYou can drag it to your Applications folder yourself.'); return false; }
 }
 
 async function makeDefault() {
@@ -155,7 +156,7 @@ async function makeDefault() {
     await registerWindows();
     // Windows lets only the user pick the default; open the Default apps page for this browser.
     await shell.openExternal(`ms-settings:defaultapps?registeredAppUser=${NAME}`).catch(() => shell.openExternal('ms-settings:defaultapps'));
-    return { opened: 'settings' };
+    return { opened: 'settings', manual: true };
   }
   if (process.platform === 'linux') {
     writeDesktopEntry();

@@ -4,10 +4,11 @@ mkdir -p ~/cache; [ -f "$Z" ] || curl -sSfL --retry 3 -o "$Z" "https://github.co
 unzip -q -o "$Z" -d /tmp/el
 clang -O2 -framework ApplicationServices -o /tmp/macinput tests/e2e/tools/macinput.c
 clang -O2 -fobjc-arc -framework AppKit -o assets/bin/touchpad-mac tools/mac/touchpad.m
-echo mode 1920 1080 | /tmp/macinput; system_profiler SPDisplaysDataType | grep -i resolution
+echo mode 1920 1080 | /tmp/macinput; screencapture -x /tmp/out/screen-0.png; sips -g pixelWidth /tmp/out/screen-0.png | tail -1; osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'
 npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 cd tests/e2e
+(i=0; while sleep 15; do i=$((i+1)); [ $i -gt 24 ] && break; screencapture -x /tmp/out/screen-$i.png; done) &
 for s in $1; do
   echo "== $s"; (ONLY="${ONLY:-}" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p); 
   grep -v SharedImage /tmp/out/$s.log | tail -150

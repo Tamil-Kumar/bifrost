@@ -33,6 +33,7 @@ const KEYS = [
   ['', 'F12', 'devtools'], ['', 'F5', 'reload'], ['', 'F6', 'focusAddress'], ['', 'F3', 'findNext'], ['mc', 'f', 'fullscreen'], ['m', '1', 'workspace1'], ['ac', 'Down', 'nextWorkspace'], ['s', 'Escape', 'taskManager'], ['c', 'p', 'print'], ['c', 's', 'savePage'],
   ['c', 'w', 'closeTab'], ['sc', 't', 'reopenTab'], ['c', 'n', 'newWindow'], ['sc', 'n', 'newPrivateWindow'], ['sc', 'w', 'closeWindow'],
 ];
+if (!process.env.MORE) {
 const b = await start('raw');
 // commands, told apart by how they came (from main: a reserved key or the menu; from the window itself), and not run
 await b.ev(`const c = global.__bifrost.registry.list()[0]; const send = c.send; global.__cmds = []; c.send = function (ch, ...a) { if (ch === 'command') { global.__cmds.push(a[0] + (a[1] && a[1].wcId != null ? ' reserved' : ' menu')); return; } return send.call(c, ch, ...a); };`);
@@ -61,11 +62,13 @@ await all('writing in a page', async () => { await click(420, 130); await sleep(
 // Command-Q where a page takes every key
 await b.guest('/box', 'addEventListener("keydown", (e) => e.preventDefault(), true), 1'); await click(800, 500); await sleep(300); await got(); await press(['c'], 'k'); await sleep(250); say('⌘K, a page that takes it', JSON.stringify(await got())); await press(['c'], 't'); await sleep(250); say('⌘T, all the same', JSON.stringify(await got()));
 let alive = true; await b.ev(`app.on('will-quit', () => { global.__quitting = 1; })`); await press(['c'], 'q'); await sleep(2500); try { await Promise.race([b.ev('return 1'), sleep(1500).then(() => { throw new Error('gone'); })]); } catch { alive = false; } say('⌘Q, a page that takes every key:', alive ? 'still there' : 'quit');
+}
 // the mouse and the touchpad in pages
 const n = await start('raw2');
 await n.ev(`global.__bifrost.registry.lastFocused().send('open-url', { url: '${site.url}/links', background: false })`); await sleep(2200);
 const tabsNow = () => n.ui(`(() => { const S = window.__wbTest.state, w = S.workspaces.find((q) => q.id === S.activeWorkspaceId); return JSON.stringify([S.tabs.map((t) => t.url.replace(/^.*:\\d+/, '')), S.tabs.findIndex((t) => t.id === w.activeTabId), !!document.querySelector('.menu-layer')]); })()`);
-say('tabs', await tabsNow());
+await click(800, 600); await sleep(500); say('tabs', await tabsNow());
+await n.guest('/links', `globalThis.__m = []; for (const k of ['mousedown', 'mouseup', 'auxclick']) addEventListener(k, (e) => __m.push(k + e.button), true), 1`);
 await x.keyDown('Control_L'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Control_L'); await sleep(900); say('⌘-click', await tabsNow());
 await x.keyDown('Control_L'); await x.keyDown('Shift_L'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Shift_L'); await x.keyUp('Control_L'); await sleep(900); say('⇧⌘-click', await tabsNow());
 await n.ui(`window.__wbTest.command('tab2')`); await sleep(500);
@@ -73,9 +76,9 @@ await x.cmd('move', 500, 300 + OY); await x.cmd('down', 2); await x.cmd('up', 2)
 await n.ui(`window.__wbTest.command('tab2')`); await sleep(500);
 await x.keyDown('Mac_Control'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Mac_Control'); await sleep(700); say('⌃-click', await tabsNow()); sc('raw-menu'); await x.key('Escape'); await sleep(400);
 await x.cmd('move', 520, 300 + OY); await x.cmd('down', 3); await x.cmd('up', 3); await sleep(700); say('a right click', await tabsNow()); await x.key('Escape'); await sleep(400);
-await click(500, 300); await sleep(1500); say('a click on it', await tabsNow());
-await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8); await sleep(1200); say('the mouse’s Back button', await tabsNow());
+await click(500, 300); await sleep(1500); say('a click on it', await tabsNow()); await n.guest('/box', `globalThis.__m = []; for (const k of ['mousedown', 'mouseup', 'auxclick']) addEventListener(k, (e) => __m.push(k + e.button), true), 1`);
+await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8); await sleep(1200); say('the mouse’s Back button', await tabsNow(), await n.guest('/box', 'JSON.stringify(globalThis.__m || null)'));
 await x.cmd('down', 9); await x.cmd('up', 9); await sleep(1200); say('its Forward button', await tabsNow());
-say('two fingers apart', JSON.stringify(await n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('${site.url}')); g.debugger.attach('1.3'); const before = await g.executeJavaScript('visualViewport.scale'); await g.debugger.sendCommand('Input.synthesizePinchGesture', { x: 300, y: 300, scaleFactor: 2, gestureSourceType: 'touch' }); const after = await g.executeJavaScript('visualViewport.scale'); g.debugger.detach(); return [before, after];`)));
+say('two fingers apart', JSON.stringify(await n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('${site.url}')); if (!g.debugger.isAttached()) g.debugger.attach('1.3'); const before = await g.executeJavaScript('visualViewport.scale'); await g.debugger.sendCommand('Input.synthesizePinchGesture', { x: 300, y: 300, scaleFactor: 2, gestureSourceType: 'touch' }); const after = await g.executeJavaScript('visualViewport.scale'); return [before, after];`)));
 await n.close();
 x.close(); site.stop(); process.exit(0);

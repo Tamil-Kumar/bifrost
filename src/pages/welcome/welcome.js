@@ -99,7 +99,7 @@ const STEPS = [
     const def = h('button.btn', { type: 'button', onclick: async () => {
       const r = await wb.invoke('app:make-default').catch((e) => ({ error: e.message }));
       if (r && r.error) toast({ text: r.error, iconName: 'warn' });
-      else { def.replaceChildren(icon('check'), r && r.manual ? 'Pick Bifrost in the window that opened' : 'Done'); def.disabled = true; }
+      else if (!r || r.done !== false) { def.replaceChildren(icon('check'), r && r.manual ? 'Pick Bifrost in the window that opened' : 'Done'); def.disabled = true; }
     } }, 'Make Bifrost my default browser');
     return h('div.w-step', null, h('h2', null, 'A few choices'),
       h('div.card', null,

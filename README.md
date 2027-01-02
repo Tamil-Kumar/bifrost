@@ -8,7 +8,7 @@ Origin's lists and HaGeZi's DNS blocklists), dark mode for websites and userstyl
 do, styles written in LESS too; Catppuccin's styles in Bifrost's theme, and Catppuccin's colors on every site
 that has no style of its own), warnings for dangerous sites, your choice of which Google account Google's sites open with, page translation, Chrome extensions (Manifest V2 and V3), sync between
 your computers through a cloud folder, and a lot of settings — every animation can be turned off. For Windows
-and Linux (x64 and ARM64 each).
+and Linux (x64 and ARM64 each), and Macs (Apple silicon and Intel, macOS 13 or newer).
 
 ## Layout
 
@@ -22,7 +22,8 @@ src/main        main process: windows, tabs (guests.js), settings, history/bookm
                 from this repository), dangerous-site warnings (safety.js; its lists'
                 engines kept between starts), extensions (extensions/), imports from other browsers (import/),
                 sessions, sync (sync/: the folder engine, merging, position keys), the fingers on the touchpad
-                (touchpad.js: when they lift, for swipes), which Google account Google's sites open with
+                (touchpad.js: when they lift, for swipes), a Mac's menu bar (menubar.js) and its updates' files
+                (newer.js; see "On a Mac"), which Google account Google's sites open with
                 (google-accounts.js), how websites look (web-styles.js: dark mode for websites, your userstyles,
                 Catppuccin's in your theme, which pages get Catppuccin's colors and the other sites' stylesheets
                 read for them; readings.js: what was read of big stylesheets, kept for the next page;
@@ -52,11 +53,14 @@ src/shared      defaults.js (every setting and command), themes.js (the themes, 
                 Catppuccin's colors, and the filters that turn icons those colors)
 src/vendor      electron-chrome-extensions, electron-chrome-web-store, Ghostery's adblocker, Readability
 assets          icons, bundled filter lists (adblock/: domains.txt.gz is HaGeZi's, domains-keep.txt Bifrost's
-                exceptions to it), bin/ (the touchpad watcher for Windows, x64 and ARM64), userstyles/catppuccin
+                exceptions to it), bin/ (the touchpad watcher for Windows, x64 and ARM64; the Mac's is built with
+                the app), userstyles/catppuccin
                 (Catppuccin's userstyle libraries, for building their styles offline)
 tools           packaging: package.mjs, assemble.cjs, setup/ (the Windows setup), win/ (launcher and
-                installer stubs, and the touchpad watcher, touchpad.c; built with llvm-mingw)
-tests           e2e/ (Playwright + Electron under Xvfb, real pointer and keys through XTest), setup/,
+                installer stubs, and the touchpad watcher, touchpad.c; built with llvm-mingw), linux/, mac/ (the
+                icon, the installer window and its picture, the touchpad watcher, touchpad.m)
+tests           e2e/ (Playwright + Electron under Xvfb, real pointer and keys through XTest, or on a Mac's own
+                screen through Quartz events: tools/macinput.c), setup/,
                 unit/, site/ (local test pages), fixtures/, bench/ (how long starting up and loading a
                 page take)
 ```
@@ -213,7 +217,8 @@ the page or the worker, really shown: Bifrost runs on a stand-in for libnotify, 
 built with gcc, that writes them down and clicks or closes them; clicks bringing the site's tab to the front
 and reaching its worker, also after the worker has stopped or the tab has gone to sleep; tags,
 getNotifications(), blocked sites, the permission as a page and a frame in it read it). The Windows setup, end to end with PowerShell and Wine:
-`sh tests/setup/setup-test.sh`. Unit tests: `node tests/unit/<name>.test.mjs` (`sync-merge` and
+`sh tests/setup/setup-test.sh`. On a Mac, on its own screen: `ELECTRON=<Electron.app>/Contents/MacOS/Electron
+MACINPUT=<tests/e2e/tools/macinput.c, built> OUT=<folder> PROFILES=<folder> node tests/e2e/<suite>.mjs`. Unit tests: `node tests/unit/<name>.test.mjs` (`sync-merge` and
 `sync-engine` cover sync's merging and its handling of broken files and missing folders, `google-accounts`
 reading Google's list of your accounts (both its forms) and which pages get which account, `usercss` userstyles'
 headers, variables and @-moz-document parts and the pages they match, Stylus backups and files for importing into
@@ -787,6 +792,35 @@ is turned: the filter run backwards), and light text over a dark fill (the last 
 as it is. Your styles that say where they come from are
 updated once a day (Settings → Your styles → Keep your styles up to date).
 
+## On a Mac
+
+Shortcuts are kept the same on every computer: in one ("Ctrl+Shift+T"), `Ctrl` is the Command key on a Mac and `Meta` the
+Control key, so yours sync and work with the key that does there what Ctrl does elsewhere. Where Macs have their own
+(⌘[ to go back, ⌥⌘I for developer tools, ⌃⌘F for full screen), those are the defaults (`MAC_KEYS` in
+src/shared/defaults.js), and what Bifrost says of keys has their Mac names (`keyText`: "⌘T opens the launcher").
+
+The menu bar (src/main/menubar.js) has Bifrost's commands with their shortcuts as you've set them. A key goes to the page
+first, or the box you're typing in, and to the menu when that had no use for it, as in any browser there: so every
+shortcut is in the menu, the ones with no place in it as items that don't show. Tab, window and space shortcuts still go
+to Bifrost before the page, and ⌘Q always quits. Closing the last window leaves Bifrost running; a click on its Dock icon, a link
+from another app or ⌘N brings your tabs back (when it's set to start with them).
+
+The window's own buttons are the system's, over the top left corner: what's there leaves them room (browser.css, "A Mac's"),
+they sit in the middle of the toolbar whatever its height, and with an auto-hiding top bar they go and come back with it.
+
+Chromium doesn't say when fingers leave the touchpad; macOS does, with the scrolling, and a small program of Bifrost's
+(tools/mac/touchpad.m) listens for it while Bifrost is in front, so swipes go back the moment you let go. Downloads are
+marked as from the web (`com.apple.quarantine`), which Electron doesn't do, so macOS checks a program before it first runs.
+A site you let use the camera or microphone also needs macOS to let Bifrost: it asks once, and after a no there Bifrost
+says so and opens System Settings. Screen sharing uses macOS's own picker (macOS 15 and newer).
+
+Bifrost.app is signed without an Apple developer certificate ("ad hoc"), so macOS doesn't open it the first time: press Done
+(not Move to Trash), then System Settings → Privacy & Security → Open Anyway. macOS ties what you've let an app use (the camera) to its exact signature, which covers
+every file in it. So updates of Bifrost's own files don't go into Bifrost.app: they go to `~/Library/Application
+Support/Bifrost/App/<version>`, and Bifrost.app starts the newest there is (src/main/newer.js). A newer Electron replaces
+Bifrost.app whole, by a shell script once Bifrost has quit; macOS then asks about the camera again. Where macOS doesn't
+let that happen (App Management), Bifrost says so and tries again only when you ask.
+
 ## Releases
 
 A new version in package.json reaching main (or a version tag, `v1.2.3`, matching package.json) runs
@@ -814,6 +848,14 @@ auto-hiding bars run on the files the .tar.gz has, on
 castlabs' Linux runtime as it comes (`BIFROST_APP`: the build's own runtime has `--inspect` switched off, which
 the test driver needs; once more if a step fails; it doesn't hold up the Linux builds). The Windows job then publishes those with its own (`tools/release.mjs --linux=`); if the linux job fails, the
 release goes out without them.
+
+Its `mac` job, on a Mac (Apple silicon), builds Bifrost.app for both kinds of Mac with `tools/release-mac.mjs`: castlabs'
+Mac runtimes (checked), Bifrost put into each with its name, icon and what its Info.plist tells macOS, signed for Widevine
+and then for macOS (castlabs' signature has to be there first), a `.dmg` to install from (dmgbuild, tools/mac/dmg.py) and a
+`.zip` for updates each, plus `Bifrost-<v>-mac-app.zip` and the Mac part of latest.json. `tools/mac/smoke.mjs` installs the
+.dmg's Bifrost into Applications, starts it with a link and gives it another and a file, and `tools/drm-check.mjs` plays
+protected video in it; `mac-intel` does the same with the Intel build on an Intel Mac. If either fails, the release goes out
+without the Mac builds.
 
 On Linux, Bifrost puts itself in your app menu as it starts (~/.local/share/applications/bifrost.desktop,
 its icon in ~/.local/share/icons/hicolor; src/main/default-browser.js), pointing at the folder or AppImage
@@ -843,6 +885,9 @@ node tools/package.mjs win-setup          # dist/Bifrost-<version>-Windows.zip (
 node tools/release.mjs [--sign]           # dist/release: what the release workflow publishes
 node tools/release-linux.mjs              # dist/linux: the Linux builds (needs unzip, tar, and mksquashfs
                                           # for the AppImages; --no-appimage without it, --arch=x64)
+node tools/release-mac.mjs [--sign]       # dist/mac: the Mac builds (on a Mac, with Xcode's command line tools and
+                                          # dmgbuild from pip; --no-dmg without it)
+node tools/mac/make-picture.mjs           # the picture behind the .dmg's window
 ```
 
 The zip holds `Install Bifrost.cmd`: on the user's PC it downloads the Electron runtime (castlabs' build,
