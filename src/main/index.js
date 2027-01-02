@@ -1,5 +1,7 @@
 'use strict';
 // Bifrost browser — main process entry.
+// (a Mac: an update's files, when they're newer than these in Bifrost.app, start instead: newer.js)
+if (process.platform === 'darwin' && require('./newer').start()) return;
 const { app, session, Menu } = require('electron');
 const timing = require('./timing');
 timing.mark('main');

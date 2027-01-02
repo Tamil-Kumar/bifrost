@@ -12,6 +12,9 @@
 // new .tar.gz's folder next to it as <folder>.next for a newer Electron), and an AppImage gets the new
 // AppImage next to it; a little shell script swaps them in once Bifrost has quit, and starts it again.
 // Either only where they're yours to write in. Bifrost run from source doesn't update itself.
+// Mac: Bifrost's own files go next to the profile, and Bifrost.app starts them from there (newer.js says why), with nothing
+// to swap. Only a newer Electron replaces Bifrost.app, by a shell script like Linux's; where macOS won't have that, Bifrost
+// says so and tries no more until you ask.
 const electron = require('electron');
 const { app, net } = electron;
 const fs = require('node:fs');
@@ -23,26 +26,22 @@ const { spawn } = require('node:child_process');
 const { EventEmitter } = require('node:events');
 const ctx = require('./context');
 const { unzipInWorker } = require('./unzip');
+const Newer = require('./newer');
 
 const REPO = 'Tamil-Kumar/bifrost';
 const TEST = process.env.BIFROST_TEST === '1';
 const FEED = (TEST && process.env.BIFROST_UPDATE_FEED) || `https://github.com/${REPO}/releases/latest/download/latest.json`;
 const FIRST_CHECK_MS = TEST && process.env.BIFROST_UPDATE_FIRST_MS ? Number(process.env.BIFROST_UPDATE_FIRST_MS) : 60 * 1000;
 const EVERY_MS = 6 * 3600 * 1000;
-const MARK = 'bifrost-update.json';     // written last into a staged folder: it's complete
 // The Electron this runs on, as package.json's engines.electron (and a release's latest.json) names it:
 // castlabs' builds (with Widevine) report a plain version, but carry the components API.
 const RUNTIME = process.versions.electron + (electron.components ? '+wvcus' : '');
 
-// "1.10.2" > "1.9.9"
-function newer(a, b) {
-  const pa = String(a).split(/[.+-]/).map((x) => parseInt(x, 10) || 0), pb = String(b).split(/[.+-]/).map((x) => parseInt(x, 10) || 0);
-  for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0);
-  return false;
-}
+const { MARK, newer } = Newer;   // (MARK: written last into a staged folder, it's complete)
 
-// Linux's builds (tests: as BIFROST_UPDATE_LAYOUT says).
+// Linux's builds, and the Mac's (tests: as BIFROST_UPDATE_LAYOUT says).
 const LINUX = TEST ? /^(linux|appimage)$/.test(process.env.BIFROST_UPDATE_LAYOUT || '') : process.platform === 'linux';
+const MAC = TEST ? process.env.BIFROST_UPDATE_LAYOUT === 'mac' : process.platform === 'darwin';
 const writable = (d) => { try { fs.accessSync(d, fs.constants.W_OK); return true; } catch { return false; } };
 
 // Linux: { kind: 'linux', build (the folder of the bifrost program) } or { kind: 'appimage', file }.
@@ -60,14 +59,23 @@ function linuxLayout() {
   return { kind: 'linux', build };
 }
 
+// Mac: { kind: 'mac', bundle (Bifrost.app), files (where the updates of its own files are), signed }.
+function macLayout() {
+  const bundle = TEST ? process.env.BIFROST_UPDATE_BUILD : path.resolve(app.getPath('exe'), '..', '..', '..');
+  const made = TEST ? readJson(path.join(bundle, 'Contents', 'Resources', 'build.json')) : Newer.build();
+  if (!made) return { kind: null, why: 'This Bifrost runs from its source files, so it doesn’t update itself.' };
+  return { kind: 'mac', bundle, files: TEST ? process.env.BIFROST_UPDATE_FILES : Newer.folder(), signed: !!made.signed };
+}
+
 // How this Bifrost was installed: { kind: 'installed' | 'portable', build (folder of Bifrost.exe), root
 // (portable: the BifrostPortable folder), helper (the program that swaps in an update) }, Linux's (above),
 // or { kind: null, why } when it can't update itself.
 function layout() {
   if (LINUX) return linuxLayout();
+  if (MAC) return macLayout();
   const exe = app.getPath('exe');
   const build = TEST && process.env.BIFROST_UPDATE_BUILD ? process.env.BIFROST_UPDATE_BUILD : path.dirname(exe);
-  if (!TEST && process.platform !== 'win32') return { kind: null, why: 'Bifrost updates itself on Windows and Linux; elsewhere, get new versions from its releases page.' };
+  if (!TEST && process.platform !== 'win32') return { kind: null, why: 'Bifrost updates itself on Windows, Macs and Linux; elsewhere, get new versions from its releases page.' };
   if (!TEST && path.basename(exe).toLowerCase() !== 'bifrost.exe') return { kind: null, why: 'This Bifrost runs from its source files, so it doesn’t update itself.' };
   if (fs.existsSync(path.join(build, 'portable.ini'))) {
     const root = path.dirname(path.dirname(build));
@@ -81,11 +89,18 @@ function layout() {
   return { kind: null, why: 'This Bifrost wasn’t installed by its installer, so it doesn’t update itself.' };
 }
 
+// A program of the system's, to the end.
+const runs = (cmd, args) => new Promise((resolve, reject) => {
+  const p = spawn(cmd, args, { stdio: 'ignore' });
+  p.on('error', reject);
+  p.on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`${path.basename(cmd)} says the download isn’t right (${code})`))));
+});
+
 function readJson(file) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } }
 
 // Whether this build is signed for Widevine (its Bifrost.exe.sig). An update of only Bifrost's own files
 // keeps Bifrost.exe and its signature as they are, so an unsigned build takes a signed release whole.
-function signedBuild(where) { return !!(where && where.build) && fs.existsSync(path.join(where.build, 'Bifrost.exe.sig')); }
+function signedBuild(where) { return where.kind === 'mac' ? where.signed : !!(where && where.build) && fs.existsSync(path.join(where.build, 'Bifrost.exe.sig')); }
 
 // What's waiting to be swapped in: [{ folder, version, kind }].
 function staged(where) {
@@ -119,6 +134,7 @@ class Updater extends EventEmitter {
   applyPendingAtStartup() {
     if (!this.where.kind || process.argv.includes('--no-update')) return false;
     const current = app.getVersion();
+    if (this.where.kind === 'mac') return this.applyPendingMac(current);
     const ready = staged(this.where);
     const fresh = ready.filter((s) => newer(s.version, current));
     // Left over from an update that's already in (or older than this one): tidy up.
@@ -127,6 +143,24 @@ class Updater extends EventEmitter {
     if (installer && !newer(installer.version, current)) { fs.rmSync(installer.file, { force: true }); this.setStaged(null); }
     if (!fresh.length && !(installer && newer(installer.version, current))) return false;
     try { this.runHelper({ wait: false }); return true; } catch (e) { console.warn('[updates] couldn’t put the update in: ' + e.message); return false; }
+  }
+
+  // (Bifrost.app starts the newest of its own files by itself: what's left is to clear the ones before away, and a whole new
+  // Bifrost.app. One that was put in and isn't, macOS didn't let in.)
+  applyPendingMac(current) {
+    const s = this.stagedInstaller();
+    if (!s || !newer(s.version, current)) {
+      if (s) fs.rmSync(s.file, { recursive: true, force: true });
+      this.setStaged(null);
+      setTimeout(() => { if (!this.busy) Newer.tidy(this.where.files, current, app.getAppPath()); }, TEST ? 0 : 20000).unref();
+      return false;
+    }
+    if (s.tried) { this.refused(s.version); return false; }
+    try { this.runHelper({ wait: false }); return true; } catch (e) { console.warn('[updates] couldn’t put the update in: ' + e.message); return false; }
+  }
+  refused(version) {
+    Object.assign(this.state, { state: 'error', latest: version, kind: 'full', url: `https://github.com/${REPO}/releases/tag/v${version}`,
+      error: `macOS didn’t let Bifrost replace itself with version ${version}. Let it under System Settings → Privacy & Security → App Management and try again, or get the new version yourself (What’s new).` });
   }
 
   init() {
@@ -172,10 +206,19 @@ class Updater extends EventEmitter {
       let f;
       try { f = await this.feed(); } catch (e) { this.set({ state: 'error', error: 'Couldn’t check for updates: ' + e.message, checkedAt: Date.now() }); return; }
       const current = app.getVersion();
+      // (a whole new Bifrost.app that macOS didn't let in: again when you ask, not by itself)
+      const held = this.where.kind === 'mac' ? this.stagedInstaller() : null;
+      if (held && held.version === f.version) {
+        if (auto) { this.refused(f.version); this.set({}); return; }
+        this.setStaged({ version: held.version, file: held.file });
+        this.set({ state: 'ready', latest: f.version, kind: 'full', progress: 1 });
+        return;
+      }
       if (!newer(f.version, current)) { this.set({ state: 'current', latest: f.version, checkedAt: Date.now() }); return; }
       // (Linux's builds aren't signed for Widevine; an AppImage can't take only Bifrost's own files)
       const kind = LINUX
         ? (this.where.kind === 'linux' && f.runtime && f.runtime === RUNTIME && f.linuxApp ? 'app' : 'full')
+        : MAC ? (f.runtime && f.runtime === RUNTIME && f.macApp && !(f.macSigned && !signedBuild(this.where)) ? 'app' : 'full')
         : (f.runtime && f.runtime === RUNTIME && f.app && !(f.signed && !signedBuild(this.where)) ? 'app' : 'full');
       this.set({ state: 'available', latest: f.version, kind, notes: String(f.notes || ''), checkedAt: Date.now(), url: `https://github.com/${REPO}/releases/tag/v${f.version}` });
       const go = download != null ? download : (!auto || ctx.settings.get('updates.auto') !== false);
@@ -252,6 +295,28 @@ class Updater extends EventEmitter {
           await fsp.rm(tmp, { recursive: true, force: true });
           await fsp.rm(file, { force: true });
         }
+      } else if (MAC && kind !== 'app') {
+        const a = f['mac-' + process.arch];
+        if (!a || !a.zip) throw new Error('this release has no Mac build for ' + process.arch);
+        if (!writable(path.dirname(w.bundle)) || !writable(w.bundle)) throw new Error(`Bifrost can’t be replaced where it is (${w.bundle}): move it to your Applications folder, or get the new version from its releases page`);
+        const file = await this.download(a.zip, path.join(work, a.zip.file)), to = path.join(work, 'mac');
+        await fsp.rm(to, { recursive: true, force: true });
+        await fsp.mkdir(to, { recursive: true });
+        // (a Mac's own unpacker keeps the links a framework is made of, and what may run; its signature says it's all there)
+        if (TEST) await unzipInWorker(file, to); else await runs('/usr/bin/ditto', ['-x', '-k', file, to]);
+        const next = path.join(to, 'Bifrost.app'), made = readJson(path.join(next, 'Contents', 'Resources', 'build.json'));
+        if (!made || made.version !== f.version) throw new Error('the update doesn’t hold Bifrost ' + f.version);
+        if (!TEST) await runs('/usr/bin/codesign', ['--verify', '--deep', '--strict', next]);
+        await fsp.rm(file, { force: true });
+        this.setStaged({ version: f.version, file: next });
+      } else if (MAC) {
+        const zip = await this.download(f.macApp, path.join(work, `Bifrost-${f.version}-mac-app.zip`)), dest = path.join(w.files, f.version);
+        await fsp.rm(dest, { recursive: true, force: true });
+        await unzipInWorker(zip, dest);
+        const pkg = readJson(path.join(dest, 'package.json'));
+        if (!pkg || pkg.version !== f.version) throw new Error('the update doesn’t hold Bifrost ' + f.version);
+        mark(dest, 'app');
+        await fsp.rm(zip, { force: true });
       } else if (kind === 'app') {
         const zip = await this.download(LINUX ? f.linuxApp : f.app, path.join(work, `Bifrost-${f.version}-app.zip`));
         const builds = w.kind === 'portable' ? this.portableBuilds() : [w.build];
@@ -321,9 +386,24 @@ class Updater extends EventEmitter {
     return script + `exec ${q(start)} >/dev/null 2>&1`;
   }
 
+  // Mac: the same for a whole new Bifrost.app. The one there goes back if the new one can't take its place.
+  macScript(s) {
+    const q = (x) => "'" + String(x).replace(/'/g, "'\\''") + "'";
+    const at = this.where.bundle, old = at + '.old';
+    return `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; rm -rf ${q(old)}; if mv ${q(at)} ${q(old)}; then if mv ${q(s.file)} ${q(at)}; then rm -rf ${q(old)}; else rm -rf ${q(at)}; mv ${q(old)} ${q(at)}; fi; fi; exec /usr/bin/open ${q(at)}`;
+  }
+
   // The program that swaps the update in (once Bifrost has quit) and starts Bifrost again.
   runHelper({ wait }) {
     const w = this.where;
+    if (w.kind === 'mac') {
+      const s = this.stagedInstaller(), args = s && ['-c', this.macScript(s)];
+      if (s) this.setStaged({ version: s.version, file: s.file, tried: true });
+      if (TEST) { this.emit('helper', s ? { cmd: '/bin/sh', args } : { relaunch: true }); return; }
+      try { fs.writeFileSync(path.join(app.getPath('userData'), 'restore-once'), ''); } catch { /* best effort */ }
+      if (s) spawn('/bin/sh', args, { detached: true, stdio: 'ignore', cwd: os.homedir() }).unref(); else app.relaunch();
+      return;
+    }
     if (LINUX) {
       const args = ['-c', this.linuxScript()];
       if (TEST) { this.emit('helper', { cmd: '/bin/sh', args }); return; }

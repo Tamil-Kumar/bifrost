@@ -42,9 +42,20 @@ const keysAt = async (label, cx, cy) => {
   say('keys', label, bad.length ? '\n   ' + bad.join('\n   ') : 'all ' + KEYS.length);
 };
 await part('back', async () => {
-  await t.main(({ webContents }) => { global.__nav = []; for (const w of webContents.getAllWebContents()) if (w.getType() === 'webview') w.on('did-start-navigation', (e) => global.__nav.push(e.url + ' ' + e.isSameDocument)); });
-  await x.click(800, 500); await sleep(300); await press(['c'], 'Left'); await sleep(600);
-  say('⌘← on a page', JSON.stringify(await t.main(() => [global.__nav, global.__cmds])), JSON.stringify(await ran()));
+  const LOG = `(() => { if (globalThis.__kl) return; globalThis.__kl = []; addEventListener('keydown', (e) => { const r = [e.code, e.metaKey, Date.now() % 100000, e.defaultPrevented]; __kl.push(r); setTimeout(() => r.push(e.defaultPrevented), 0); }, true); })()`;
+  await t.guest('/box', LOG); await t.ui((c) => { (0, eval)(c); }, LOG);
+  await t.main(({ webContents, Menu }) => {
+    global.__bi = [];
+    for (const w of webContents.getAllWebContents()) w.on('before-input-event', (e, i) => { if (/Arrow/.test(i.code) && i.type === 'keyDown') global.__bi.push([w.getType(), Date.now() % 100000]); });
+    global.__items = []; const walk = (m, path) => { for (const i of m.items) { if (i.submenu) walk(i.submenu, path + i.label + '/'); else if (/Left|Right/.test(i.accelerator || '')) global.__items.push([path + i.label, i.accelerator, i.visible, i.enabled]); } }; walk(Menu.getApplicationMenu(), '');
+  });
+  say('items', JSON.stringify(await t.main(() => global.__items)));
+  for (const vis of [false, true]) {
+    await t.main(({ Menu }, vis) => { const walk = (m) => { for (const i of m.items) { if (i.submenu) walk(i.submenu); else if (/^Command\+(Left|Right)$/.test(i.accelerator || '')) i.visible = vis; } }; walk(Menu.getApplicationMenu()); global.__bi = []; }, vis);
+    await go(site.url + '/index.html'); await sleep(1200); await go(site.url + '/box'); await sleep(1500); await t.guest('/box', LOG); await x.click(800, 500); await sleep(300);
+    await t.main(() => { global.__cmds = []; }); await ran(); const at = Date.now() % 100000; await press(['c'], 'Left'); await sleep(900);
+    say('⌘←', vis ? 'item shown' : 'item hidden', at, JSON.stringify({ cmds: await t.main(() => global.__cmds), before: await t.main(() => global.__bi), ui: await t.ui(() => globalThis.__kl.splice(0)), ran: await ran(), page: await t.guest('/box', 'globalThis.__kl').catch((e) => 'gone: ' + e.message.slice(0, 40)) }));
+  }
   await go(site.url + '/box'); await sleep(1500);
 });
 await part('keys', () => keysAt('on a page', 800, 500));
@@ -92,18 +103,61 @@ await t.close();
 // every layout, as it is on the screen
 const LAY = {
   'vertical': {}, 'right': { sidebarSide: 'right' }, 'collapsed': { sidebarCollapsed: true }, 'collapsed-right': { sidebarCollapsed: true, sidebarSide: 'right' }, 'autohide-side': { sidebarAutoHide: true },
-  'autohide-side-right': { sidebarAutoHide: true, sidebarSide: 'right' }, 'autohide-top': { topbarAutoHide: true }, 'autohide-both': { topbarAutoHide: true, sidebarAutoHide: true }, 'autohide-both-right': { topbarAutoHide: true, sidebarAutoHide: true, sidebarSide: 'right' },
-  'horizontal': { tabLayout: 'horizontal' }, 'horizontal-autohide': { tabLayout: 'horizontal', topbarAutoHide: true }, 'compact': { compactToolbar: true }, 'compact-horizontal': { compactToolbar: true, tabLayout: 'horizontal' }, 'tall': { sizes: { toolbarHeight: 60 } }, 'low': { sizes: { toolbarHeight: 30 } },
-  'systembar': { useSystemTitleBar: true }, 'compact-right': { compactToolbar: true, sidebarSide: 'right' },
+  'autohide-side-collapsed': { sidebarAutoHide: true, sidebarCollapsed: true }, 'autohide-side-right': { sidebarAutoHide: true, sidebarSide: 'right' }, 'autohide-top': { topbarAutoHide: true }, 'autohide-both': { topbarAutoHide: true, sidebarAutoHide: true }, 'autohide-top-collapsed': { topbarAutoHide: true, sidebarCollapsed: true },
+  'autohide-both-right': { topbarAutoHide: true, sidebarAutoHide: true, sidebarSide: 'right' }, 'horizontal': { tabLayout: 'horizontal' }, 'horizontal-autohide': { tabLayout: 'horizontal', topbarAutoHide: true }, 'compact-right': { compactToolbar: true, sidebarSide: 'right' },
+  'tall': { sizes: { toolbarHeight: 60 } }, 'low': { sizes: { toolbarHeight: 30 } }, 'systembar': { useSystemTitleBar: true }, 'uiscale': { uiScale: 1.4, sidebarSide: 'right' },
 };
-for (const [n, ap] of Object.entries(LAY)) await part('layouts', async () => {
-  const w = await launch({ profile: 'lay-' + n, width: 1100, height: 640, settings: { onboarding: { done: true }, appearance: ap } });
-  const pr = await w.app.firstWindow().catch(() => null); void pr;
+await part('layouts', async () => {
+  const w = await launch({ profile: 'lay', width: 1100, height: 640, settings: { onboarding: { done: true } } });
+  const base = await w.main(() => JSON.parse(JSON.stringify(global.__bifrost.settings.get('appearance'))));
   await w.ui((u) => { const S = window.__wbTest.state, q = S.workspaces.find((z) => z.id === S.activeWorkspaceId), tb = S.tabs.find((z) => z.id === q.activeTabId); tb.wv.loadURL(u).catch(() => {}); }, site.url + '/index.html');
-  await x.move(600, 300); await sleep(2200);
-  spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}.png`]);
-  if (/autohide/.test(n)) { await x.move(600, 2); await sleep(900); spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}-top.png`]); await x.move(/right/.test(n) ? 1098 : 1, 300); await sleep(900); spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}-side.png`]); }
+  await sleep(1500);
+  const under = () => w.ui(() => [...document.querySelectorAll('button, input, .tab, #address, .panel-head *')].filter((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width && r.height && c.visibility !== 'hidden' && r.left < 76 && r.right > 8 && r.top < 30 && r.bottom > 10 && e.checkVisibility({ checkOpacity: true }); }).map((e) => (e.id || e.className) + ' ' + Math.round(e.getBoundingClientRect().left)).slice(0, 6));
+  const snap = (n) => spawnSync('screencapture', ['-x', '-R', '0,0,1120,380', `${OUT}/lay-${n}.png`]);
+  for (const [n, ap] of Object.entries(LAY)) {
+    if (n === 'systembar') continue;
+    for (const panel of [false, true]) {
+      await w.main((_e, a) => global.__bifrost.settings.set('appearance', a), { ...base, ...ap, sizes: { ...base.sizes, ...(ap.sizes || {}) } });
+      await w.ui((on) => { if (document.documentElement.classList.contains('panel-open') !== on) window.__wbTest.command('panelBookmarks'); }, panel);
+      await x.click(600, 420); await sleep(900); const a = await under(); snap(n + (panel ? '-panel' : ''));
+      let b = [], c = [];
+      if (/autohide/.test(n)) { await x.move(700, 2); await sleep(700); b = await under(); snap(n + (panel ? '-panel' : '') + '-top'); await x.move(600, 420); await sleep(900); await x.move(/right/.test(n) ? 1098 : 1, 300); await sleep(700); c = await under(); snap(n + (panel ? '-panel' : '') + '-side'); await x.move(600, 420); await sleep(700); }
+      if (a.length + b.length + c.length) say('under the buttons', n, panel ? '(panel)' : '', JSON.stringify([a, b, c]));
+    }
+  }
+  say('layouts done');
+  await w.main((_e, a) => global.__bifrost.settings.set('appearance', a), base); await sleep(400);
+  await w.ui(() => { if (document.documentElement.classList.contains('panel-open')) window.__wbTest.command('panelBookmarks'); });
+  await press(['m', 'c'], 'f'); await sleep(2500); sc('fs-in'); await x.cmd('move', 700, 0); await sleep(1500); sc('fs-top'); await x.cmd('move', 700, 500); await sleep(600); await press(['m', 'c'], 'f'); await sleep(2500); sc('fs-out');
+  // two presses on an empty part of the bar
+  say('before', JSON.stringify(await w.bounds())); await x.move(700, 12); const spot = await w.ui(() => { const r = document.querySelector('#toolbar').getBoundingClientRect(); return [r.right - 200, r.top + 3]; }); await x.move(spot[0], spot[1]); await x.cmd('clicks', 1); await x.cmd('down', 1); await x.cmd('up', 1); await x.cmd('clicks', 2); await x.cmd('down', 1); await x.cmd('up', 1); await sleep(1200); say('after two presses', JSON.stringify(await w.bounds()));
   await w.close();
+});
+await part('systembar', async () => { const w = await launch({ profile: 'sysbar', width: 1100, height: 640, settings: { onboarding: { done: true }, appearance: { useSystemTitleBar: true } } }); await sleep(2000); spawnSync('screencapture', ['-x', '-R', '0,0,1120,380', `${OUT}/lay-systembar.png`]); await w.close(); });
+// two fingers: back as they lift (with the helper that hears them)
+await part('swipe', async () => {
+  const w = await launch({ profile: 'swipe', width: 1100, height: 640, settings: { onboarding: { done: true } } });
+  const go2 = (u) => w.ui((u) => { const S = window.__wbTest.state, q = S.workspaces.find((z) => z.id === S.activeWorkspaceId), tb = S.tabs.find((z) => z.id === q.activeTabId); tb.wv.loadURL(u).catch(() => {}); }, u);
+  await go2(site.url + '/index.html'); await sleep(1500); await go2(site.url + '/box'); await sleep(1500);
+  say('helper', JSON.stringify(await w.main(() => global.__touchpadState())));
+  await w.main(({ webContents }) => { global.__nv = []; for (const g of webContents.getAllWebContents()) if (g.getType() === 'webview') g.on('did-start-navigation', (e) => global.__nv.push([Date.now() % 100000, e.url])); });
+  const pad = async (p, m, dx, dy) => x.cmd('pad', p, m, dx, dy);
+  const swipe = async (shot) => {
+    await x.move(700, 400); await sleep(300);
+    await pad('began', 'none', 0, 0); for (let i = 0; i < 14; i++) { await pad('changed', 'none', 16, 0); await sleep(10); }
+    if (shot) { await sleep(60); sc('swipe-' + shot); say('held', JSON.stringify(await w.main(() => global.__touchpadState()))); }
+    await pad('ended', 'none', 0, 0); const at = Date.now() % 100000; await pad('none', 'began', 12, 0); for (let i = 0; i < 40; i++) { await pad('none', 'changed', Math.round(12 * Math.pow(0.92, i)), 0); await sleep(14); } await pad('none', 'ended', 0, 0);
+    const over = Date.now() % 100000; await sleep(900); return [at, over];
+  };
+  const [at, over] = await swipe('a'); say('swipe: lifted', at, 'coasting over', over, 'went', JSON.stringify(await w.main(() => global.__nv.splice(0))), JSON.stringify(await w.ui(() => window.__wbTest.swipeLast())));
+  say('at', await w.ui(() => { const S = window.__wbTest.state; return S.tabs.map((q) => q.url); }));
+  await w.close();
+});
+await part('fonts', async () => {
+  const w = await launch({ profile: 'fonts', width: 1100, height: 640, settings: { onboarding: { done: true } } });
+  fs.writeFileSync('/tmp/fonts.html', '<title>Fonts</title><body style="font-size:22px">' + ['sans-serif', 'serif', 'monospace', 'system-ui', 'ui-monospace', 'cursive', '"Cascadia Code", "JetBrains Mono", Consolas, monospace'].map((f) => `<p style='font-family:${f}'>${f.replace(/</g, '')}: Hamburgefonstiv 0O1lI {} => != 🙂</p>`).join(''));
+  await w.ui((u) => { const S = window.__wbTest.state, q = S.workspaces.find((z) => z.id === S.activeWorkspaceId), tb = S.tabs.find((z) => z.id === q.activeTabId); tb.wv.loadURL(u).catch(() => {}); }, 'file:///tmp/fonts.html');
+  await sleep(2000); spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/fonts.png`]); await w.close();
 });
 x.close(); site.stop();
 process.exit(0);

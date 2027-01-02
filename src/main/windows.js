@@ -18,6 +18,12 @@ function captionHeight() {
   return typeof v === 'number' && v >= 0 ? Math.max(28, Math.min(64, Math.round(v))) : CAPTION_HEIGHT;
 }
 
+// A Mac's window buttons are the system's, over the window's top left corner (ui/browser.css leaves them the room): in the
+// middle of the caption row, whatever its height.
+const MAC = process.platform === 'darwin';
+const LIGHTS = 14;   // (how tall they are)
+const lightsAt = () => ({ x: 12, y: Math.round((captionHeight() - LIGHTS) / 2) });
+
 class WindowController {
   constructor({ isPrivate, key, restoreState }) {
     this.isPrivate = !!isPrivate;
@@ -89,6 +95,8 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   if (!bounds && ctx.registry.list().length) { b.x += 28; b.y += 28; }
 
   const useSystemFrame = a.useSystemTitleBar;
+  ctl.systemFrame = !!useSystemFrame;
+  ctl.lightsY = lightsAt().y;
   const opts = {
     x: b.x, y: b.y, width: b.width, height: b.height,
     minWidth: 520, minHeight: 360,
@@ -116,8 +124,9 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     } else if (IS_WIN) {
       opts.titleBarStyle = 'hidden';
       opts.titleBarOverlay = { color: t.mantle, symbolColor: t.text, height: captionHeight() };
-    } else if (process.platform === 'darwin') {
-      opts.titleBarStyle = 'hiddenInset';
+    } else if (MAC) {
+      opts.titleBarStyle = 'hidden';
+      opts.trafficLightPosition = lightsAt();
     } else {
       opts.frame = false;
     }
@@ -212,7 +221,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   win.once('ready-to-show', () => { timing.once('ui-painted'); if (show && whenPainted) reveal(); });
   win.webContents.once('dom-ready', () => timing.once('ui-dom'));
   win.webContents.once('did-finish-load', () => timing.once('ui-loaded'));
-  const menus = () => { if (process.platform === 'darwin') require('./menubar').build(); };   // (Enter or Exit Full Screen)
+  const menus = () => { if (MAC) require('./menubar').build(); };   // (Enter or Exit Full Screen)
   win.on('focus', () => { ctx.registry.focus(win.id); ctl.send('window-focus', true); menus(); });
   win.on('blur', () => ctl.send('window-focus', false));
   win.on('enter-full-screen', () => { ctl.send('fullscreen', true); menus(); });
@@ -331,6 +340,7 @@ function rebuildMismatched() {
 function updateTitleBars() {
   const t = themeColors();
   for (const ctl of ctx.registry.list()) {
+    if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame) { const p = lightsAt(); if (p.y !== ctl.lightsY) { ctl.lightsY = p.y; ctl.win.setWindowButtonPosition(p); } }
     if (!IS_WIN || ctl.win.isDestroyed() || ctl.ownCaption) continue;
     ctl.captionColors = { background: ctl.isPrivate ? '#221a30' : t.mantle, symbol: t.text };
     applyOverlay(ctl);
@@ -345,7 +355,9 @@ function setCaptionColors(ctl, colors) {
 
 // A window made before the top bar was set to auto-hide still has Windows' caption buttons: while the bar
 // is hidden they're shrunk to nothing and painted in the page's colors (a new window gets Bifrost's own).
+// A Mac's just go, and come back.
 function setCaptionHidden(ctl, hidden) {
+  if (MAC && !ctl.win.isDestroyed() && !ctl.systemFrame) ctl.win.setWindowButtonVisibility(!hidden);
   if (!IS_WIN || ctl.win.isDestroyed() || ctl.ownCaption) return;
   ctl.captionHidden = !!hidden;
   applyOverlay(ctl);

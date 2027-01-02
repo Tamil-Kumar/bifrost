@@ -20,6 +20,7 @@ function menuKey(acc) {
   const k = KEYS[c.code] || (/^(?:Key([A-Z])|Digit(\d))$/.exec(c.code) || []).slice(1).find(Boolean) || (/^Numpad(\d)$/.test(c.code) ? 'num' + c.code.slice(6) : '')
     || (/^(?:F\d+|Space|Tab|Escape|Backspace|Delete|Home|End|PageUp|PageDown)$/.test(c.code) ? c.code : '');
   if (!k) return '';
+  if (k === '=' && c.shift) return [c.ctrl && 'Command', c.meta && 'Control', c.alt && 'Alt', 'Plus'].filter(Boolean).join('+');
   return [c.ctrl && 'Command', c.meta && 'Control', c.alt && 'Alt', c.shift && 'Shift', k].filter(Boolean).join('+');
 }
 const has = (acc) => !!menuKey(acc);
@@ -122,7 +123,8 @@ function template() {
       item('Translate Page', 'translatePage'),
       tick('Dark Mode for Websites', 'toggleWebDark', s.webStyles.dark),
       line,
-      item(front && front.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', 'fullscreen'),
+      // (the system's own, or it adds another)
+      item(front && front.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
       line,
       item('View Page Source', 'viewSource'),
       item('Developer Tools', 'devtools'),

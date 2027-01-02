@@ -171,6 +171,8 @@ function attach(ses, { isPrivate }) {
         const win = BrowserWindow.getFocusedWindow();
         if (win && win.isMinimized()) win.flashFrame(true);
       }
+      // (a Mac: the Downloads folder in the Dock bounces)
+      if (state === 'completed' && process.platform === 'darwin') require('electron').app.dock.downloadFinished(rec.path);
     });
     if (ctx.settings.get('downloads.showOnStart')) {
       const host = wc && (wc.hostWebContents || wc);
@@ -196,7 +198,8 @@ function list() {
 const RUNNABLE = new Set(['exe', 'msi', 'msix', 'msixbundle', 'appx', 'appxbundle', 'appinstaller', 'bat', 'cmd', 'com', 'cpl', 'scr', 'pif',
   'ps1', 'psm1', 'psd1', 'vbs', 'vbe', 'js', 'jse', 'wsf', 'wsh', 'ws', 'hta', 'lnk', 'url', 'reg', 'jar', 'application', 'appref-ms', 'gadget',
   'msc', 'msp', 'mst', 'scf', 'inf', 'ins', 'isp', 'sct', 'shb', 'xbap', 'library-ms', 'settingcontent-ms', 'search-ms', 'iso', 'img', 'vhd', 'vhdx',
-  'sh', 'run', 'bin', 'appimage', 'deb', 'rpm', 'desktop', 'app', 'command', 'pkg', 'dmg']);
+  'sh', 'run', 'bin', 'appimage', 'deb', 'rpm', 'desktop',
+  'app', 'command', 'tool', 'terminal', 'pkg', 'mpkg', 'dmg', 'workflow', 'action', 'scpt', 'scptd', 'applescript', 'prefpane', 'saver', 'service', 'mobileconfig', 'inetloc', 'fileloc', 'webloc']);
 const isRunnable = (p) => RUNNABLE.has(path.extname(p).slice(1).toLowerCase());
 
 async function openFile(p) {

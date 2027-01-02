@@ -697,6 +697,7 @@
     readerMode: ['Ctrl+Alt+R'],
     zap: ['Meta+Shift+Z'], watchPage: ['Meta+Shift+W'], toggleWebDarkSite: ['Meta+Shift+A'], toggleWebDark: ['Meta+Shift+D'],
     viewSource: ['Ctrl+Alt+U'], devtools: ['Ctrl+Alt+I', 'F12'],
+    zoomIn: ['Ctrl+Shift+Equal', 'Ctrl+Equal', 'Ctrl+NumpadAdd'],
     fullscreen: ['Ctrl+Meta+F'],
     toggleSidebar: ['Ctrl+Meta+S'],
     panelHistory: ['Ctrl+Y'], panelDownloads: ['Ctrl+Shift+J'],
@@ -776,6 +777,7 @@
     const names = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', Equal: '=', Minus: '-', Comma: ',', Period: '.', Slash: '/', Backslash: '\\', Backquote: '`', BracketLeft: '[', BracketRight: ']', Semicolon: ';', Quote: "'", Escape: 'Esc', NumpadAdd: 'Num+', NumpadSubtract: 'Num-', Numpad0: 'Num0' };
     let k = c.code.replace(/^Key/, '').replace(/^Digit/, '');
     k = (mac && MAC_NAMES[c.code]) || names[c.code] || k;
+    if (mac && c.shift && k === '=') return (c.meta ? '⌃' : '') + (c.alt ? '⌥' : '') + (c.ctrl ? '⌘' : '') + '+';
     if (mac) return (c.meta ? '⌃' : '') + (c.alt ? '⌥' : '') + (c.shift ? '⇧' : '') + (c.ctrl ? '⌘' : '') + k;
     return [c.ctrl && 'Ctrl', c.alt && 'Alt', c.shift && 'Shift', c.meta && 'Win', k].filter(Boolean).join('+');
   }

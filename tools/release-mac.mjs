@@ -1,6 +1,6 @@
 // Builds Bifrost for the Mac (Apple silicon and Intel), ready to publish with the Windows and Linux builds (the
 // release workflow's mac job runs it; tools/release.mjs --mac=<out> puts its files in the release and its part in
-// latest.json). Needs a Mac: codesign, ditto, hdiutil. (--assemble-only puts the apps together anywhere, unsigned.)
+// latest.json). Needs a Mac: clang, codesign, ditto, hdiutil. (--assemble-only puts the apps together anywhere, unsigned.)
 //
 //   node tools/release-mac.mjs [--out=dist/mac] [--cache=<folder for downloads>] [--arch=arm64,x64] [--sign]
 //                              [--no-dmg] [--assemble-only]
@@ -166,9 +166,21 @@ function assemble(arch, rt) {
   return app;
 }
 
-// Bifrost's own files, the same for both (without Windows' programs: the touchpad watcher).
+// Bifrost's own files, the same for both (with the Mac's touchpad watcher instead of Windows').
+let touchpad = null;
+function buildTouchpad() {
+  const file = path.join(WORK, 'touchpad-mac');
+  run('clang', ['-O2', '-fobjc-arc', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0', '-framework', 'AppKit', '-o', file, path.join(ROOT, 'tools', 'mac', 'touchpad.m')]);
+  run('codesign', ['--force', '--sign', '-', '--timestamp=none', '--identifier', ID + '.touchpad', file], { stdio: ['ignore', 'ignore', 'inherit'] });
+  return file;
+}
 function appFiles(to) {
   for (const f of ['package.json', 'src', 'assets']) A.copyTree(path.join(ROOT, f), path.join(to, f), (x) => /\.map$|(^|[\\/])(\.DS_Store|Thumbs\.db)$|[\\/]bin[\\/]touchpad-[^\\/]*$|[\\/]icon\.ico$|[\\/]icons[\\/]source$|[\\/]icon-1024\.png$/.test(x));
+  if (!touchpad) return;
+  const at = path.join(to, 'assets', 'bin', 'touchpad-mac');
+  fs.mkdirSync(path.dirname(at), { recursive: true });
+  fs.copyFileSync(touchpad, at);
+  fs.chmodSync(at, 0o755);
 }
 
 // ------------------------------------------------------------------ 3. and 4. sign
@@ -217,6 +229,7 @@ try {
   log(`Bifrost ${VERSION} for the Mac (${ARCHES.join(', ')}) on Electron ${RUNTIME}`);
   fs.rmSync(OUT, { recursive: true, force: true });
   fs.mkdirSync(OUT, { recursive: true });
+  if (!args['assemble-only']) touchpad = buildTouchpad();
   const apps = Object.fromEntries(ARCHES.map((arch) => [arch, assemble(arch, runtime(arch))]));
   if (args['assemble-only']) {
     for (const arch of ARCHES) fs.cpSync(apps[arch], path.join(OUT, arch, 'Bifrost.app'), { recursive: true, verbatimSymlinks: true });

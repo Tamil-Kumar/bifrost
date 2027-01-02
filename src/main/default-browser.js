@@ -150,8 +150,10 @@ async function makeDefault() {
     forget();
     return { done: await isDefault() };
   }
+  // (a Mac asks you itself, and says nothing of your answer: looked for until you've given it, for a while)
   app.setAsDefaultProtocolClient('http');
-  app.setAsDefaultProtocolClient('https');
+  for (let i = 0; i < 120 && !app.isDefaultProtocolClient('http'); i++) await new Promise((r) => setTimeout(r, 500));
+  if (app.isDefaultProtocolClient('http') && !app.isDefaultProtocolClient('https')) app.setAsDefaultProtocolClient('https');
   forget();
   return { done: await isDefault() };
 }

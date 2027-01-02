@@ -540,6 +540,7 @@ function register() {
     return !!p;
   });
   ipc.handle('app:relaunch', ['settings'], () => { app.relaunch(); ctx.quitting = true; app.quit(); });
+  ipc.handle('app:mac-privacy', 'ui', (event, what) => require('./permissions').openMacPrivacy(String(what)));
   ipc.handle('app:make-default', ['settings', 'about', 'welcome'], () => require('./default-browser').makeDefault());
   ipc.handle('app:install-shortcuts', ['settings', 'about'], (event, opts) => require('./default-browser').installShortcuts(opts || {}));
   ipc.handle('app:open-external', 'internal', (event, url) => { if (/^(https?|mailto):/i.test(url)) shell.openExternal(url); return true; });
