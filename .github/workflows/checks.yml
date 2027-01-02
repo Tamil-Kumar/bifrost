@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['extras','watch','behavior','everyday','light web']
+        suite: ['extras','watch','behavior','everyday','light web','extensions core','tools','webstyles','gestures daily','notifications accounts sync']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

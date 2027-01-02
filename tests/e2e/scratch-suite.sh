@@ -16,4 +16,4 @@ for q in $1; do
   echo "== $s $only"; (SHORT=1 ONLY="$only" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p);
   grep -v "SharedImage\|MaxListeners\|TASK_CATEGORY\|TASK_SUPPRESSION" /tmp/out/$s.log | tail -400
 done
-sleep 8; ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>&1 | tail -20; cp -r ~/Library/Logs/DiagnosticReports /tmp/out/reports 2>/dev/null; cp -r /Library/Logs/DiagnosticReports /tmp/out/reports-all 2>/dev/null; true
+node scratch-dump.mjs; true

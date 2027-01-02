@@ -152,6 +152,7 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
     env: { ...process.env, BIFROST_TEST: '1', ELECTRON_DISABLE_SECURITY_WARNINGS: '1', ...env },
     timeout: 60000,
   });
+  if (MAC) await app.evaluate(({ app, crashReporter }) => { try { app.setPath('crashDumps', '/tmp/out/dumps'); crashReporter.start({ uploadToServer: false, compress: false }); } catch { /* not kept */ } }).catch(() => {});
   const logs = [];
   app.process().stdout.on('data', (d) => logs.push(...String(d).split('\n').filter(Boolean)));
   app.process().stderr.on('data', (d) => logs.push(...String(d).split('\n').filter(Boolean)));
