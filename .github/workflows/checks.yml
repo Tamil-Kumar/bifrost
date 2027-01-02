@@ -7,6 +7,7 @@ on:
 
 jobs:
   mac:
+    if: contains(github.event.head_commit.message, '[mac]')
     strategy:
       fail-fast: false
       matrix:
@@ -28,5 +29,61 @@ jobs:
         if: always()
         with:
           name: shots-${{ matrix.os }}
+          path: /tmp/out
+          retention-days: 2
+
+  dmg:
+    if: contains(github.event.head_commit.message, '[dmg]')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 50
+    env:
+      EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
+      EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: ~/cache
+          key: electron-macs-${{ hashFiles('package.json') }}
+      - name: Go
+        run: bash tests/e2e/scratch-dmg.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dmg-${{ matrix.os }}
+          path: /tmp/out
+          retention-days: 2
+
+  suite:
+    if: contains(github.event.head_commit.message, '[suites')
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        suite: ['core','behavior','everyday extensions','light tools','extras desk','icons watch sync','passwords accounts gestures','daily webstyles','blocking updates','youtube web notifications']
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        with:
+          path: ~/cache
+          key: electron-mac-${{ runner.arch }}-${{ hashFiles('package.json') }}
+      - name: Go
+        run: bash tests/e2e/scratch-suite.sh "${{ matrix.suite }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: suite-${{ strategy.job-index }}
           path: /tmp/out
           retention-days: 2

@@ -1,0 +1,14 @@
+mkdir -p /tmp/out /tmp/el
+R=$(node -p "require('./package.json').engines.electron"); A=$([ "$(uname -m)" = arm64 ] && echo arm64 || echo x64); Z=~/cache/electron-v$R-darwin-$A.zip
+mkdir -p ~/cache; [ -f "$Z" ] || curl -sSfL --retry 3 -o "$Z" "https://github.com/castlabs/electron-releases/releases/download/v${R/+/%2B}/electron-v${R/+/%2B}-darwin-$A.zip"
+unzip -q -o "$Z" -d /tmp/el
+clang -O2 -framework ApplicationServices -o /tmp/macinput tests/e2e/tools/macinput.c
+clang -O2 -fobjc-arc -framework AppKit -o assets/bin/touchpad-mac tools/mac/touchpad.m
+(echo mode 1920 1080; sleep 1) | /tmp/macinput
+npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
+export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
+cd tests/e2e
+for s in $1; do
+  echo "== $s"; (ONLY="${ONLY:-}" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p); 
+  grep -v SharedImage /tmp/out/$s.log | tail -150
+done
