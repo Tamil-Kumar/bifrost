@@ -187,6 +187,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     if (process.platform === 'win32' && ctx.settings.get('advanced.middleClickAutoscroll') !== false) webPreferences.enableBlinkFeatures = 'MiddleClickAutoscroll';
   });
   win.webContents.on('did-attach-webview', (e, guest) => {
+    guest.setMaxListeners(30);   // (several of Bifrost's parts hear when a tab goes: Node took them for a leak)
     // (which one this is: by the <webview> it's for, else by the address it's loading)
     const list = ctl.attachingPanels || [];
     let i = list.findIndex((a) => a.instanceId != null && a.instanceId === guest.viewInstanceId);

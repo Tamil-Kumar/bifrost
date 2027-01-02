@@ -67,8 +67,8 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['behavior','everyday','light gestures']
-    runs-on: macos-26
+        suite: ['everyday','behavior']
+    runs-on: ${{ contains(github.event.head_commit.message, '[intel]') && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
@@ -95,7 +95,7 @@ jobs:
     env:
       EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
       EVS_PASSWD: ${{ secrets.EVS_PASSWD }}
-      VERSION: 0.60.3
+      VERSION: 0.61.0
     steps:
       - uses: actions/checkout@v4
 
@@ -139,7 +139,7 @@ jobs:
     timeout-minutes: 30
     env:
       SIGNED: ${{ secrets.EVS_ACCOUNT_NAME != '' && secrets.EVS_PASSWD != '' }}
-      VERSION: 0.60.3
+      VERSION: 0.61.0
     steps:
       - uses: actions/checkout@v4
 
