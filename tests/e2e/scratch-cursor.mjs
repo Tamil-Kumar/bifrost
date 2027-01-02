@@ -11,6 +11,9 @@ const seen = async (n) => {
   execFileSync('screencapture', ['-x', '-C', '-R', r, a]); execFileSync('screencapture', ['-x', '-R', r, b]);
   return t.main(({ nativeImage }, [a, b]) => { const p = nativeImage.createFromPath(a).toBitmap(), q = nativeImage.createFromPath(b).toBitmap(); let n = 0; for (let i = 0; i < Math.min(p.length, q.length); i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 40) n++; return n; }, [a, b]);
 };
+// (a fresh Intel Mac of GitHub's takes minutes over its first full screen, whatever the program)
+await t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; global.__in = 0; w.once('enter-full-screen', () => { global.__in = 1; }); w.setFullScreen(true); });
+{ const t0 = Date.now(); while (Date.now() - t0 < 600000 && !(await t.main(() => global.__in))) await sleep(1000); say('first full screen after', Math.round((Date.now() - t0) / 1000), 's'); await sleep(1500); await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setFullScreen(false)); await sleep(4000); }
 const at = await t.ui(() => { const w = [...document.querySelectorAll('#views webview')].find((e) => e.getBoundingClientRect().width > 50); const r = w.getBoundingClientRect(); return [r.x, r.y]; });
 await x.move(at[0] + 130, at[1] + 120); await sleep(300); say('over the button:', await seen('a'), 'pixels of it');
 for (const how of ['a click', 'the page itself']) {
