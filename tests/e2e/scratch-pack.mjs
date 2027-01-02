@@ -72,6 +72,20 @@ await part('updates', async () => {
   t = await launch({ profile: 'up', fresh: false, env, settings: { onboarding: { done: true } } }); await sleep(1500);
   say('5', JSON.stringify(await info(t)), fs.existsSync(files) ? fs.readdirSync(files).join() : 'none'); await t.close(); web.stop();
 });
+// started again by itself: is it in front?
+await part('again', async () => {
+  const front = () => sh(`osascript -l JavaScript -e 'ObjC.import("AppKit"); $.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName.js'`).trim();
+  const pids = () => sh('pgrep -f "Bifrost.app/Contents/MacOS/Bifrost" | tr "\\n" " "').trim();
+  for (const how of ['relaunch', 'open', 'relaunch', 'open']) {
+    sh('open -a TextEdit'); await sleep(2500);
+    const t = await launch({ profile: 'again', width: 1000, height: 640, settings: { onboarding: { done: true } } }); await sleep(2500);
+    say(how, 'started by a program:', front(), pids());
+    if (how === 'relaunch') t.main(({ app }) => { app.relaunch(); app.quit(); }).catch(() => {});
+    else t.main(({ app }) => { const cp = process.getBuiltinModule('node:child_process'); cp.spawn('/bin/sh', ['-c', `while kill -0 ${process.pid} 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open /Applications/Bifrost.app`], { detached: true, stdio: 'ignore' }).unref(); app.quit(); }).catch(() => {});
+    for (let i = 0; i < 8; i++) { await sleep(1000); if (i % 2) say('  ', i + 1, 's', front(), pids()); }
+    sc('again-' + how); sh('pkill -f "Bifrost.app/Contents/MacOS/Bifrost"; pkill TextEdit'); await sleep(2000);
+  }
+});
 // what comes of a notification
 await part('notify', async () => {
   sh(`osascript -e 'display notification "from the system" with title "A test"'`); await sleep(1200); sc('n0-osascript');
