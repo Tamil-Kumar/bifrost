@@ -120,22 +120,21 @@ await part('menufs', async () => {
 // how macOS treats an item for full screen, written in different ways
 await part('menuv', async () => {
   const see = async (n) => { await x.cmd("move", 228, 0); await sleep(1500); await x.cmd("move", 228, 12); await sleep(300); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); await sleep(900); sc(n); await press([], 'Escape'); await sleep(300); await x.cmd('move', 700, 500); await sleep(500); };
-  const V = {
-    plain: { role: 'togglefullscreen' },
-    nokey: { role: 'togglefullscreen', accelerator: '' },
-    ours: { role: 'togglefullscreen', accelerator: 'Control+Command+F' },
-    other: { role: 'togglefullscreen', accelerator: 'Control+Command+9' },
-  };
-  const put = (k, off) => t.main(({ Menu, BrowserWindow, systemPreferences }, [k, V, off]) => {
+  const isFs = () => t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen());
+  const put = (k, off) => t.main(({ Menu, BrowserWindow, systemPreferences }, [k, off]) => {
     systemPreferences.setUserDefault('NSFullScreenMenuItemEverywhere', 'boolean', !off);
-    const label = BrowserWindow.getAllWindows()[0].isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', T = (l, ...s) => ({ label: l, submenu: s });
-    Menu.setApplicationMenu(Menu.buildFromTemplate([T('Bifrost', { role: 'quit' }), T('File', { role: 'close' }), T('Edit', { role: 'undo' }), T('View', { label: 'First' }, { type: 'separator' }, { label, ...V[k] }, { type: 'separator' }, { label: 'Last ' + k + (off ? ' off' : '') }, { label: 'hidden', accelerator: 'Control+Command+F', visible: false, click: () => BrowserWindow.getAllWindows()[0].setFullScreen(!BrowserWindow.getAllWindows()[0].isFullScreen()) }), T('History', { label: 'x' }), T('Window', { role: 'minimize' })]));
-  }, [k, V, off]);
-  for (const off of [false, true]) for (const k of Object.keys(V)) {
-    await put(k, off); await sleep(600); await see(`mv-${k}${off ? '-off' : ''}-1`);
-    await press(['m', 'c'], 'f'); await sleep(3000); await put(k, off); await sleep(600); await see(`mv-${k}${off ? '-off' : ''}-2`);
-    say(k, off, 'in', await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())); await press(['m', 'c'], 'f'); await sleep(3000); say('   out', await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen()));
-    await x.keyDown('Fn'); await x.key('f'); await x.keyUp('Fn'); await sleep(3000); say('   fn F', await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())); if (await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isFullScreen())) { await press(['m', 'c'], 'f'); await sleep(3000); }
+    const w = BrowserWindow.getAllWindows()[0], go = () => w.setFullScreen(!w.isFullScreen());
+    const label = w.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', T = (l, ...s) => ({ label: l, submenu: s });
+    const own = k === 'own' ? [{ label, accelerator: 'Control+Command+F', click: go }] : [];
+    Menu.setApplicationMenu(Menu.buildFromTemplate([T('Bifrost', { role: 'quit' }), T('File', { role: 'close' }), T('Edit', { role: 'undo' }), T('View', { label: 'First' }, { type: 'separator' }, ...own, { label: 'Last ' + k + (off ? ' off' : '') }, ...(k === 'own' ? [] : [{ label: 'hidden', accelerator: 'Control+Command+F', visible: false, click: go }])), T('History', { label: 'x' }), T('Window', { role: 'minimize' })]));
+  }, [k, off]);
+  for (const k of ['none', 'own']) for (const off of [false, true]) {
+    const n = k + (off ? '-off' : '');
+    await put(k, off); await sleep(600); await see(`mw-${n}-1`);
+    await press(['m', 'c'], 'f'); await sleep(3000); say(n, 'in', await isFs()); await see(`mw-${n}-2`);
+    await put(k, off); await sleep(600); await see(`mw-${n}-3`);
+    await press(['m', 'c'], 'f'); await sleep(3000); say('   out', await isFs()); await see(`mw-${n}-4`);
+    await x.keyDown('Fn'); await x.key('f'); await x.keyUp('Fn'); await sleep(3000); say('   fn F', await isFs()); if (await isFs()) { await press(['m', 'c'], 'f'); await sleep(3000); }
   }
 });
 // no window open
