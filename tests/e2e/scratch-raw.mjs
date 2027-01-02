@@ -81,8 +81,9 @@ await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8)
 await x.cmd('down', 9); await x.cmd('up', 9); await sleep(1200); say('its Forward button', await tabsNow());
 // two fingers apart: who hears of it, the page or the window
 const hear = `window.__w = window.__w || (addEventListener('wheel', (e) => window.__w.push([e.ctrlKey, +e.deltaY.toFixed(2), e.target.tagName, Math.round(e.clientX), Math.round(e.clientY), e.cancelable]), { passive: true, capture: true }), [])`;
-await n.guest('/box', hear); await n.ui(hear);
-const pinched = async (what) => { await sleep(700); say(what, 'page', JSON.stringify(await n.guest('/box', `[visualViewport.scale, devicePixelRatio, window.__w.splice(0).slice(0, 3)]`)), 'window', JSON.stringify(await n.ui(`[visualViewport.scale, window.__w.splice(0).slice(0, 3)]`))); };
+const pages = (code) => n.ev(`const r = []; for (const g of webContents.getAllWebContents()) if (g.getType() === 'webview' && g.getURL().includes('/box')) r.push(await g.executeJavaScript(${JSON.stringify(code)})); return r`);
+await pages(hear); await n.ui(hear);
+const pinched = async (what) => { await sleep(700); say(what, 'page', JSON.stringify((await pages(`[visualViewport.scale, devicePixelRatio, window.__w.length, window.__w.splice(0).slice(0, 3)]`)).filter((q) => q[2])), 'window', JSON.stringify(await n.ui(`[visualViewport.scale, window.__w.splice(0).slice(0, 3)]`))); };
 await pinched('before'); await x.cmd('move', 600, 300 + OY); await sleep(100);
 await x.cmd('zoom', 'began', 0); for (let i = 0; i < 20; i++) { await x.cmd('zoom', 'changed', 0.06); await sleep(16); } await x.cmd('zoom', 'ended', 0); await pinched('two fingers apart'); sc('raw-zoomed');
 await x.cmd('pad', 'began', 'none', 0, -20); for (let i = 0; i < 5; i++) { await x.cmd('pad', 'changed', 'none', 0, -20); await sleep(16); } await x.cmd('pad', 'ended', 'none', 0, 0); await pinched('two fingers up');

@@ -82,13 +82,15 @@ await part('notify', async () => {
 });
 // opened from somewhere else: it offers to move to Applications
 await part('move', async () => {
-  for (const from of ['/tmp/elsewhere', process.env.HOME + '/Downloads']) {
-    sh(`mkdir -p ${from}; ditto /Applications/Bifrost.app ${from}/Bifrost.app; rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"`);
-    const t0 = Date.now(); sh(`open ${from}/Bifrost.app`); await sleep(6000); sc('m1-asked'); say('asked', sh('pgrep -fl "MacOS/Bifrost$" ; ls -d /Applications/Bifrost.app'));
+  sh('mkdir -p /tmp/vol && rm -rf /tmp/vol/*; ditto /Applications/Bifrost.app /tmp/vol/Bifrost.app; hdiutil create -quiet -ov -srcfolder /tmp/vol -volname Bifrost -format UDZO /tmp/t.dmg; rm -rf /tmp/vol');
+  for (const from of ['/tmp/elsewhere', '/Volumes/Bifrost', process.env.HOME + '/Downloads']) {
+    if (from.startsWith('/Volumes')) say(sh('hdiutil attach -quiet /tmp/t.dmg; ls /Volumes/Bifrost')); else sh(`mkdir -p ${from}; ditto /Applications/Bifrost.app ${from}/Bifrost.app`);
+    sh('rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"');
+    sh(`open ${from}/Bifrost.app`); await sleep(6000); sc('m1-asked'); say('asked', sh('pgrep -fl "MacOS/Bifrost$" ; ls -d /Applications/Bifrost.app'));
     await x.cmd('move', 960, 423); await sleep(100); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1);
-    for (let i = 0; i < 20; i++) { await sleep(500); const q = sh('pgrep -fl "MacOS/Bifrost$"; ls -d /Applications/Bifrost.app ' + from + '/Bifrost.app 2>/dev/null').replace(/\s+/g, ' '); if (i % 4 === 0 || /Applications.*Applications/.test(q)) say('  ', i * 500 + 500, 'ms', q); if (/\d+ \/Applications/.test(q)) break; }
+    for (let i = 0; i < 30; i++) { await sleep(500); const q = sh('pgrep -fl "MacOS/Bifrost$"; ls -d /Applications/Bifrost.app ' + from + '/Bifrost.app 2>/dev/null').replace(/\s+/g, ' '); if (i % 4 === 0 || /\d+ \/Applications/.test(q)) say('  ', i * 500 + 500, 'ms', q); if (/\d+ \/Applications/.test(q)) break; }
     await sleep(3000); sc('m2-moved');
-    say('now', sh('pgrep -fl "MacOS/Bifrost$"; pgrep -fl "kill -0"; xattr /Applications/Bifrost.app'));
+    say('now', sh('pgrep -fl "MacOS/Bifrost$"; pgrep -fl "kill -0"; xattr /Applications/Bifrost.app; ls -d /Volumes/* ' + from + '/Bifrost.app; ls ~/.Trash'));
     const old = sh(`pgrep -f "${from}.*MacOS/Bifrost$"`).trim().split('\n')[0]; if (old) say(sh(`sample ${old} 1 2>/dev/null | sed -n '/Call graph/,/Total number/p' | grep -v "node::inspector\|_v8_internal" | cut -c1-220 | tail -n +30 | head -60`));
     sh('pkill -f "Bifrost.app/Contents/MacOS/Bifrost"'); await sleep(1500);
   }
