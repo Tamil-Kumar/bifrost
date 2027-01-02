@@ -1,5 +1,5 @@
 set -x
-PACK=again MAC=menufs
+PACK=none MAC=menuv
 mkdir -p /tmp/out
 sw_vers; uname -m; csrutil status; system_profiler SPDisplaysDataType | head -30
 python3 --version; which dmgbuild hdiutil iconutil

@@ -794,32 +794,36 @@ updated once a day (Settings → Your styles → Keep your styles up to date).
 
 ## On a Mac
 
-Shortcuts are kept the same on every computer: in one ("Ctrl+Shift+T"), `Ctrl` is the Command key on a Mac and `Meta` the
-Control key, so yours sync and work with the key that does there what Ctrl does elsewhere. Where Macs have their own
+Shortcuts are kept the same on every computer: in one ("Ctrl+Shift+T"), `Ctrl` is the Command key on a Mac and `Meta`
+the Control key, so yours sync and work with the key that does there what Ctrl does elsewhere. Where Macs have their own
 (⌘[ to go back, ⌥⌘I for developer tools, ⌃⌘F for full screen), those are the defaults (`MAC_KEYS` in
 src/shared/defaults.js), and what Bifrost says of keys has their Mac names (`keyText`: "⌘T opens the launcher").
 
-The menu bar (src/main/menubar.js) has Bifrost's commands with their shortcuts as you've set them. A key goes to the page
-first, or the box you're typing in, and to the menu when that had no use for it, as in any browser there: so every
-shortcut is in the menu, the ones with no place in it as items that don't show. Tab, window and space shortcuts still go
-to Bifrost before the page, and ⌘Q always quits. Closing the last window leaves Bifrost running; a click on its Dock icon, a link
-from another app or ⌘N brings your tabs back (when it's set to start with them).
+The menu bar (src/main/menubar.js) has Bifrost's commands with their shortcuts as you've set them. A key goes to the
+page first, or the box you're typing in, and to the menu when that had no use for it, as in any browser there: so every
+shortcut is in the menu, the ones with no place in it as items that don't show (full screen's item is macOS's own, at
+the end of View). Tab, window and space shortcuts still go to Bifrost before the page, and ⌘Q always quits. Closing the
+last window leaves Bifrost running; a click on its Dock icon, a link from another app or ⌘N brings your tabs back (when
+it's set to start with them).
 
-The window's own buttons are the system's, over the top left corner: what's there leaves them room (browser.css, "A Mac's"),
-they sit in the middle of the toolbar whatever its height, and with an auto-hiding top bar they go and come back with it.
+The window's own buttons are the system's, over the top left corner: what's there leaves them room (browser.css, "A
+Mac's"), they sit in the middle of the toolbar whatever its height, and with an auto-hiding top bar they go and come
+back with it.
 
 Chromium doesn't say when fingers leave the touchpad; macOS does, with the scrolling, and a small program of Bifrost's
-(tools/mac/touchpad.m) listens for it while Bifrost is in front, so swipes go back the moment you let go. Downloads are
-marked as from the web (`com.apple.quarantine`), which Electron doesn't do, so macOS checks a program before it first runs.
-A site you let use the camera or microphone also needs macOS to let Bifrost: it asks once, and after a no there Bifrost
-says so and opens System Settings. Screen sharing uses macOS's own picker (macOS 15 and newer).
+(tools/mac/touchpad.m) listens for it while Bifrost is in front, so swipes go back the moment you let go. Two fingers
+moving apart or together make the page bigger or smaller, unless the page does something with them (a map). Downloads
+are marked as from the web (`com.apple.quarantine`), which Electron doesn't do, so macOS checks a program before it
+first runs. A site you let use the camera or microphone also needs macOS to let Bifrost: it asks once, and after a no
+there Bifrost says so and opens System Settings. Screen sharing uses macOS's own picker (macOS 15 and newer).
 
-Bifrost.app is signed without an Apple developer certificate ("ad hoc"), so macOS doesn't open it the first time: press Done
-(not Move to Trash), then System Settings → Privacy & Security → Open Anyway. macOS ties what you've let an app use (the camera) to its exact signature, which covers
-every file in it. So updates of Bifrost's own files don't go into Bifrost.app: they go to `~/Library/Application
-Support/Bifrost/App/<version>`, and Bifrost.app starts the newest there is (src/main/newer.js). A newer Electron replaces
-Bifrost.app whole, by a shell script once Bifrost has quit; macOS then asks about the camera again. Where macOS doesn't
-let that happen (App Management), Bifrost says so and tries again only when you ask.
+Bifrost.app is signed without an Apple developer certificate ("ad hoc"), so macOS doesn't open it the first time: press
+Done (not Move to Trash), then System Settings → Privacy & Security → Open Anyway. macOS ties what you've let an app use
+(the camera) to its exact signature, which covers every file in it. So updates of Bifrost's own files don't go into
+Bifrost.app: they go to `~/Library/Application Support/Bifrost/App/<version>`, and Bifrost.app starts the newest there
+is (src/main/newer.js). A newer Electron replaces Bifrost.app whole, by a shell script once Bifrost has quit; macOS then
+asks about the camera again. Where macOS doesn't let that happen (App Management), Bifrost says so and tries again only
+when you ask.
 
 ## Releases
 

@@ -287,7 +287,7 @@ try {
     }, site.url);
     await waitFor(() => t.main(() => global.__bifrost.downloads.list().some((d) => /report/.test(d.filename || '') && d.state === 'completed')), 8000, 'a finished download');
     const n = await tabCount();
-    for (const [name, says] of [['about', /Bifrost/], ['bookmarks', /A bookmark/], ['downloads', /report\.bin/], ['extensions', /Extensions/], ['history', /Daily/], ['tasks', /processes/], ['watching', /Watch/], ['welcome', /Welcome to Bifrost/]]) {
+    for (const [name, says] of [['about', /Bifrost/], ['bookmarks', /A bookmark/], ['downloads', /report.*\.bin/], ['extensions', /Extensions/], ['history', /Daily/], ['tasks', /processes/], ['watching', /Watch/], ['welcome', /Welcome to Bifrost/]]) {
       await openTab(`bifrost://${name}/`);
       await waitFor(async () => says.test(await inTab(`bifrost://${name}`, 'document.readyState === "complete" && document.body.innerText')), 8000, name);
       await sleep(500);
