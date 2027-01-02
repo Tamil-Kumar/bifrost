@@ -79,6 +79,7 @@ await x.cmd('move', 520, 300 + OY); await x.cmd('down', 3); await x.cmd('up', 3)
 await click(500, 300); await sleep(1500); say('a click on it', await tabsNow()); await n.guest('/box', `globalThis.__m = []; for (const k of ['mousedown', 'mouseup', 'auxclick']) addEventListener(k, (e) => __m.push(k + e.button), true), 1`);
 await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8); await sleep(1200); say('the mouse’s Back button', await tabsNow(), await n.guest('/box', 'JSON.stringify(globalThis.__m || null)'));
 await x.cmd('down', 9); await x.cmd('up', 9); await sleep(1200); say('its Forward button', await tabsNow());
-say('two fingers apart', JSON.stringify(await n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('${site.url}')); if (!g.debugger.isAttached()) g.debugger.attach('1.3'); const before = await g.executeJavaScript('visualViewport.scale'); await g.debugger.sendCommand('Input.synthesizePinchGesture', { x: 300, y: 300, scaleFactor: 2, gestureSourceType: 'touch' }); const after = await g.executeJavaScript('visualViewport.scale'); return [before, after];`)));
+const scale = () => n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('/box')); return g ? await g.executeJavaScript('visualViewport.scale') : null`);
+const before = await scale(); await x.cmd('move', 600, 300 + OY); await x.cmd('zoom', 'began', 0); for (let i = 0; i < 12; i++) { await x.cmd('zoom', 'changed', 0.06); await sleep(16); } await x.cmd('zoom', 'ended', 0); await sleep(600); say('two fingers apart', before, await scale()); sc('raw-zoomed');
 await n.close();
 x.close(); site.stop(); process.exit(0);

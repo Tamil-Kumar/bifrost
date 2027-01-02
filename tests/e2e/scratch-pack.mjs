@@ -82,8 +82,10 @@ await part('notify', async () => {
 });
 // opened from somewhere else: it offers to move to Applications
 await part('move', async () => {
-  sh('mkdir -p /tmp/elsewhere; ditto /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"'); say('open', sh('open /tmp/elsewhere/Bifrost.app')); await sleep(7000); sc('m1-asked');
-  await x.key('Return'); await sleep(9000); sc('m2-moved'); say('now', sh('ls -d /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; pgrep -fl "Bifrost.app/Contents/MacOS/Bifrost"'));
+  sh('mkdir -p /tmp/elsewhere; ditto /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"');
+  const { spawn } = await import('node:child_process'); const log = fs.openSync('/tmp/move.log', 'w'); const p = spawn('/tmp/elsewhere/Bifrost.app/Contents/MacOS/Bifrost', [], { stdio: ['ignore', log, log], detached: true }); p.unref(); await sleep(7000);
+  say('pid', p.pid); await x.key('Return'); await sleep(7000); sc('m2-moved'); say('now', sh('ls -d /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; pgrep -fl "Bifrost|kill -0"'), '\n', fs.readFileSync('/tmp/move.log', 'utf8').slice(-1500));
+  say(sh(`sample ${p.pid} 1 2>/dev/null | sed -n '/Call graph/,/Total number/p' | head -60`));
   sh('pkill -f "Bifrost.app/Contents/MacOS/Bifrost"');
 });
 x.close(); site.stop(); process.exit(0);

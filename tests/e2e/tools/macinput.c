@@ -7,6 +7,7 @@
      modes, mode W H                     the sizes the screen can be, and making it one of them, until you log out
      pad PHASE MOMENTUM DX DY            one step of two fingers on a touchpad. PHASE: none, began, changed, ended;
                                          MOMENTUM (the coasting macOS adds once they lift): none, began, changed, ended
+     zoom PHASE AMOUNT                   two fingers moving apart on the touchpad: began, changed (by .1, a tenth bigger), ended
    clang -O2 -framework ApplicationServices -o macinput macinput.c */
 #include <ApplicationServices/ApplicationServices.h>
 #include <math.h>
@@ -112,6 +113,15 @@ int main(void) {
       CGEventSetIntegerValueField(e, kCGScrollWheelEventIsContinuous, 1);
       CGEventSetIntegerValueField(e, kCGScrollWheelEventScrollPhase, phase(a[1], 0));
       CGEventSetIntegerValueField(e, kCGScrollWheelEventMomentumPhase, phase(a[2], 1));
+      post(e);
+    } else if (!strcmp(a[0], "zoom")) {
+      /* (a gesture event as the touchpad's own, by its numbers: there's no call to make one) */
+      CGEventRef e = CGEventCreate(src);
+      CGEventSetDoubleValueField(e, 55, 29);
+      CGEventSetDoubleValueField(e, 110, 8);
+      CGEventSetDoubleValueField(e, 132, phase(a[1], 0));
+      CGEventSetDoubleValueField(e, 113, atof(a[2]));
+      CGEventSetLocation(e, here());
       post(e);
     } else if (!strcmp(a[0], "key")) { if (!press(a[1], 1)) out = "error unknown key"; else press(a[1], 0); }
     else if (!strcmp(a[0], "keydown") || !strcmp(a[0], "keyup")) { if (!press(a[1], a[0][3] == 'd')) out = "error unknown key"; }
