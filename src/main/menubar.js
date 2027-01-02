@@ -56,7 +56,7 @@ function run(id, args) {
 
 // ------------------------------------------------------------ what's in it
 function template() {
-  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s), front = BrowserWindow.getFocusedWindow();
+  const s = ctx.settings.get(), a = s.appearance, map = shortcutMap(s);
   const left = new Map(Object.entries(map).map(([id, l]) => [id, (l || []).filter(has)]));
   const hidden = (id, acc) => ({ label: id, accelerator: menuKey(acc), visible: false, click: () => run(id) });
   // (a command's other shortcuts are right after it)
@@ -123,8 +123,8 @@ function template() {
       item('Translate Page', 'translatePage'),
       tick('Dark Mode for Websites', 'toggleWebDark', s.webStyles.dark),
       line,
-      // (the system's own, or it adds another)
-      item(front && front.isFullScreen() ? 'Exit Full Screen' : 'Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
+      // (the system's own, or it adds another: it says Exit itself, in full screen)
+      item('Enter Full Screen', 'fullscreen', { role: 'togglefullscreen' }),
       line,
       item('View Page Source', 'viewSource'),
       item('Developer Tools', 'devtools'),

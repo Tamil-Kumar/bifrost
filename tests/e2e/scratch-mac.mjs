@@ -103,6 +103,11 @@ await part('menus', async () => {
 await x.click(700, 500); await sleep(300);
 for (const [n, mx] of [['bifrost', 60], ['file', 110], ['edit', 150], ['view', 195], ['history', 250], ['bookmarks', 325], ['tab', 390], ['tools', 430], ['window', 485], ['help', 540]]) { await x.cmd('move', mx, 12); await sleep(60); await x.cmd('down', 1); await x.cmd('up', 1); await sleep(700); sc('04-menu-' + n); await x.key('Escape'); await sleep(350); }
 });
+// the View menu in full screen and out of it: the system's own words for it
+await part('menufs', async () => {
+  const view = async (n) => { await x.cmd('move', 195, 0); await sleep(1500); await x.cmd('move', 195, 12); await sleep(300); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1); await sleep(900); sc(n); await press([], 'Escape'); await sleep(300); await x.cmd('move', 700, 500); await sleep(500); };
+  await view('menufs-1'); await press(['m', 'c'], 'f'); await sleep(3000); await view('menufs-2'); await press(['m', 'c'], 'f'); await sleep(3000); await view('menufs-3');
+});
 // no window open
 await part('nowindow', async () => {
 say('windows', await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length));
