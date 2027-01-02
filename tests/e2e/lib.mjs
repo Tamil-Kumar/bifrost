@@ -259,6 +259,15 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       const r = w.getBounds(), p = w.__put || { x: 0, y: 0 };
       return { x: r.x - p.x, y: r.y - p.y };
     });
+    // (macOS doesn't always let a program bring itself to the front; then it takes a click, which does nothing more)
+    const front = () => app.evaluate(({ app, BrowserWindow }) => app.isActive() && !!BrowserWindow.getFocusedWindow());
+    for (let i = 0; i < 10 && !(await front()); i++) await sleep(100);
+    if (!(await front())) {
+      const at = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')).getBounds());
+      spawnSync(process.env.MACINPUT, { input: `move ${Math.round(at.x + at.width / 2)} ${at.y + 2}\ndown 1\nup 1\n` });
+      for (let i = 0; i < 20 && !(await front()); i++) await sleep(100);
+      console.log('  (brought to the front by a click: ' + await front() + ')');
+    }
   }
   await sleep(MAC ? 2000 : 300);
   return t;

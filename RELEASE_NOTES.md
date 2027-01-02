@@ -1,7 +1,7 @@
 ## Bifrost 0.61.0
 
 - **Bifrost runs on Macs**, with Apple silicon or Intel, on macOS 13 or newer. It's the same browser, with your extensions and your sync folder, and protected video (Netflix) plays.
-- **It works the way a Mac does.** Shortcuts use ⌘, and a Mac's own where it has them (⌃⇥, ⌘[, ⌥⌘I), shown by their Mac names everywhere. Ones you've changed on another computer come along, with ⌘ for Ctrl. The menu bar has every command, the window's buttons have their place in every layout, and closing the last window leaves Bifrost in the Dock: a click there brings your tabs back. Two-finger swipes go back as you let go, and pinching zooms in.
+- **It works the way a Mac does.** Shortcuts use ⌘, and a Mac's own where it has them (⌃⇥, ⌘[, ⌥⌘I), shown by their Mac names everywhere. Ones you've changed on another computer come along, with ⌘ for Ctrl. The menu bar has every command, the window's buttons have their place in every layout, and closing the last window leaves Bifrost in the Dock: a click there brings your tabs back. Two-finger swipes go back as you let go, and pinching makes a page bigger or smaller.
 - **It fits in with macOS.** It can be your default browser, links and files from other apps open in it, and it tells you when macOS is what's keeping a site from your camera or microphone. Programs you download are marked as from the web, so macOS checks them.
 - **It updates itself**, as on Windows and Linux.
 
