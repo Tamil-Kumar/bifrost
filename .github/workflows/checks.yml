@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['core']
+        suite: ['scratch-letterbox scratch-fsclick','everyday','daily@own_pages|a_download_saves|side_panel’s_downloads']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

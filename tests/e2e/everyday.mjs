@@ -1,6 +1,8 @@
 // Everyday browsing: video, full screen, PDFs, pop-ups, "Leave site?", permission prompts, find, zoom,
 // private windows, the link context menu, reordering tabs by dragging, copying the address.
-import { launch, startSite, reporter, assert, sleep, xinput, MAC } from './lib.mjs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { launch, startSite, reporter, assert, sleep, xinput, OUT, MAC } from './lib.mjs';
 
 const R = reporter('everyday');
 const html = (body, title = 'Test') => (req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px sans-serif;margin:30px">${body}</body>`); };
@@ -34,6 +36,8 @@ const closeTabs = async (part) => { await t.main(({ webContents }, part) => { co
 const view = () => t.ui(() => { const w = [...document.querySelectorAll('#views webview')].find((e) => e.getBoundingClientRect().width > 50 && getComputedStyle(e).visibility !== 'hidden'); const r = w.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
 // Clicks an element of the page in the current tab with the real pointer.
 async function clickIn(match, sel, button = 1) {
+  // (a page takes clicks once it's drawn)
+  await until(() => t.guest(match, 'performance.getEntriesByType("paint").length > 0'), 8000, match + ' to be drawn');
   // (CSS pixels to screen pixels: a zoomed page has bigger ones.)
   const r = await t.guest(match, `(() => { const e = document.querySelector(${JSON.stringify(sel)}); const r = e.getBoundingClientRect(); const z = window.devicePixelRatio || 1; return { x: (r.x + Math.min(r.width / 2, 40)) * z, y: (r.y + r.height / 2) * z }; })()`);
   const v = await view();
@@ -131,11 +135,13 @@ try {
 
   await R.step('over a page in full screen: the Esc hint shows; its right-click menu is the system’s; an alert, Ctrl+F and Ctrl+1 bring the page back and work', async () => {
     const isFs = () => t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')).isFullScreen());
-    const pixel = (px, py) => t.main(async ({ BrowserWindow }, [px, py]) => {
+    // (a Mac: off the screen. A window going out of full screen with a picture of it being taken has its page in the middle,
+    // in the picture's proportions)
+    const pixel = (px, py) => (MAC ? execFileSync('screencapture', ['-x', '-R', `${Math.round(px)},${Math.round(py)},1,1`, path.join(OUT, 'pixel.png')]) : null, t.main(async ({ BrowserWindow, nativeImage }, [px, py, file]) => {
       const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui'));
-      const b = (await w.webContents.capturePage({ x: Math.round(px), y: Math.round(py), width: 1, height: 1 })).toBitmap();
+      const b = (file ? nativeImage.createFromPath(file) : await w.webContents.capturePage({ x: Math.round(px), y: Math.round(py), width: 1, height: 1 })).toBitmap();
       return (0.2126 * b[2] + 0.7152 * b[1] + 0.0722 * b[0]) / 255;
-    }, [px, py]);
+    }, [px, py, MAC ? path.join(OUT, 'pixel.png') : '']));
     const enterFs = async () => {
       if (await isFs()) return;
       await clickIn('/fs.html?over', '#b');
