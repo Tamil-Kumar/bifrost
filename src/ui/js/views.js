@@ -773,7 +773,7 @@ export function leaveHtmlFullscreen() {
       requestAnimationFrame(() => resolve());
     }
     document.addEventListener('fullscreenchange', onChange);
-    timer = setTimeout(finish, 1200);
+    timer = setTimeout(finish, S.platform === 'darwin' ? 4000 : 1200);   // (a Mac's window slides out first)
     if (!document.fullscreenElement) finish();
   });
 }
