@@ -142,11 +142,11 @@ jobs:
   # The Mac: tools/release-mac.mjs on castlabs' Mac runtimes, for Apple silicon and Intel, signed for Widevine. Each is
   # installed from its .dmg and started on a Mac of its kind (here and in mac-intel): its window, a link and a file from
   # other apps, protected video. The release job publishes them; if one of the two doesn't pass, the release goes out
-  # without them.
+  # without them. (macos-15: GitHub has more of those free than of newer ones.)
   mac:
     needs: check
     if: needs.check.outputs.release == 'true'
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 75
     env:
       EVS_ACCOUNT_NAME: ${{ secrets.EVS_ACCOUNT_NAME }}
@@ -213,7 +213,9 @@ jobs:
 
   release:
     needs: [check, linux, mac, mac-intel]
-    if: ${{ !cancelled() && needs.check.outputs.release == 'true' }}
+    # (when no Mac came free, which GitHub gives up on after a while, it waits rather than go out without the Mac builds: Re-run
+    # failed jobs, in Actions)
+    if: ${{ !cancelled() && needs.check.outputs.release == 'true' && needs.mac.result != 'cancelled' && needs.mac-intel.result != 'cancelled' }}
     runs-on: windows-latest
     timeout-minutes: 60
     env:

@@ -859,7 +859,7 @@ and then for macOS (castlabs' signature has to be there first), a `.dmg` to inst
 `.zip` for updates each, plus `Bifrost-<v>-mac-app.zip` and the Mac part of latest.json. `tools/mac/smoke.mjs` installs the
 .dmg's Bifrost into Applications, starts it with a link and gives it another and a file, and `tools/drm-check.mjs` plays
 protected video in it; `mac-intel` does the same with the Intel build on an Intel Mac. If either fails, the release goes out
-without the Mac builds.
+without the Mac builds; when GitHub had no Mac free for them, it waits for "Re-run failed jobs" in Actions.
 
 On Linux, Bifrost puts itself in your app menu as it starts (~/.local/share/applications/bifrost.desktop,
 its icon in ~/.local/share/icons/hicolor; src/main/default-browser.js), pointing at the folder or AppImage
