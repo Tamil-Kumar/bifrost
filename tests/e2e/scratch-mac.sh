@@ -12,5 +12,6 @@ codesign -dvvv /Applications/Bifrost.app 2>&1 | head -30
 spctl -a -vv /Applications/Bifrost.app; echo "spctl $?"
 npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
+mkdir -p /tmp/keys && cp tests/e2e/scratch-keys.cjs /tmp/keys/main.js && echo '{"name":"keys","main":"main.js"}' > /tmp/keys/package.json && $ELECTRON /tmp/keys 2>&1 | grep keys
 cd tests/e2e && for s in scratch-mac.mjs; do node $s 2>&1 | tail -150; done
 true

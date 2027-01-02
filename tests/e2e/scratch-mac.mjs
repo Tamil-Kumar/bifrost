@@ -2,6 +2,7 @@ import { launch, startSite, sleep, xinput, OUT } from './lib.mjs';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 const say = (...a) => console.log('[mac]', ...a);
+const part = async (name, fn) => { if (process.env.PARTS && !process.env.PARTS.split(',').includes(name)) return; try { await fn(); } catch (e) { say('FAILED', name, String(e && e.stack || e).slice(0, 700)); } };
 const sc = (n) => { spawnSync('screencapture', ['-x', `${OUT}/${n}.png`]); };
 const x = xinput();
 say('modes', await x.cmd('modes'));
@@ -40,16 +41,26 @@ const keysAt = async (label, cx, cy) => {
   }
   say('keys', label, bad.length ? '\n   ' + bad.join('\n   ') : 'all ' + KEYS.length);
 };
-await keysAt('on a page', 800, 500);
+await part('back', async () => {
+  await t.main(({ webContents }) => { global.__nav = []; for (const w of webContents.getAllWebContents()) if (w.getType() === 'webview') w.on('did-start-navigation', (e) => global.__nav.push(e.url + ' ' + e.isSameDocument)); });
+  await x.click(800, 500); await sleep(300); await press(['c'], 'Left'); await sleep(600);
+  say('⌘← on a page', JSON.stringify(await t.main(() => [global.__nav, global.__cmds])), JSON.stringify(await ran()));
+  await go(site.url + '/box'); await sleep(1500);
+});
+await part('keys', () => keysAt('on a page', 800, 500));
+await go(site.url + '/box'); await sleep(1500);
 // writing in a page: the Mac's own editing keys
 const box = () => t.guest('/box', 'JSON.stringify([a.value, a.selectionStart, a.selectionEnd, document.activeElement.id])');
 await x.click(420, 130); await sleep(300);
+await part('editing', async () => {
 const edit = async (label, mods, k) => { await t.main(() => { global.__cmds = []; }); await press([...mods], k); await sleep(200); say('editing', label, await box(), JSON.stringify(await t.main(() => global.__cmds))); };
 await edit('⌘←', 'c', 'Left'); await edit('⌥→', 'a', 'Right'); await edit('⇧⌘→', 'sc', 'Right'); await edit('⌘X', 'c', 'x'); await edit('⌘V', 'c', 'v'); await edit('⌘V', 'c', 'v'); await edit('⌘Z', 'c', 'z'); await edit('⇧⌘Z', 'sc', 'z');
 await edit('⌘A', 'c', 'a'); await edit('⌘C', 'c', 'c'); await edit('⌘→', 'c', 'Right'); await edit('⌥⌫', 'a', 'BackSpace'); await edit('⌘⌫', 'c', 'BackSpace'); await edit('⌘←, at the start', 'c', 'Left');
 await keysAt('writing', 420, 130);
+});
 await hold(false); await ran();
 // the window's own boxes: the launcher
+await part('launcher', async () => {
 await press(['c'], 't'); await sleep(900); sc('02-launcher');
 for (const c of 'mars rover') await x.key(c === ' ' ? 'space' : c);
 await sleep(900); sc('03-launcher-typed');
@@ -57,10 +68,14 @@ const q = () => t.ui(() => { const i = document.querySelector('.launcher-layer i
 const inBox = async (label, mods, k) => { await ran(); await press([...mods], k); await sleep(250); say('launcher', label, JSON.stringify(await q()), JSON.stringify(await ran())); };
 await inBox('⌘←', 'c', 'Left'); await inBox('⌥→', 'a', 'Right'); await inBox('⌘A', 'c', 'a'); await inBox('⌘C', 'c', 'c'); await inBox('⌘→', 'c', 'Right'); await inBox('⌘V', 'c', 'v'); await inBox('⌘Z', 'c', 'z'); await inBox('⌃N', 'm', 'n'); await inBox('⌃P', 'm', 'p');
 await press([], 'Escape'); await sleep(200); await press([], 'Escape'); await sleep(500);
+});
 // the menu bar
+await part('menus', async () => {
 await x.click(700, 500); await sleep(300);
 for (const [n, mx] of [['bifrost', 60], ['file', 110], ['edit', 150], ['view', 195], ['history', 250], ['bookmarks', 325], ['tab', 390], ['tools', 430], ['window', 485], ['help', 540]]) { await x.cmd('move', mx, 12); await sleep(60); await x.cmd('down', 1); await x.cmd('up', 1); await sleep(700); sc('04-menu-' + n); await x.key('Escape'); await sleep(350); }
+});
 // no window open
+await part('nowindow', async () => {
 say('windows', await t.main(({ BrowserWindow }) => BrowserWindow.getAllWindows().length));
 await press(['c'], 't'); await sleep(600); await press([], 'Escape'); await sleep(300);
 await t.main(() => global.__require('./menubar').run('closeWindow')); await sleep(1500);
@@ -70,6 +85,7 @@ say('opened', JSON.stringify(await t.main(({ BrowserWindow }) => { const c = glo
 await t.main(() => global.__require('./menubar').run('closeWindow')); await sleep(1500);
 await t.main(({ app }) => app.emit('activate', {}, false)); await sleep(2500);
 say('dock', JSON.stringify(await t.main(() => global.__bifrost.registry.list().map((q) => q.tabs.map((a) => a.url)))));
+});
 say('log', t.logs.filter((l) => !/DevTools listening|Debugger/.test(l)).slice(-40).join('\n'));
 await t.close();
 
@@ -80,7 +96,7 @@ const LAY = {
   'horizontal': { tabLayout: 'horizontal' }, 'horizontal-autohide': { tabLayout: 'horizontal', topbarAutoHide: true }, 'compact': { compactToolbar: true }, 'compact-horizontal': { compactToolbar: true, tabLayout: 'horizontal' }, 'tall': { sizes: { toolbarHeight: 60 } }, 'low': { sizes: { toolbarHeight: 30 } },
   'systembar': { useSystemTitleBar: true }, 'compact-right': { compactToolbar: true, sidebarSide: 'right' },
 };
-for (const [n, ap] of Object.entries(LAY)) {
+for (const [n, ap] of Object.entries(LAY)) await part('layouts', async () => {
   const w = await launch({ profile: 'lay-' + n, width: 1100, height: 640, settings: { onboarding: { done: true }, appearance: ap } });
   const pr = await w.app.firstWindow().catch(() => null); void pr;
   await w.ui((u) => { const S = window.__wbTest.state, q = S.workspaces.find((z) => z.id === S.activeWorkspaceId), tb = S.tabs.find((z) => z.id === q.activeTabId); tb.wv.loadURL(u).catch(() => {}); }, site.url + '/index.html');
@@ -88,6 +104,6 @@ for (const [n, ap] of Object.entries(LAY)) {
   spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}.png`]);
   if (/autohide/.test(n)) { await x.move(600, 2); await sleep(900); spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}-top.png`]); await x.move(/right/.test(n) ? 1098 : 1, 300); await sleep(900); spawnSync('screencapture', ['-x', '-R', '0,0,1120,700', `${OUT}/lay-${n}-side.png`]); }
   await w.close();
-}
+});
 x.close(); site.stop();
 process.exit(0);
