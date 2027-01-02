@@ -1,6 +1,6 @@
 // Everyday browsing: video, full screen, PDFs, pop-ups, "Leave site?", permission prompts, find, zoom,
 // private windows, the link context menu, reordering tabs by dragging, copying the address.
-import { launch, startSite, reporter, assert, sleep, xinput } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, xinput, MAC } from './lib.mjs';
 
 const R = reporter('everyday');
 const html = (body, title = 'Test') => (req, res) => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(`<!doctype html><meta charset="utf-8"><title>${title}</title><body style="font:16px sans-serif;margin:30px">${body}</body>`); };
@@ -59,11 +59,10 @@ try {
   await R.step('a page can go full screen, and Esc brings it back', async () => {
     await open(site.url + '/fs.html'); await sleep(900);
     await clickIn('/fs.html', '#b');
-    await sleep(1200);
-    const inFs = await t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); return w.isFullScreen(); });
+    await until(() => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); return w.isFullScreen(); }), 4000, 'the window to go full screen');
+    await sleep(MAC ? 1500 : 900);   // (a Mac slides it in)
     const v = await view();
     const b = await t.bounds();
-    assert(inFs, 'the window didn’t go full screen');
     assert(v.w >= b.width - 2 && v.y <= 1, `the page doesn't fill the screen: ${JSON.stringify(v)} in ${JSON.stringify(b)}`);
     await x.key('Escape');
     await until(() => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); return !w.isFullScreen(); }), 5000, 'the window to leave full screen after Esc');

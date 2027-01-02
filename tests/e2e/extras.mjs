@@ -2,7 +2,7 @@
 // sponsors: each used as you would, with the real pointer and keyboard.
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, startSite, reporter, assert, sleep, xinput, ROOT } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, xinput, ROOT, MAC } from './lib.mjs';
 
 const R = reporter('extras');
 const page = (title, body, head = '') => (req, res) => { res.writeHead(200, { 'content-type': 'text/html' }); res.end(`<!doctype html><title>${title}</title>${head}<body style="font:18px sans-serif;margin:40px;background:#fff;color:#222">${body}`); };
@@ -426,7 +426,7 @@ try {
     assert(s.tabs.map((x) => x.url).join() === 'article.html,a.html,b.html' && s.tabs[1].split && s.tabs[2].split && /a\.html$/.test(s.at), 'what it opened: ' + JSON.stringify(s));
     assert(await bar() === !bar0, 'its command didn’t run');
     // Again, from the launcher, by name, from another space: the same pages.
-    await press('1', ['Alt_L']); await sleep(500);
+    await press('1', [MAC ? 'Mac_Control' : 'Alt_L']); await sleep(500);
     assert((await st()).space !== 'Rounds', 'still in its space');
     await press('t', ['Control_L']); await sleep(500);
     for (const k of 'debate') await x.key(k);

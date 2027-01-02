@@ -105,15 +105,31 @@ export function xinput() {
   });
   const cmd = (...a) => new Promise((resolve) => { waiting.push(resolve); proc.stdin.write(a.join(' ') + '\n'); });
   const move = async (x, y) => { if (whereNow) Object.assign(origin, await whereNow().catch(() => origin)); return cmd('move', Math.round(x + origin.x), Math.round(y + origin.y)); };
+  // On a Mac some shortcuts are others (shared/defaults.js, MAC_KEYS): Alt+Shift with a letter is Control+Shift there, Alt
+  // with an arrow Command, and Ctrl+Tab has the Control key itself. What's held is let go for the one it is there.
+  const held = new Map();   // (the key a test holds, and the one that's down for it)
+  const other = (k) => (held.has('Alt_L') && held.has('Shift_L') && /^[a-z]$/.test(k) ? ['Alt_L', 'Mac_Control'] : held.has('Alt_L') && /^(Left|Right)$/.test(k) ? ['Alt_L', 'Control_L']
+    : held.has('Control_L') && k === 'Tab' ? ['Control_L', 'Mac_Control'] : null);
+  const press = async (how, k) => {
+    if (!MAC) return cmd(how, k);
+    if (/_L$/.test(k)) {
+      const down = held.get(k) || k;
+      if (how === 'keyup') held.delete(k); else held.set(k, k);
+      return cmd(how, down);
+    }
+    const s = other(k);
+    if (s && held.get(s[0]) !== s[1]) { await cmd('keyup', held.get(s[0])); held.set(...s); await cmd('keydown', s[1]); }
+    return cmd(how, k);
+  };
   return {
     cmd, move,
     down: (b = 1) => cmd('down', b),
     up: (b = 1) => cmd('up', b),
     async click(x, y, b = 1) { if (x != null) await move(x, y); await sleep(40); await cmd('down', b); await sleep(30); return cmd('up', b); },
     wheel: (dir = 'down', n = 1) => cmd('wheel', dir, n),
-    key: (keysym) => cmd('key', keysym),
-    keyDown: (keysym) => cmd('keydown', keysym),
-    keyUp: (keysym) => cmd('keyup', keysym),
+    key: (keysym) => press('key', keysym),
+    keyDown: (keysym) => press('keydown', keysym),
+    keyUp: (keysym) => press('keyup', keysym),
     pos: () => cmd('pos').then((s) => s.split(' ').map(Number)).then(([x, y]) => [x - origin.x, y - origin.y]),
     // (how many of the pointer's pixels show: 0 when it's hidden)
     cursor: () => cmd('cursor').then(Number),
