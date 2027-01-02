@@ -299,8 +299,6 @@ try {
   await R.step('the downloads box: its close button closes it (opened by itself, kept until closed, or from its button); one that opens under a resting pointer goes on time, even when the pointer then goes back to the page; the pointer moved onto it holds it, and its time starts over when it leaves', async () => {
     const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let last; while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(100); } throw new Error('timed out waiting for ' + label + ' (last: ' + JSON.stringify(last) + ')'); };
     const box = () => t.ui(() => { const p = document.querySelector('.dl-popover'); if (!p) return null; const r = p.getBoundingClientRect(), c = p.querySelector('.dl-close').getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, close: { x: Math.round(c.x + c.width / 2), y: Math.round(c.y + c.height / 2) } }; });
-    // (the window's content is at the screen's top left)
-    const screenOf = () => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => !x.isDestroyed() && x.webContents.getURL().startsWith('bifrost://ui')); const b = w.getContentBounds(); return { x: b.x, y: b.y }; });
     const shownFor = async (ms) => { const end = Date.now() + 3 * ms; while (Date.now() < end) { if (!(await box())) return false; await sleep(100); } return true; };
     const gone = async (ms) => { const end = Date.now() + 3 * ms; while (Date.now() < end) { if (!(await box())) return true; await sleep(100); } return false; };
     // (the tab on screen: other tabs have the same page)
@@ -312,7 +310,7 @@ try {
       await set('downloads.showOnStart', true);
       await clickTab('/b.html');
       shown = await t.ui(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); return S.tabs.find((y) => y.id === ws.activeTabId).wcId; });
-      const win = await screenOf();
+      const win = await t.bounds();   // (the window's content is at the screen's top left)
       // Kept until closed: its close button.
       await set('downloads.showOnStartFor', 61);
       await x.move(30, 700);
@@ -947,7 +945,7 @@ try {
       await sleep(700);
       await x.keyDown('Shift_L'); await x.key('Return'); await x.keyUp('Shift_L'); await sleep(1000);
       assert(await tabCount() === n && /wide\.html/.test(await activeUrl()), 'Ctrl+T, Shift+Enter (this tab): ' + await activeUrl() + ', ' + (await tabCount()) + ' tabs');
-      assert(ctHints[0] === '↵New tab' && ctHints[1] === 'Shift+↵This tab', 'the hints after Ctrl+T: ' + JSON.stringify(ctHints));
+      assert(ctHints[0] === '↵New tab' && ctHints[1] === (MAC ? '⇧+↵This tab' : 'Shift+↵This tab'), 'the hints after Ctrl+T: ' + JSON.stringify(ctHints));
       await t.ui(() => window.__wbTest.command('back'));
       await backTo('/a.html');
       // Editing the page's address (Ctrl+L without an address bar): Enter goes there, in this tab.

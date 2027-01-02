@@ -70,6 +70,8 @@ try {
     assert(v.w >= b.width - 2 && v.y <= 1, `the page doesn't fill the screen: ${JSON.stringify(v)} in ${JSON.stringify(b)}`);
     await x.key('Escape');
     await until(() => t.main(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows().find((x) => x.webContents.getURL().startsWith('bifrost://ui')); return !w.isFullScreen(); }), 5000, 'the window to leave full screen after Esc');
+    // (a Mac's window slides out, and its pages are out once it is)
+    if (MAC) await until(() => t.guest('/fs.html', '!document.fullscreenElement'), 3000, 'the page to be out of full screen too');
     assert(!(await t.guest('/fs.html', '!!document.fullscreenElement')), 'the page still thinks it’s full screen');
     await until(async () => { const v = await view(); return v.x > 100 && v.y > 30; }, 4000, 'the window’s layout to come back');
     await sleep(500);
@@ -185,6 +187,7 @@ try {
     await until(async () => { const v = await view(); return v.x > 100 && v.y > 30; }, 4000, 'the layout to come back');
     const first = await t.ui(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const list = S.tabs.filter((tb) => tb.workspaceId === ws.id); return list[0].id === ws.activeTabId; });
     assert(first, 'Ctrl+1 didn’t switch to the first tab');
+    if (MAC) await until(() => t.guest('/fs.html?over', '!document.fullscreenElement'), 3000, 'the page to be out of full screen too');
     assert(!(await t.guest('/fs.html?over', '!!document.fullscreenElement')), 'the page is still full screen');
     await sleep(300);
   });
