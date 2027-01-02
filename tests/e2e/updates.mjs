@@ -6,8 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { launch, startSite, reporter, assert, sleep, ROOT } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, ROOT, MAC } from './lib.mjs';
 
 const require = createRequire(import.meta.url);
 const { writeZip } = require(path.join(ROOT, 'tools', 'assemble.cjs'));
@@ -308,7 +309,14 @@ try {
   fs.mkdirSync(macDir, { recursive: true });
   fs.writeFileSync(path.join(macDir, 'package.json'), JSON.stringify({ version: NEXT, engines: { electron: RUNTIME } }));
   const macOwn = zip(macDir, path.join(rel, `Bifrost-${NEXT}-mac-app.zip`));
-  const macWhole = zip(path.dirname(macApp(path.join(TMP, 'mac-whole', 'Bifrost.app'), NEXT)), path.join(rel, `Bifrost-${NEXT}-mac-${ARCH}.zip`));
+  const macWhole = path.join(rel, `Bifrost-${NEXT}-mac-${ARCH}.zip`), whole = macApp(path.join(TMP, 'mac-whole', 'Bifrost.app'), NEXT);
+  if (MAC) {   // (unpacked by macOS's own ditto there, and its signature looked at: a program that does nothing, signed)
+    fs.mkdirSync(path.join(whole, 'Contents', 'MacOS'));
+    fs.copyFileSync('/usr/bin/true', path.join(whole, 'Contents', 'MacOS', 'Bifrost'));
+    fs.writeFileSync(path.join(whole, 'Contents', 'Info.plist'), '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Bifrost</string><key>CFBundleIdentifier</key><string>browser.bifrost.test</string></dict></plist>');
+    execFileSync('/usr/bin/codesign', ['--force', '-s', '-', whole]);
+    execFileSync('/usr/bin/ditto', ['-c', '-k', '--keepParent', whole, macWhole]);
+  } else zip(path.dirname(whole), macWhole);
   const macEnv = { BIFROST_UPDATE_LAYOUT: 'mac', BIFROST_UPDATE_BUILD: bundle, BIFROST_UPDATE_FILES: macFiles };
   const macFeed = (o) => ({ version: NEXT, runtime: RUNTIME, macApp: asset(macOwn), ['mac-' + ARCH]: { zip: asset(macWhole) }, ...o });
   // (macOS's own "open", which starts it again, by a stand-in)

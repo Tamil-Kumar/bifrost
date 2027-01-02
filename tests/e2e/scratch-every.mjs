@@ -8,7 +8,7 @@ const site = await startSite(undefined, { routes: {
 } });
 const t = await launch({ profile: 'every', args: [site.url + '/a.html'] });
 const x = xinput(); await sleep(1500);
-const open = (url) => t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url, background: false }), url);
+const open = async (url) => { await t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url, background: false }), url); for (let i = 0; i < 40; i++) { await sleep(150); if (await t.guest(url.replace(/^.*?:\d+/, ''), 'document.readyState === "complete"').catch(() => false)) break; } await sleep(500); };
 const view = () => t.ui(() => { const w = [...document.querySelectorAll('#views webview')].find((e) => e.getBoundingClientRect().width > 50 && getComputedStyle(e).visibility !== 'hidden'); const r = w.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; });
 const look = (what) => t.main(({ BrowserWindow, screen }, what) => { const all = BrowserWindow.getAllWindows(); const w = all.find((q) => q.webContents.getURL().startsWith('bifrost://ui')); const f = BrowserWindow.getFocusedWindow(); return [what, JSON.stringify(w.getBounds()), 'focused', f && f.id, 'of', all.map((q) => q.id + ' ' + q.webContents.getURL().slice(0, 40) + (q.isVisible() ? '' : ' hidden')).join(', '), 'full', w.isFullScreen(), 'pointer', JSON.stringify(screen.getCursorScreenPoint())].join(' '); }, what);
 await t.ui(() => { window.__d = []; for (const k of ['mousedown', 'mouseup', 'click']) addEventListener(k, (e) => window.__d.push([k, e.clientX, e.clientY, e.target.tagName + '.' + e.target.className]), true); });

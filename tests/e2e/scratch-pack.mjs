@@ -82,11 +82,11 @@ await part('notify', async () => {
 });
 // opened from somewhere else: it offers to move to Applications
 await part('move', async () => {
-  sh('mkdir -p /tmp/vol && rm -rf /tmp/vol/*; ditto /Applications/Bifrost.app /tmp/vol/Bifrost.app; hdiutil create -quiet -ov -srcfolder /tmp/vol -volname Bifrost -format UDZO /tmp/t.dmg; rm -rf /tmp/vol');
+  sh('ditto /Applications/Bifrost.app /tmp/keep/Bifrost.app; mkdir -p /tmp/vol && rm -rf /tmp/vol/*; ditto /Applications/Bifrost.app /tmp/vol/Bifrost.app; hdiutil create -quiet -ov -srcfolder /tmp/vol -volname Bifrost -format UDZO /tmp/t.dmg; rm -rf /tmp/vol');
   for (const from of ['/tmp/elsewhere', '/Volumes/Bifrost', process.env.HOME + '/Downloads']) {
-    if (from.startsWith('/Volumes')) say(sh('hdiutil attach -quiet /tmp/t.dmg; ls /Volumes/Bifrost')); else sh(`mkdir -p ${from}; ditto /Applications/Bifrost.app ${from}/Bifrost.app`);
+    if (from.startsWith('/Volumes')) say(sh('hdiutil attach -quiet /tmp/t.dmg; ls /Volumes/Bifrost')); else sh(`mkdir -p ${from}; ditto /tmp/keep/Bifrost.app ${from}/Bifrost.app`);
     sh('rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"');
-    sh(`open ${from}/Bifrost.app`); await sleep(6000); sc('m1-asked'); say('asked', sh('pgrep -fl "MacOS/Bifrost$" ; ls -d /Applications/Bifrost.app'));
+    sh(`open ${from}/Bifrost.app`); await sleep(from.startsWith('/Volumes') ? 20000 : 8000); sc('m1-asked'); say('asked', sh('pgrep -fl "MacOS/Bifrost$" ; ls -d /Applications/Bifrost.app'));
     await x.cmd('move', 960, 423); await sleep(100); await x.cmd('down', 1); await sleep(40); await x.cmd('up', 1);
     for (let i = 0; i < 30; i++) { await sleep(500); const q = sh('pgrep -fl "MacOS/Bifrost$"; ls -d /Applications/Bifrost.app ' + from + '/Bifrost.app 2>/dev/null').replace(/\s+/g, ' '); if (i % 4 === 0 || /\d+ \/Applications/.test(q)) say('  ', i * 500 + 500, 'ms', q); if (/\d+ \/Applications/.test(q)) break; }
     await sleep(3000); sc('m2-moved');
