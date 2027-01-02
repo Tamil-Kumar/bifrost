@@ -16,7 +16,7 @@ async function start(name) {
   const log = fs.openSync(`${OUT}/lldb-${name}.log`, 'w');
   const p = process.env.LLDB ? spawn('lldb', ['--batch', '-o', 'process handle SIGPIPE -n false -p true -s false', '-o', 'process launch', '-k', 'thread backtrace -c 60', '-k', 'register read', '-k', 'quit', '--', ELECTRON, ...args], { env, stdio: ['ignore', log, log] }) : spawn(ELECTRON, args, { env, stdio: ['ignore', log, log] });
   p.on('exit', (c, s) => { gone = [c, s]; });
-  let ws; for (let i = 0; i < 60 && !ws; i++) { await sleep(300); try { ws = (await (await fetch(`http://127.0.0.1:${port}/json`)).json())[0].webSocketDebuggerUrl; } catch { /* soon */ } }
+  let ws; for (let i = 0; i < (process.env.LLDB ? 400 : 60) && !ws; i++) { await sleep(300); try { ws = (await (await fetch(`http://127.0.0.1:${port}/json`)).json())[0].webSocketDebuggerUrl; } catch { /* soon */ } }
   const s = new WebSocket(ws); await new Promise((r) => { s.onopen = r; });
   let id = 0; const wait = new Map(); s.onmessage = (m) => { const d = JSON.parse(m.data); if (wait.has(d.id)) { wait.get(d.id)(d.result); wait.delete(d.id); } };
   const ev = async (expression) => { if (gone) return 'GONE'; const r = await Promise.race([new Promise((res) => { wait.set(++id, res); s.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression: `(async () => { const { webContents, BrowserWindow, app } = global.__require('electron'); ${expression} })()`, awaitPromise: true, returnByValue: true } })); }), sleep(8000).then(() => null)]); return !r ? (gone ? 'GONE ' + gone : 'no answer') : r.exceptionDetails ? 'ERR ' + (r.exceptionDetails.exception || {}).description : r.result.value; };
@@ -32,7 +32,7 @@ for (const [name, wait, mods, key] of (process.env.LLDB ? [['Esc', 3500, [], 'Es
   await x.cmd('move', 700, 400 + OY); await sleep(60); await x.cmd('down', 1); await sleep(30); await x.cmd('up', 1); await sleep(wait);
   const before = await state(b); if (name === 'Esc') sc('full-in'); await press(mods, key); await sleep(400); const soon = await state(b); await sleep(2500); say(name.padEnd(9), 'in', before, 'then', soon, 'later', await state(b), b.gone() ? 'GONE ' + b.gone() : '');
   if (name === 'Esc') sc('full-out');
-  if (MACOS) { const pid = spawnSync('/bin/sh', ['-c', `pgrep -f "^${ELECTRON}.*rawfull" | head -1`], { encoding: 'utf8' }).stdout.trim(); if (pid && String(await state(b)).startsWith('no')) say(spawnSync('/bin/sh', ['-c', `sample ${pid} 1 2>/dev/null | sed -n '/Call graph/,/Thread_.*:/p' | cut -c1-260 | tail -n +2 | head -90`], { encoding: 'utf8' }).stdout); }
+  if (MACOS && String(await state(b)).startsWith('no')) { const pid = spawnSync('/bin/sh', ['-c', `pgrep -f "^${ELECTRON} .*rawfull" | head -1`], { encoding: 'utf8' }).stdout.trim(); say('hung, pid', pid); spawnSync('/bin/sh', ['-c', `sample ${pid} 1 -file ${OUT}/sample-${name.replace(/\W+/g, '')}.txt`]); }
   await b.close();
 }
 x.close(); site.stop(); process.exit(0);

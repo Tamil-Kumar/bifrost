@@ -14,5 +14,4 @@ for q in $1; do
   echo "== $s $only"; (ONLY="$only" node $s.mjs > /tmp/out/$s.log 2>&1 & p=$!; (sleep 1500; kill $p 2>/dev/null) & wait $p);
   grep -v "SharedImage\|MaxListeners\|TASK_CATEGORY\|TASK_SUPPRESSION" /tmp/out/$s.log | tail -150
 done
-if [ -n "$LLDB_TOO" ] || echo "$1" | grep -q rawfull; then LLDB=1 node scratch-rawfull.mjs 2>&1 | tail -20; cat /tmp/out/lldb-rawfull-Esc.log | tail -150; fi
 sleep 8; ls -la ~/Library/Logs/DiagnosticReports /Library/Logs/DiagnosticReports 2>&1 | tail -20; cp -r ~/Library/Logs/DiagnosticReports /tmp/out/reports 2>/dev/null; cp -r /Library/Logs/DiagnosticReports /tmp/out/reports-all 2>/dev/null; true
