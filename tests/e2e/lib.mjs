@@ -26,6 +26,7 @@ export const ELECTRON = process.env.ELECTRON || '/home/claude/cache/electron-lin
 export const OUT = process.env.OUT || '/home/claude/bf-test/shots';
 export const PROFILES = process.env.PROFILES || '/home/claude/bf-test/profiles';
 fs.mkdirSync(OUT, { recursive: true });
+fs.mkdirSync(PROFILES, { recursive: true });
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const MAC = process.platform === 'darwin';
 // Where the window is on the screen: the tests count from its corner. (A Mac's menu bar is above it.)

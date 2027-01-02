@@ -4,7 +4,7 @@ mkdir -p ~/cache; [ -f "$Z" ] || curl -sSfL --retry 3 -o "$Z" "https://github.co
 unzip -q -o "$Z" -d /tmp/el
 clang -O2 -framework ApplicationServices -o /tmp/macinput tests/e2e/tools/macinput.c
 clang -O2 -fobjc-arc -framework AppKit -o assets/bin/touchpad-mac tools/mac/touchpad.m
-(echo mode 1920 1080; sleep 1) | /tmp/macinput
+echo mode 1920 1080 | /tmp/macinput; system_profiler SPDisplaysDataType | grep -i resolution
 npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 cd tests/e2e

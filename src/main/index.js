@@ -108,6 +108,7 @@ function start() {
     // pages (bifrost://), and the session its pages will be in.
     const db = require('./db').open(profile.dir);
     ctx.db = db;
+    if (process.platform === 'darwin' && require('./default-browser').moveToApplications()) return;
     timing.mark('db');
     ctx.registry = require('./registry');
     const { SessionStore } = require('./session-store');

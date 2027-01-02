@@ -2,20 +2,24 @@
      move X Y, down B, up B, wheel DIR N, key K, keydown K, keyup K, pos, cursor
    Names of keys are X's, as the tests have them. Control_L is the Command key: what it does elsewhere, Command does on a
    Mac. The Control key itself is Mac_Control.
+   (A press where the last one was, soon after it, is a double click: on a Mac whoever sends one has to say so.)
    Beyond xinput.py's:
-     clicks N                            the next presses are an Nth click (2: a double click)
-     modes, mode W H                     the sizes the screen can be, and making it one of them
+     modes, mode W H                     the sizes the screen can be, and making it one of them, until you log out
      pad PHASE MOMENTUM DX DY            one step of two fingers on a touchpad. PHASE: none, began, changed, ended;
                                          MOMENTUM (the coasting macOS adds once they lift): none, began, changed, ended
    clang -O2 -framework ApplicationServices -o macinput macinput.c */
 #include <ApplicationServices/ApplicationServices.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 static CGEventSourceRef src;
 static CGEventFlags held;
-static int button = -1, clicks = 1;
+static int button = -1, clicks = 1, lastButton = -1;
+static CGPoint at, pressed;   /* where the pointer was sent, and where the last press was */
+static int sent;
+static CFAbsoluteTime when;
 
 struct name { const char *n; int code; CGEventFlags flag; };
 static const struct name NAMES[] = {
@@ -48,6 +52,7 @@ static int press(const char *k, int down) {
   return 1;
 }
 static CGPoint where(void) { CGEventRef e = CGEventCreate(NULL); CGPoint p = CGEventGetLocation(e); CFRelease(e); return p; }
+static CGPoint here(void) { return sent ? at : where(); }   /* (the system's own idea of it can be a moment behind) */
 static void mouse(CGPoint p, int b, int what) {   /* what: 0 moved, 1 down, 2 up */
   CGMouseButton mb = b == 3 ? kCGMouseButtonRight : b == 2 ? kCGMouseButtonCenter : b > 3 ? (CGMouseButton)(b - 5) : kCGMouseButtonLeft;
   CGEventType t = what == 0 ? (button < 0 ? kCGEventMouseMoved : button == 1 ? kCGEventLeftMouseDragged : button == 3 ? kCGEventRightMouseDragged : kCGEventOtherMouseDragged)
@@ -70,7 +75,11 @@ static int mode(size_t w, size_t h) {   /* (0 0: says them all) */
   for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
     CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(all, i);
     if (!w) printf("%zux%zu ", CGDisplayModeGetWidth(m), CGDisplayModeGetHeight(m));
-    else if (CGDisplayModeGetWidth(m) == w && CGDisplayModeGetHeight(m) == h) { ok = CGDisplaySetDisplayMode(CGMainDisplayID(), m, NULL) == kCGErrorSuccess; if (ok) break; }
+    else if (CGDisplayModeGetWidth(m) == w && CGDisplayModeGetHeight(m) == h) {
+      CGDisplayConfigRef c;
+      ok = CGBeginDisplayConfiguration(&c) == kCGErrorSuccess && CGConfigureDisplayWithDisplayMode(c, CGMainDisplayID(), m, NULL) == kCGErrorSuccess && CGCompleteDisplayConfiguration(c, kCGConfigureForSession) == kCGErrorSuccess;
+      if (ok) break;
+    }
   }
   if (all) CFRelease(all);
   return ok;
@@ -84,10 +93,16 @@ int main(void) {
     memset(a, 0, sizeof a);
     sscanf(line, "%63s %63s %63s %63s %63s", a[0], a[1], a[2], a[3], a[4]);
     const char *out = "ok";
-    if (!strcmp(a[0], "move")) { CGPoint p = CGPointMake(atof(a[1]), atof(a[2])); mouse(p, button < 0 ? 1 : button, 0); }
-    else if (!strcmp(a[0], "down")) { button = atoi(a[1]); mouse(where(), button, 1); }
-    else if (!strcmp(a[0], "up")) { int b = atoi(a[1]); mouse(where(), b, 2); button = -1; clicks = 1; }
-    else if (!strcmp(a[0], "clicks")) clicks = atoi(a[1]);
+    if (!strcmp(a[0], "move")) { at = CGPointMake(atof(a[1]), atof(a[2])); sent = 1; mouse(at, button < 0 ? 1 : button, 0); }
+    else if (!strcmp(a[0], "down")) {
+      CGPoint p = here();
+      CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+      button = atoi(a[1]);
+      clicks = button == lastButton && now - when < 0.45 && fabs(p.x - pressed.x) < 5 && fabs(p.y - pressed.y) < 5 ? clicks + 1 : 1;
+      lastButton = button; pressed = p; when = now;
+      mouse(p, button, 1);
+    }
+    else if (!strcmp(a[0], "up")) { int b = atoi(a[1]); mouse(here(), b, 2); button = -1; }
     else if (!strcmp(a[0], "wheel")) {
       int n = a[2][0] ? atoi(a[2]) : 1, y = !strcmp(a[1], "up") ? 1 : !strcmp(a[1], "down") ? -1 : 0, x = !strcmp(a[1], "left") ? 1 : !strcmp(a[1], "right") ? -1 : 0;
       for (int i = 0; i < n; i++) { CGEventRef e = CGEventCreateScrollWheelEvent(src, kCGScrollEventUnitLine, 2, y * 3, x * 3); CGEventSetFlags(e, held); post(e); }

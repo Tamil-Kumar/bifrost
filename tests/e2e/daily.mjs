@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { launch, startSite, reporter, assert, sleep, ELECTRON, ROOT } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, ELECTRON, ROOT, PROFILES } from './lib.mjs';
 
 // A small site of our own for this suite.
-const DIR = '/home/claude/bf-test/daily-site';
+const DIR = path.join(PROFILES, '..', 'daily-site');
 fs.rmSync(DIR, { recursive: true, force: true });
 fs.mkdirSync(DIR, { recursive: true });
 const page = (title, body) => `<!doctype html><meta charset="utf-8"><title>${title}</title><body>${body}</body>`;
@@ -47,8 +47,8 @@ const slow = (req, res, url) => {
   req.on('close', () => clearInterval(timer));
 };
 const site = await startSite(DIR, { routes: { '/slow.bin': slow } });
-const PROFILE = '/home/claude/bf-test/profiles/daily';
-const DOWNLOADS = '/home/claude/bf-test/daily-downloads';
+const PROFILE = path.join(PROFILES, 'daily');
+const DOWNLOADS = path.join(PROFILES, '..', 'daily-downloads');
 fs.rmSync(DOWNLOADS, { recursive: true, force: true });
 fs.mkdirSync(DOWNLOADS, { recursive: true });
 const R = reporter('daily');

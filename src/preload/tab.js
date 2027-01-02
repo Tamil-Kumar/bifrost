@@ -54,6 +54,10 @@ if (isInternal && isTop) {
   });
 }
 
+// A Mac: two fingers apart on the touchpad zoom into the page where they are, as in any browser there (Electron leaves that
+// off; Windows' touchpads say Ctrl and the wheel for it, which makes the whole page bigger: main/guests.js).
+if (isTop && process.platform === 'darwin') { try { webFrame.setVisualZoomLevelLimits(1, 5); } catch { /* without it */ } }
+
 // The tab's user agent changes with the site, but only takes effect from the next page; this page gets
 // the right one here, before any of its scripts run (so it matches what its request sent).
 if (isTop && /^https?:$/.test(location.protocol)) {

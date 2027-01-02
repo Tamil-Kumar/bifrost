@@ -72,4 +72,18 @@ await part('updates', async () => {
   t = await launch({ profile: 'up', fresh: false, env, settings: { onboarding: { done: true } } }); await sleep(1500);
   say('5', JSON.stringify(await info(t)), fs.existsSync(files) ? fs.readdirSync(files).join() : 'none'); await t.close(); web.stop();
 });
+// what comes of a notification
+await part('notify', async () => {
+  sh(`osascript -e 'display notification "from the system" with title "A test"'`); await sleep(1200); sc('n0-osascript');
+  const t = await launch({ profile: 'notify', width: 900, height: 600, env: { ELECTRON_DEBUG_NOTIFICATIONS: '1' }, settings: { onboarding: { done: true } } });
+  await t.main(({ Notification }) => { global.__n = []; const n = new Notification({ title: 'Bifrost test', body: 'a notification' }); for (const k of ['show', 'failed', 'click', 'close']) n.on(k, (e, m) => global.__n.push([k, String(m || '')])); n.show(); global.__keep = n; });
+  for (const i of [1, 2, 3]) { await sleep(1000); sc('n' + i); }
+  say('notification', JSON.stringify(await t.main(() => global.__n)), t.logs.filter((l) => /otification/.test(l)).slice(-12).join('\n')); await t.close();
+});
+// opened from somewhere else: it offers to move to Applications
+await part('move', async () => {
+  sh('mkdir -p /tmp/elsewhere; ditto /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; rm -rf /Applications/Bifrost.app; rm -rf "$HOME/Library/Application Support/Bifrost"'); say('open', sh('open /tmp/elsewhere/Bifrost.app')); await sleep(7000); sc('m1-asked');
+  await x.key('Return'); await sleep(9000); sc('m2-moved'); say('now', sh('ls -d /Applications/Bifrost.app /tmp/elsewhere/Bifrost.app; pgrep -fl "Bifrost.app/Contents/MacOS/Bifrost"'));
+  sh('pkill -f "Bifrost.app/Contents/MacOS/Bifrost"');
+});
 x.close(); site.stop(); process.exit(0);

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 const say = (...a) => console.log('[raw]', ...a);
 const sc = (n) => { spawnSync('screencapture', ['-x', `${OUT}/${n}.png`]); };
 const MACOS = process.platform === 'darwin';
-const site = await startSite(undefined, { routes: { '/box': (q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Box</title><body style="font:16px sans-serif"><textarea id=a rows=6 cols=60>one two three four</textarea><p>words on the page'); } } });
+const site = await startSite(undefined, { routes: { '/box': (q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Box</title><body style="font:16px sans-serif"><textarea id=a rows=6 cols=60>one two three four</textarea><p>words on the page'); }, '/links': (q, r) => { r.setHeader('content-type', 'text/html'); r.end('<title>Links</title><body style="margin:0"><a href="/box?from" style="display:block;height:400px;background:#dde">a link</a>'); } } });
 const x = xinput(), OY = MACOS ? 31 : 0;
 const click = async (a, b) => { await x.cmd('move', a, b + OY); await sleep(40); await x.cmd('down', 1); await sleep(30); await x.cmd('up', 1); };
 async function start(name, settings = {}) {
@@ -61,4 +61,21 @@ await all('writing in a page', async () => { await click(420, 130); await sleep(
 // Command-Q where a page takes every key
 await b.guest('/box', 'addEventListener("keydown", (e) => e.preventDefault(), true), 1'); await click(800, 500); await sleep(300); await got(); await press(['c'], 'k'); await sleep(250); say('⌘K, a page that takes it', JSON.stringify(await got())); await press(['c'], 't'); await sleep(250); say('⌘T, all the same', JSON.stringify(await got()));
 let alive = true; await b.ev(`app.on('will-quit', () => { global.__quitting = 1; })`); await press(['c'], 'q'); await sleep(2500); try { await Promise.race([b.ev('return 1'), sleep(1500).then(() => { throw new Error('gone'); })]); } catch { alive = false; } say('⌘Q, a page that takes every key:', alive ? 'still there' : 'quit');
+// the mouse and the touchpad in pages
+const n = await start('raw2');
+await n.ev(`global.__bifrost.registry.lastFocused().send('open-url', { url: '${site.url}/links', background: false })`); await sleep(2200);
+const tabsNow = () => n.ui(`(() => { const S = window.__wbTest.state, w = S.workspaces.find((q) => q.id === S.activeWorkspaceId); return JSON.stringify([S.tabs.map((t) => t.url.replace(/^.*:\\d+/, '')), S.tabs.findIndex((t) => t.id === w.activeTabId), !!document.querySelector('.menu-layer')]); })()`);
+say('tabs', await tabsNow());
+await x.keyDown('Control_L'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Control_L'); await sleep(900); say('⌘-click', await tabsNow());
+await x.keyDown('Control_L'); await x.keyDown('Shift_L'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Shift_L'); await x.keyUp('Control_L'); await sleep(900); say('⇧⌘-click', await tabsNow());
+await n.ui(`window.__wbTest.command('tab2')`); await sleep(500);
+await x.cmd('move', 500, 300 + OY); await x.cmd('down', 2); await x.cmd('up', 2); await sleep(900); say('the wheel pressed on it', await tabsNow());
+await n.ui(`window.__wbTest.command('tab2')`); await sleep(500);
+await x.keyDown('Mac_Control'); await sleep(40); await click(500, 300); await sleep(60); await x.keyUp('Mac_Control'); await sleep(700); say('⌃-click', await tabsNow()); sc('raw-menu'); await x.key('Escape'); await sleep(400);
+await x.cmd('move', 520, 300 + OY); await x.cmd('down', 3); await x.cmd('up', 3); await sleep(700); say('a right click', await tabsNow()); await x.key('Escape'); await sleep(400);
+await click(500, 300); await sleep(1500); say('a click on it', await tabsNow());
+await x.cmd('move', 500, 500 + OY); await x.cmd('down', 8); await x.cmd('up', 8); await sleep(1200); say('the mouse’s Back button', await tabsNow());
+await x.cmd('down', 9); await x.cmd('up', 9); await sleep(1200); say('its Forward button', await tabsNow());
+say('two fingers apart', JSON.stringify(await n.ev(`const g = webContents.getAllWebContents().find((w) => w.getType() === 'webview' && w.getURL().includes('${site.url}')); g.debugger.attach('1.3'); const before = await g.executeJavaScript('visualViewport.scale'); await g.debugger.sendCommand('Input.synthesizePinchGesture', { x: 300, y: 300, scaleFactor: 2, gestureSourceType: 'touch' }); const after = await g.executeJavaScript('visualViewport.scale'); g.debugger.detach(); return [before, after];`)));
+await n.close();
 x.close(); site.stop(); process.exit(0);

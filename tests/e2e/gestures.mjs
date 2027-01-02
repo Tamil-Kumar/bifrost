@@ -8,11 +8,11 @@
 // wiring with the browser's own events, and with a stand-in for the touchpad watcher.
 import fs from 'node:fs';
 import path from 'node:path';
-import { launch, startSite, reporter, assert, sleep, ROOT } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, ROOT, PROFILES } from './lib.mjs';
 
 const site = await startSite();
-const CTL = '/home/claude/bf-test/profiles/gestures-touchpad.ctl';
-const t = await launch({ profile: '/home/claude/bf-test/profiles/gestures', args: [site.url + '/index.html?G'], env: { BIFROST_TEST: '1', BIFROST_TOUCHPAD: path.join(ROOT, 'tests', 'fixtures', 'touchpad-standin.mjs'), BIFROST_TOUCHPAD_CTL: CTL } });
+const CTL = path.join(PROFILES, 'gestures-touchpad.ctl');
+const t = await launch({ profile: 'gestures', args: [site.url + '/index.html?G'], env: { BIFROST_TEST: '1', BIFROST_TOUCHPAD: path.join(ROOT, 'tests', 'fixtures', 'touchpad-standin.mjs'), BIFROST_TOUCHPAD_CTL: CTL } });
 const R = reporter('gestures');
 const setSetting = (p, v) => t.main((_, [p, v]) => global.__bifrost.settings.set(p, v), [p, v]);
 const tab = () => t.ui(() => { const S = window.__wbTest.state; const ws = S.workspaces.find((w) => w.id === S.activeWorkspaceId); const x = S.tabs.find((y) => y.id === ws.activeTabId); return { url: x.url, wcId: x.wcId, back: !!x.canGoBack, fwd: !!x.canGoForward }; });

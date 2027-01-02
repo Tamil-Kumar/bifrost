@@ -100,5 +100,24 @@ check('local HTML, SVG and XML documents get the policy (added to their own); ot
   assert(both['Content-Security-Policy'].length === 2 && !both['content-security-policy'], JSON.stringify(both));
 });
 
+check('a Mac: ~/Library is what AppData is, its cloud folders are like the home folder, a drive is in /Volumes, and A is a', () => {
+  const H = '/Users/Tamil', mac = makeRules({ path: path.posix, mac: true, home: H, temp: '/var/folders/ab/cd/T', profile: H + '/Library/Application Support/Bifrost' });
+  const can = (page, t) => assert(mac.allowed(page, t), `${page} should load ${t}`), cant = (page, t) => assert(!mac.allowed(page, t), `${page} shouldn't load ${t}`);
+  can(H + '/Documents/projects/site/docs/x.html', H + '/documents/Projects/site/_static/a.css');
+  cant(H + '/Documents/projects/site/docs/x.html', H + '/Documents/taxes.txt');
+  for (const t of ['/Library/Application Support/Bifrost/Cookies', '/Library/Safari/History.db', '/library/Mail/x.emlx', '/Library/Mobile Documents/com~apple~CloudDocs/x.txt', '/.ssh/id_ed25519']) cant(H + '/page.html', H + t);
+  can(H + '/page.html', H + '/page_files/a.png');
+  const G = H + '/Library/CloudStorage/GoogleDrive-a@b.c/My Drive';
+  can(G + '/toolbox/tools/timer.html', G + '/toolbox/assets/app.css');
+  cant(G + '/toolbox/tools/timer.html', G + '/taxes.txt');
+  cant(G + '/toolbox/tools/timer.html', H + '/Library/Safari/History.db');
+  can(H + '/Library/Mail Downloads/AB/invoice.html', H + '/Library/Mail Downloads/AB/logo.png');
+  cant(H + '/Library/Mail Downloads/AB/invoice.html', H + '/Library/Mail Downloads/CD/other.html');
+  can('/Volumes/STICK/DebateToolbox/tools/timer.html', '/Volumes/stick/DebateToolbox/assets/app.css');
+  cant('/Volumes/STICK/DebateToolbox/tools/timer.html', '/Volumes/STICK/Other/notes.txt');
+  can('/private/var/folders/ab/cd/T/site/index.html', '/var/folders/ab/cd/T/site/css/a.css');
+  cant('/private/var/folders/ab/cd/T/site/index.html', '/var/folders/ab/cd/T/other/x.txt');
+});
+
 console.log(`\nfile-guard: ${pass}/${pass + fail} passed`);
 process.exit(fail ? 1 : 0);

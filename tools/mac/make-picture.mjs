@@ -1,4 +1,4 @@
-// The picture behind the installer's window (tools/mac/dmg.py): tools/mac/dmg.png and dmg@2x.png, 660×430 points.
+// The picture behind the installer's window (tools/mac/dmg.py): tools/mac/dmg.png and dmg@2x.png, 660×440 points.
 //
 //     node tools/mac/make-picture.mjs
 //
@@ -14,7 +14,7 @@ let sharp;
 try { sharp = require('sharp'); } catch { sharp = require('/opt/npm-tools/node_modules/sharp'); }
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-const W = 660, H = 430, A = { x: 160, y: 196 }, B = { x: 500, y: 196 };   // (where dmg.py puts the icons)
+const W = 660, H = 440, A = { x: 160, y: 196 }, B = { x: 500, y: 196 };   // (where dmg.py puts the icons)
 const LIGHT = ['#f38ba8', '#fab387', '#f9e2af', '#a6e3a1', '#89dceb', '#89b4fa', '#cba6f7'];
 const plate = ({ x, y }) => `<rect x="${x - 82}" y="${y - 76}" width="164" height="172" rx="26" fill="url(#plate)"/><rect x="${x - 81.5}" y="${y - 75.5}" width="163" height="171" rx="25.5" fill="none" stroke="#fff" stroke-opacity=".16"/>`;
 // (one arch for each color, side by side, from behind one plate to behind the other)

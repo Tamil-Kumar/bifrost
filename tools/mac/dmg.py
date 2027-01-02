@@ -12,7 +12,7 @@ files = [app]
 symlinks = {'Applications': '/Applications'}
 icon = os.path.join(pictures, 'Bifrost.icns')
 background = os.path.join(pictures, 'dmg.png')  # (and dmg@2x.png)
-window_rect = ((220, 180), (660, 430))
+window_rect = ((220, 160), (660, 462))  # (its title bar counts)
 default_view = 'icon-view'
 show_status_bar = show_tab_view = show_toolbar = show_pathbar = show_sidebar = False
 arrange_by = None
