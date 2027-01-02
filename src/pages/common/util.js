@@ -32,9 +32,12 @@ export function h(tag, props, ...kids) {
   return el;
 }
 
-// A shortcut as the keys you press, one keycap each: "Ctrl+Shift+T" is Ctrl, Shift and T ("Ctrl++" keeps its +).
+// A shortcut as the keys you press, one keycap each: "Ctrl+Shift+T" is Ctrl, Shift and T ("Ctrl++" keeps its +), and
+// a Mac's "⇧⌘T" ⇧, ⌘ and T.
 export function keycaps(acc) {
-  return h('span.keys', null, String(acc || '').split(/\+(?!$)/).filter(Boolean).map((k) => h('kbd', null, k)));
+  if (window.WBDefaults) acc = window.WBDefaults.keyText(acc);
+  const s = String(acc || ''), held = (/^[⌃⌥⇧⌘]+/.exec(s) || [''])[0];
+  return h('span.keys', null, [...held, ...(held ? [s.slice(held.length)] : s.split(/\+(?!$)/))].filter(Boolean).map((k) => h('kbd', null, k)));
 }
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -334,11 +337,16 @@ export function isEditable(el) {
   return false;
 }
 
+export const MAC = /^Mac/.test(navigator.platform || '');
+export const SHOW_FILE = MAC ? 'Show in Finder' : 'Show in folder';
+
 // Text editing chords that shortcuts must never steal from a text field.
 const EDIT_CODES = new Set(['KeyA', 'KeyC', 'KeyV', 'KeyX', 'KeyZ', 'KeyY', 'Backspace', 'Delete', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'Insert']);
 export function isEditingChord(e) {
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(e.key)) return false;
   if (!(e.ctrlKey || e.metaKey || e.altKey)) return true; // typing
+  // (a Mac: Option with a letter types another one, with an arrow goes by words; Command-Y isn't redo there)
+  if (MAC) return e.altKey && !e.ctrlKey && !e.metaKey ? true : e.metaKey && !e.altKey && !e.ctrlKey && e.code !== 'KeyY' && EDIT_CODES.has(e.code);
   return (e.ctrlKey || e.metaKey) && !e.altKey && EDIT_CODES.has(e.code);
 }
 

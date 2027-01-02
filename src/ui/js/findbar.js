@@ -11,7 +11,7 @@ function build() {
   input = h('input.find-input', { type: 'text', spellcheck: 'false', placeholder: 'Find in page', 'aria-label': 'Find in page' });
   countEl = h('span.find-count');
   caseBtn = h('button.icon-btn.find-case', { type: 'button', title: 'Match case' }, 'Aa');
-  const prev = h('button.icon-btn', { type: 'button', title: 'Previous (Shift+Enter)' }, icon('chevronUp'));
+  const prev = h('button.icon-btn', { type: 'button', title: window.WBDefaults.keyText('Previous (Shift+Enter)') }, icon('chevronUp'));
   const next = h('button.icon-btn', { type: 'button', title: 'Next (Enter)' }, icon('chevronDown'));
   const close = h('button.icon-btn', { type: 'button', title: 'Close (Esc)' }, icon('close'));
   bar = h('div.findbar', { hidden: true, role: 'search' }, h('span.find-lens', null, icon('search')), input, countEl, caseBtn, prev, next, close);

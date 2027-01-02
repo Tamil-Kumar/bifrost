@@ -9,10 +9,11 @@ const ctx = require('./context');
 const { capture } = require('./capture');
 const touchpad = require('./touchpad');
 const protocol = require('./protocol');
-const { compileShortcuts, findCommand, VIM_KEYS } = require('../shared/defaults');
+const { compileShortcuts, findCommand, chordToEvent, VIM_KEYS } = require('../shared/defaults');
 const ua = require('./useragent');
 const bareUrl = (u) => require('../shared/engine').bareUrl(u);
 const PRELOAD_TAB = require('node:path').join(__dirname, '..', 'preload', 'tab.js');
+const MAC = process.platform === 'darwin';
 
 // Shortcuts the page never gets to see (like Chrome's reserved keys). Everything else is offered to the
 // page first and only runs if the page didn't handle it (see preload/tab.js).
@@ -373,7 +374,8 @@ function tabConfig(url) {
     if (host === h || host.endsWith('.' + h)) { pass = keys.length ? keys : true; break; }
   }
   return {
-    shortcuts: compiledAll.filter((c) => !RESERVED.has(c.id)).map((c) => ({ id: c.id, chord: c.chord })),
+    // (a Mac's menu bar takes its own once the page has let them through: menubar.js)
+    shortcuts: compiledAll.filter((c) => !RESERVED.has(c.id) && !(MAC && require('./menubar').has(c.acc))).map((c) => ({ id: c.id, chord: chordToEvent(c.chord) })),
     vim: { enabled: vim.enabled, hintChars: vim.hintChars || 'asdfghjkl', scrollStep: vim.scrollStep, smoothScroll: vim.smoothScroll },
     keys: Object.assign({}, VIM_KEYS, vim.keys || {}),
     pass,
@@ -588,6 +590,8 @@ function setup(guest, ctl, src) {
       guest.executeJavaScript('document.fullscreenElement ? document.exitFullscreen().then(() => true, () => false) : false', true).catch(() => {});
       return;
     }
+    // (a Mac's ⌘Q quits, whatever the page does with its keys)
+    if (MAC && input.type === 'keyDown' && input.code === 'KeyQ' && input.meta && !input.control && !input.alt && !input.shift) { e.preventDefault(); app.quit(); return; }
     if (input.type !== 'keyDown' || capturing.has(guest.id)) return;
     if (ctx.extensions && ctx.extensions.commands && ctx.extensions.commands.handleKey(input, ctl)) { e.preventDefault(); return; }
     // (the rest go to the page first, and come back from its preload when it has no use for them; a PDF's viewer has none)
@@ -1238,7 +1242,7 @@ async function readerData(token, url) {
   const d = token && readerStore.get(token);
   if (d) return { html: d.html, url: d.url, title: d.title, says: d.says };
   // (what it can't show, said to the page in words: a thrown error was printed as one in the main process too)
-  if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press F9 on one, or use the reader button in the address bar.' };
+  if (!/^https?:/i.test(url)) return { error: 'There’s no page to show here. Reader view opens from an article: press ' + (MAC ? '⌥⌘R' : 'F9') + ' on one, or use the reader button in the address bar.' };
   let r;
   try { r = await ctx.mainSession.fetch(url, { headers: { accept: 'text/html,application/xhtml+xml' } }); } catch (e) { return { error: 'The page couldn’t be loaded (' + String(e && e.message || e).replace(/^net::/, '') + ').' }; }
   if (!r.ok) return { error: 'The page answered with an error (HTTP ' + r.status + ').' };

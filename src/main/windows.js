@@ -212,10 +212,11 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
   win.once('ready-to-show', () => { timing.once('ui-painted'); if (show && whenPainted) reveal(); });
   win.webContents.once('dom-ready', () => timing.once('ui-dom'));
   win.webContents.once('did-finish-load', () => timing.once('ui-loaded'));
-  win.on('focus', () => { ctx.registry.focus(win.id); ctl.send('window-focus', true); });
+  const menus = () => { if (process.platform === 'darwin') require('./menubar').build(); };   // (Enter or Exit Full Screen)
+  win.on('focus', () => { ctx.registry.focus(win.id); ctl.send('window-focus', true); menus(); });
   win.on('blur', () => ctl.send('window-focus', false));
-  win.on('enter-full-screen', () => ctl.send('fullscreen', true));
-  win.on('leave-full-screen', () => ctl.send('fullscreen', false));
+  win.on('enter-full-screen', () => { ctl.send('fullscreen', true); menus(); });
+  win.on('leave-full-screen', () => { ctl.send('fullscreen', false); menus(); });
   win.on('maximize', () => ctl.send('maximized', true));
   win.on('unmaximize', () => ctl.send('maximized', false));
   win.on('enter-html-full-screen', () => ctl.send('html-fullscreen', true));
@@ -374,7 +375,8 @@ function openUrls(urls, { newWindow = false } = {}) {
     ctl.win.focus();
     return ctl;
   }
-  return create({ urls });
+  // (a Mac with no window open: the last ones you closed come back with it, as when Bifrost starts)
+  return !newWindow && ctx.openFirst ? ctx.openFirst(urls) : create({ urls });
 }
 
 module.exports = { create, openUrls, updateTitleBars, setCaptionColors, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };

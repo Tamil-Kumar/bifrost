@@ -4,7 +4,7 @@
 const { net, clipboard } = require('electron');
 const E = require('../shared/engine');
 const Calc = require('../shared/calc');
-const { COMMANDS } = require('../shared/defaults');
+const { COMMANDS, keysOf } = require('../shared/defaults');
 const ctx = require('./context');
 
 const SUGGEST = {
@@ -17,7 +17,7 @@ class SearchService {
     this.visitIndex = new Map();
     this.bookmarks = null;
     this.cache = {};
-    this.commands = COMMANDS.filter((c) => !/^(tab[1-8]|workspace[1-9])$/.test(c.id)).map((c) => E.prep({ id: c.id, title: c.title, words: c.words, category: c.category, url: '', keys: c.keys }));
+    this.commands = COMMANDS.filter((c) => !/^(tab[1-8]|workspace[1-9])$/.test(c.id)).map((c) => E.prep({ id: c.id, title: c.title, words: c.words, category: c.category, url: '', keys: keysOf(c) }));
     // Commands match on their names (and a few on other words for them); in the palette (after ">") their category counts too
     // ("tabs", "page").
     for (const c of this.commands) { c.tl = `${c.title} ${c.words}`.trim().toLowerCase(); c.palette = Object.assign({}, c, { tl: `${c.tl} ${c.category.toLowerCase()}` }); }

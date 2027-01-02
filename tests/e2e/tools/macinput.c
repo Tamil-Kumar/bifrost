@@ -4,6 +4,7 @@
    Mac. The Control key itself is Mac_Control.
    Beyond xinput.py's:
      clicks N                            the next presses are an Nth click (2: a double click)
+     modes, mode W H                     the sizes the screen can be, and making it one of them
      pad PHASE MOMENTUM DX DY            one step of two fingers on a touchpad. PHASE: none, began, changed, ended;
                                          MOMENTUM (the coasting macOS adds once they lift): none, began, changed, ended
    clang -O2 -framework ApplicationServices -o macinput macinput.c */
@@ -63,6 +64,18 @@ static int phase(const char *s, int momentum) {
   return 0;
 }
 
+static int mode(size_t w, size_t h) {   /* (0 0: says them all) */
+  CFArrayRef all = CGDisplayCopyAllDisplayModes(CGMainDisplayID(), NULL);
+  int ok = 0;
+  for (CFIndex i = 0; all && i < CFArrayGetCount(all); i++) {
+    CGDisplayModeRef m = (CGDisplayModeRef)CFArrayGetValueAtIndex(all, i);
+    if (!w) printf("%zux%zu ", CGDisplayModeGetWidth(m), CGDisplayModeGetHeight(m));
+    else if (CGDisplayModeGetWidth(m) == w && CGDisplayModeGetHeight(m) == h) { ok = CGDisplaySetDisplayMode(CGMainDisplayID(), m, NULL) == kCGErrorSuccess; if (ok) break; }
+  }
+  if (all) CFRelease(all);
+  return ok;
+}
+
 int main(void) {
   char line[256], a[5][64];
   src = CGEventSourceCreate(kCGEventSourceStateHIDSystemState);
@@ -89,6 +102,8 @@ int main(void) {
     else if (!strcmp(a[0], "keydown") || !strcmp(a[0], "keyup")) { if (!press(a[1], a[0][3] == 'd')) out = "error unknown key"; }
     else if (!strcmp(a[0], "pos")) { CGPoint p = where(); printf("%d %d\n", (int)p.x, (int)p.y); continue; }
     else if (!strcmp(a[0], "cursor")) out = CGCursorIsVisible() ? "1" : "0";
+    else if (!strcmp(a[0], "modes")) { mode(0, 0); out = ""; }
+    else if (!strcmp(a[0], "mode")) { if (!mode(atoi(a[1]), atoi(a[2]))) out = "error no such mode"; }
     else if (!strcmp(a[0], "allowed")) out = CGPreflightPostEventAccess() ? "yes" : "no";
     else if (a[0][0]) out = "error unknown command";
     puts(out);

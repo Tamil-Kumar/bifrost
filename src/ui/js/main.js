@@ -278,8 +278,10 @@ function onKey(e) {
   if (e.key === 'Escape' && S.htmlFullscreenTab && !e.repeat && !e.defaultPrevented && !menuOpen()) {
     if (V.exitHtmlFullscreen()) { e.preventDefault(); return; }
   }
-  if (e.defaultPrevented || e.isComposing || menuOpen()) return;
+  if (e.defaultPrevented || e.isComposing) return;
   const id = window.WBDefaults.findCommand(compiled, e);
+  // (with one of Bifrost's menus open they wait; a Mac's menu bar would take the key now)
+  if (menuOpen()) { if (id && S.platform === 'darwin' && !(isEditable(e.target) && isEditingChord(e))) e.preventDefault(); return; }
   if (!id) return;
   if (isEditable(e.target) && isEditingChord(e)) return;
   e.preventDefault();

@@ -1,6 +1,6 @@
 // Bifrost browser UI — the right-click menu for pages (links, images, media, text, editing).
 import { S, emit, tabByWc, accelFor, setting } from './state.js';
-import { copyText, linkCleaner } from './util.js';
+import { copyText, linkCleaner, MAC } from './util.js';
 import { showMenu } from './menus.js';
 import { toast } from './prompts.js';
 import * as T from './tabs.js';
@@ -110,7 +110,7 @@ function panelMenu(wv, p) {
     const f = p.editFlags || {};
     items.push(
       { label: 'Undo', accel: 'Ctrl+Z', disabled: !f.canUndo, action: () => wv.undo() },
-      { label: 'Redo', accel: 'Ctrl+Y', disabled: !f.canRedo, action: () => wv.redo() },
+      { label: 'Redo', accel: MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', disabled: !f.canRedo, action: () => wv.redo() },
       '-',
       { label: 'Cut', accel: 'Ctrl+X', disabled: !f.canCut, action: () => wv.cut() },
       { label: 'Copy', accel: 'Ctrl+C', disabled: !f.canCopy, action: () => wv.copy() },
@@ -202,12 +202,12 @@ export function showPageMenu(p) {
     const f = p.editFlags || {};
     items.push(
       { label: 'Undo', accel: 'Ctrl+Z', disabled: !f.canUndo, action: () => V.call(tab, 'undo') },
-      { label: 'Redo', accel: 'Ctrl+Y', disabled: !f.canRedo, action: () => V.call(tab, 'redo') },
+      { label: 'Redo', accel: MAC ? 'Ctrl+Shift+Z' : 'Ctrl+Y', disabled: !f.canRedo, action: () => V.call(tab, 'redo') },
       '-',
       { label: 'Cut', accel: 'Ctrl+X', disabled: !f.canCut, action: () => V.call(tab, 'cut') },
       { label: 'Copy', accel: 'Ctrl+C', disabled: !f.canCopy, action: () => V.call(tab, 'copy') },
       { label: 'Paste', accel: 'Ctrl+V', disabled: !f.canPaste, action: () => V.call(tab, 'paste') },
-      { label: 'Paste as plain text', accel: 'Ctrl+Shift+V', disabled: !f.canPaste, action: () => V.call(tab, 'pasteAndMatchStyle') },
+      { label: 'Paste as plain text', accel: MAC ? 'Ctrl+Alt+Shift+V' : 'Ctrl+Shift+V', disabled: !f.canPaste, action: () => V.call(tab, 'pasteAndMatchStyle') },
       { label: 'Select all', accel: 'Ctrl+A', disabled: !f.canSelectAll, action: () => V.call(tab, 'selectAll') },
       '-');
   } else if (sel) {

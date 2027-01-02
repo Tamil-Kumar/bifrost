@@ -398,7 +398,7 @@ export function openLauncher({ mode = 'current', text = '', selectText = false, 
   }
   // (holding Alt, or Ctrl, shows the numbers that open the first nine results with it)
   function onMods(e) {
-    const held = cfg.quickPick === 'alt' ? e.altKey : cfg.quickPick === 'ctrl' ? e.ctrlKey : false;
+    const held = cfg.quickPick === 'alt' ? e.altKey : cfg.quickPick === 'ctrl' ? window.WBDefaults.eventToChord(e).ctrl : false;
     layer.classList.toggle('show-nums', held && !e.shiftKey);
   }
 

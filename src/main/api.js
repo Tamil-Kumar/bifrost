@@ -81,7 +81,12 @@ function register() {
   require('./perf').watchCard((on) => { for (const ctl of ctx.registry.list()) ctl.send('graphics-card', on); });
   // Bifrost has started (the ad blocker's lists read back, Widevine there or waited for): web pages can.
   ipc.handle('ui:started', 'ui', async () => { if (ctx.started) await ctx.started; return true; });
-  ipc.on('ui:ready', 'ui', (event) => { const ctl = ctlOf(event); if (ctl) ctl.uiReady = true; require('./timing').once('ui-ready'); });
+  ipc.on('ui:ready', 'ui', (event) => {
+    const ctl = ctlOf(event);
+    // (a command the window was opened for: menubar.js)
+    if (ctl) { ctl.uiReady = true; if (ctl.runs) { ctl.send('command', ...ctl.runs); ctl.runs = null; } }
+    require('./timing').once('ui-ready');
+  });
   ipc.on('ui:response', 'ui', (event, { id, error, result }) => { const ctl = ctlOf(event); if (ctl) ctl.resolveRequest(id, error, result); });
   ipc.on('session:save', 'ui', (event, ui) => {
     const ctl = ctlOf(event);
@@ -525,7 +530,7 @@ function register() {
   // --------------------------------------------------------------------- app
   ipc.handle('app:info', 'internal', async () => ({
     version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome, node: process.versions.node, v8: process.versions.v8,
-    platform: process.platform, arch: process.arch, profile: ctx.profile, exe: app.getPath('exe'),
+    platform: process.platform === 'darwin' ? 'macOS' : process.platform, arch: process.arch, profile: ctx.profile, exe: app.getPath('exe'),
     userAgent: require('./useragent').defaultUA(), isDefault: await require('./default-browser').isDefault(),
     drm: require('./drm').info(), updates: ctx.updater ? ctx.updater.info() : null,
   }));

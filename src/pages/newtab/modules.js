@@ -278,7 +278,7 @@ const RENDER = {
   tips(m) {
     const body = h('div.mod-body.tip');
     const map = D.shortcutMap(page.settings);
-    const tips = D.COMMANDS.filter((c) => (map[c.id] || []).length && !/^(tab|workspace)\d$/.test(c.id)).map((c) => ({ text: c.title, key: map[c.id][0] }));
+    const tips = D.COMMANDS.filter((c) => (map[c.id] || []).length && !/^(tab|workspace)\d$/.test(c.id)).map((c) => ({ text: c.title, key: D.accText(map[c.id][0]) }));
     tips.push(
       { text: 'Right-click any toolbar or sidebar button to move or remove it' },
       { text: 'Type a search engine’s keyword and a space in the launcher, like “yt cats”' },

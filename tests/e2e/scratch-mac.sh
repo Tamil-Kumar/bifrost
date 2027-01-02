@@ -10,7 +10,6 @@ mkdir -p /tmp/el && unzip -q -o ~/cache/electron-v*-darwin-$A.zip -d /tmp/el
 mkdir -p /Applications && ditto -x -k /tmp/mac/Bifrost-*-mac-$A.zip /Applications && ls /Applications | grep -i bifrost
 codesign -dvvv /Applications/Bifrost.app 2>&1 | head -30
 spctl -a -vv /Applications/Bifrost.app; echo "spctl $?"
-iconutil -c iconset -o /tmp/out/icon.iconset tools/mac/Bifrost.icns && ls -la /tmp/out/icon.iconset
 npm install --no-save --no-package-lock --prefix /tmp/pw playwright-core@1.63.0 > /dev/null
 export NODE_PATH=/tmp/pw/node_modules ELECTRON=/tmp/el/Electron.app/Contents/MacOS/Electron MACINPUT=/tmp/macinput OUT=/tmp/out PROFILES=/tmp/profiles
 cd tests/e2e && for s in scratch-mac.mjs; do node $s 2>&1 | tail -150; done

@@ -188,7 +188,7 @@ function applyOptions() {
   }
   const map = window.WBDefaults.shortcutMap(page.settings);
   const acc = (map.launcher || [])[0];
-  $('search-keys').replaceChildren(...(acc ? [keycaps(acc)] : []));
+  $('search-keys').replaceChildren(...(acc ? [keycaps(window.WBDefaults.accText(acc))] : []));
 }
 
 // ----------------------------------------------------------------- tiles
