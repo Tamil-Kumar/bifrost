@@ -107,10 +107,10 @@ export function xinput() {
   const cmd = (...a) => new Promise((resolve) => { waiting.push(resolve); proc.stdin.write(a.join(' ') + '\n'); });
   const move = async (x, y) => { if (whereNow) Object.assign(origin, await whereNow().catch(() => origin)); return cmd('move', Math.round(x + origin.x), Math.round(y + origin.y)); };
   // On a Mac some shortcuts are others (shared/defaults.js, MAC_KEYS): Alt+Shift with a letter is Control+Shift there, Alt
-  // with an arrow Command, and Ctrl+Tab has the Control key itself. What's held is let go for the one it is there.
+  // with an arrow Command, and Ctrl with Tab and the page keys is the Control key itself. What's held is let go for the one it is there.
   const held = new Map();   // (the key a test holds, and the one that's down for it)
   const other = (k) => (held.has('Alt_L') && held.has('Shift_L') && /^[a-z]$/.test(k) ? ['Alt_L', 'Mac_Control'] : held.has('Alt_L') && /^(Left|Right)$/.test(k) ? ['Alt_L', 'Control_L']
-    : held.has('Control_L') && k === 'Tab' ? ['Control_L', 'Mac_Control'] : null);
+    : held.has('Control_L') && /^(Tab|Prior|Next)$/.test(k) ? ['Control_L', 'Mac_Control'] : null);
   const press = async (how, k) => {
     if (!MAC) return cmd(how, k);
     if (/_L$/.test(k)) {
@@ -260,9 +260,27 @@ export async function launch({ profile = 'default', args = [], env = {}, fresh =
       return { x: r.x - p.x, y: r.y - p.y };
     });
   }
-  await sleep(300);
+  await sleep(MAC ? 2000 : 300);
   return t;
 }
+
+// What fixtures/fake-libnotify.c does on Linux, for a Mac: nothing can stand in for the system's notifications there, so
+// Electron's own are written down instead of shown, and clicked or closed when told to (not the ones a page makes itself:
+// those don't come this way).
+export const standIn = (t, log, ctl) => t.main(({ Notification }, [log, ctl]) => {
+  const fs = process.getBuiltinModule('node:fs'), all = [];
+  const line = (n, event, o) => fs.appendFileSync(log, JSON.stringify({ n, event, ...o }) + '\n');
+  Notification.prototype.show = function () {
+    if (fs.existsSync(ctl + '.none')) setImmediate(() => this.emit('failed', {}, 'none here'));
+    else line(all.push(this), 'show', { summary: this.title, body: this.body });
+  };
+  Notification.prototype.close = function () { const n = all.indexOf(this) + 1; if (n) { line(n, 'close'); this.emit('close', {}); } };
+  setInterval(() => {
+    let m;
+    try { m = /^(click|dismiss) (\d+)/.exec(fs.readFileSync(ctl, 'utf8')); fs.rmSync(ctl); } catch { return; }
+    if (m) all[m[2] - 1].emit(m[1] === 'click' ? 'click' : 'close', {});
+  }, 50).unref();
+}, [log, ctl]);
 
 // Looks for things in the UI that shouldn't be there: text overflowing its box, elements past the window's
 // edge, images that didn't load, and text too faint to read. Returns a list of findings.

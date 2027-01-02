@@ -122,8 +122,9 @@ export function init() {
   let wasInside = false, lastIn = null;
   wb.on('pointer', (p) => {
     if (events) return;
-    // (Linux: out of the window by a bar's edge, the bar comes out and stays; Windows keeps its own ways)
-    if (linux && !p.inside && wasInside && lastIn && any()) {
+    // (Linux: out of the window by a bar's edge, the bar comes out and stays; so does a Mac's top bar, right under the
+    // menu bar. Windows keeps its own ways)
+    if ((linux || p.menuBar) && !p.inside && wasInside && lastIn && any()) {
       const at = { x: Math.max(0, Math.min(p.w, p.x)), y: Math.max(0, Math.min(p.h, p.y)), w: p.w, h: p.h };
       const edgeOut = p.y < 0 ? 'top' : p.x < 0 ? 'left' : p.x > p.w ? 'right' : p.y > p.h ? 'bottom' : crossed(lastIn.x, lastIn.y, p.x - lastIn.x, p.y - lastIn.y, { top: 0, left: 0, right: p.w, bottom: p.h });
       if (edgeOut) for (const b of bars) b.left(edgeOut, at);

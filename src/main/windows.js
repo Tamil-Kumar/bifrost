@@ -1,6 +1,6 @@
 'use strict';
 // Browser windows: creation, title bar, bounds persistence, and the hardening applied to every <webview>.
-const { BrowserWindow, screen, dialog, nativeTheme, app, session } = require('electron');
+const { BrowserWindow, webContents, screen, dialog, nativeTheme, app, session } = require('electron');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const ctx = require('./context');
@@ -196,6 +196,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     guests.watchVisibility(guest);
     const src = ctl.attachSrc ? ctl.attachSrc.get(guest.viewInstanceId) : undefined;
     if (ctl.attachSrc) ctl.attachSrc.delete(guest.viewInstanceId);
+    if (MAC) guest.on('enter-html-full-screen', () => { guest.__wbFull = true; });   // (outOfFullScreen)
     if (panel) guests.setupPanel(guest, ctl, panel);
     else guests.setup(guest, ctl, src);
   });
@@ -234,7 +235,7 @@ function create({ isPrivate = false, urls = [], key = null, restoreState = null,
     win.on('enter-html-full-screen', () => { byPage = byPage || !full; pageIn = true; });
     win.on('leave-html-full-screen', () => { pageIn = false; });
     win.on('enter-full-screen', () => { full = true; setTimeout(() => { if (byPage && !pageIn && !win.isDestroyed() && win.isFullScreen()) win.setFullScreen(false); }, 100); });
-    win.on('leave-full-screen', () => { full = byPage = false; ctl.send('left-full-screen'); });
+    win.on('leave-full-screen', () => { full = byPage = false; setImmediate(outOfFullScreen, win); });
     // (on its way back already, with its buttons: the toolbar makes room for them now, not once it's there)
     win.on('resize', () => { if (full && !win.isFullScreen()) { full = false; ctl.send('fullscreen', false); } });
   }
@@ -365,12 +366,12 @@ function setCaptionColors(ctl, colors) {
   applyOverlay(ctl);
 }
 
-// A pixel higher and back: Chromium tells the window's page how things are again (ui/js/views.js, afterFullScreen).
-function nudge(win) {
-  if (win.isFullScreen()) return;
-  const b = win.getBounds();
-  win.setBounds({ ...b, height: b.height + 1 });
-  setTimeout(() => { if (!win.isDestroyed() && !win.isFullScreen()) win.setBounds(b); }, 60);
+// A Mac's window slides out of full screen. Electron tells the window's page and the tab's that they're out as that starts, when
+// they still count as in it, and not again: the tab's page goes on thinking so until you're back at it, and the window's, for
+// good: the mouse is the web page's all over the window. Being given its zoom, a page is told how things are: the same again.
+function outOfFullScreen(win) {
+  if (win.isDestroyed()) return;
+  for (const wc of webContents.getAllWebContents()) if (wc === win.webContents || (wc.__wbFull && wc.hostWebContents === win.webContents)) { wc.__wbFull = false; wc.setZoomLevel(wc.getZoomLevel()); }
 }
 
 // A window made before the top bar was set to auto-hide still has Windows' caption buttons: while the bar
@@ -415,4 +416,4 @@ function openUrls(urls, { newWindow = false } = {}) {
   return !newWindow && ctx.openFirst ? ctx.openFirst(urls) : create({ urls });
 }
 
-module.exports = { create, openUrls, updateTitleBars, setCaptionColors, nudge, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };
+module.exports = { create, openUrls, updateTitleBars, setCaptionColors, setCaptionHidden, rebuild, rebuildMismatched, WindowController, CAPTION_HEIGHT, captionHeight };

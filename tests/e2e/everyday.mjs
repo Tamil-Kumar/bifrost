@@ -466,7 +466,9 @@ try {
       await until(async () => (await ps()).view === 'bookmarks', 3000, 'the bookmarks panel');
       await sleep(300);
       const g = await t.ui(() => { const p = document.getElementById('panel').getBoundingClientRect(); const s = document.getElementById('panel-strip').getBoundingClientRect(); return { top: p.top, left: p.left, stripRight: s.right, gap: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--gap')) }; });
-      assert(Math.abs(g.top - g.gap) <= 1.5, `the panel starts ${g.top}px down (the gap is ${g.gap}px)`);
+      // (on a Mac under the window's buttons)
+      const from = MAC ? await t.ui(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--caption-h'))) : g.gap;
+      assert(Math.abs(g.top - from) <= 1.5, `the panel starts ${g.top}px down, not ${from}`);
       assert(Math.abs(g.left - g.stripRight) <= 1.5, `the panel isn’t next to the side bar: ${g.left} vs ${g.stripRight}`);
       // A website.
       await addWebsite(site.url + '/panel.html');

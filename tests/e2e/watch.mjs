@@ -4,14 +4,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launch, startSite, reporter, assert, sleep, xinput, ROOT, PROFILES } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, xinput, ROOT, PROFILES, MAC, standIn } from './lib.mjs';
 
 const R = reporter('watch');
 const LIB = path.join(PROFILES, 'fake-libnotify-watch'), LOG = path.join(LIB, 'shown.jsonl'), CTL = path.join(LIB, 'ctl');
 fs.mkdirSync(LIB, { recursive: true });
 for (const f of [LOG, CTL]) fs.rmSync(f, { force: true });
-let faked = false;
-try {
+let faked = MAC;
+if (!MAC) try {
   const flags = execFileSync('pkg-config', ['--cflags', '--libs', 'gobject-2.0'], { encoding: 'utf8' }).trim().split(/\s+/);
   execFileSync('gcc', ['-shared', '-fPIC', '-o', path.join(LIB, 'libnotify.so.4'), path.join(ROOT, 'tests', 'fixtures', 'fake-libnotify.c'), ...flags]);
   faked = true;
@@ -46,7 +46,7 @@ const site = await startSite(undefined, { routes: { match(req, res, url) {
 
 const x = xinput();
 let t = null;
-const start = async (o = {}) => { t = await launch(Object.assign({ profile: 'watch', env: Object.assign({ BIFROST_WATCH_PACE: '0.02' }, faked ? { LD_LIBRARY_PATH: LIB, FAKE_NOTIFY_LOG: LOG, FAKE_NOTIFY_CTL: CTL } : {}) }, o)); await sleep(1200); };
+const start = async (o = {}) => { t = await launch(Object.assign({ profile: 'watch', env: Object.assign({ BIFROST_WATCH_PACE: '0.02' }, faked ? { LD_LIBRARY_PATH: LIB, FAKE_NOTIFY_LOG: LOG, FAKE_NOTIFY_CTL: CTL } : {}) }, o)); if (MAC) await standIn(t, LOG, CTL); await sleep(1200); };
 const until = async (fn, ms, label) => { const end = Date.now() + 3 * ms; let v; while (Date.now() < end) { v = await fn(); if (v) return v; await sleep(80); } throw new Error('timed out waiting for ' + label); };
 const open = (url) => t.main((_, url) => global.__bifrost.registry.lastFocused().send('open-url', { url }), url);
 const goTo = async (p) => { await open(site.url + p); await until(() => t.guest(p, 'document.readyState==="complete"').catch(() => false), 8000, p); await until(() => t.ui((p) => { const s = window.__wbTest.state, w = s.workspaces.find((q) => q.id === s.activeWorkspaceId); return s.tabs.find((tb) => tb.id === w.activeTabId).url.includes(p); }, p), 3000, p + ' in front'); await sleep(250); };

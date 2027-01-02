@@ -49,7 +49,10 @@ function tick(ctl) {
   const key = inside ? Math.round(x) + ',' + Math.round(y) : 'out';
   if (key === w.last) return;
   w.last = key;
-  ctl.send('pointer', { x, y, inside, w: cb.width, h: cb.height, focused: win.isFocused() });
+  const o = { x, y, inside, w: cb.width, h: cb.height, focused: win.isFocused() };
+  // (a Mac: a window right under the menu bar, which is where a pointer thrown to the top ends up)
+  if (process.platform === 'darwin' && y < 0) o.menuBar = cb.y - screen.getDisplayMatching(cb).workArea.y <= 2;
+  ctl.send('pointer', o);
 }
 
 function start(ctl) {

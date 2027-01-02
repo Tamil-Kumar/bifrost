@@ -5,12 +5,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { launch, startSite, reporter, assert, sleep, ROOT, PROFILES } from './lib.mjs';
+import { launch, startSite, reporter, assert, sleep, ROOT, PROFILES, MAC, standIn } from './lib.mjs';
 
 const R = reporter('notifications');
 const LIB = path.join(PROFILES, 'fake-libnotify');
 fs.mkdirSync(LIB, { recursive: true });
-try {
+if (!MAC) try {
   const flags = execFileSync('pkg-config', ['--cflags', '--libs', 'gobject-2.0'], { encoding: 'utf8' }).trim().split(/\s+/);
   execFileSync('gcc', ['-shared', '-fPIC', '-o', path.join(LIB, 'libnotify.so.4'), path.join(ROOT, 'tests', 'fixtures', 'fake-libnotify.c'), ...flags]);
 } catch (e) {
@@ -77,6 +77,7 @@ const t = await launch({
   profile: 'notifications', args: [site.url + '/a.html'], env: { LD_LIBRARY_PATH: LIB, FAKE_NOTIFY_LOG: LOG, FAKE_NOTIFY_CTL: CTL },
   settings: { onboarding: { done: true }, panels: { web: [{ id: 'w1', url: site.url.replace('127.0.0.1', 'localhost') + '/article.html?inpanel', title: 'In the panel' }] } },
 });
+if (MAC) await standIn(t, LOG, CTL);
 const until = async (fn, ms, label) => {
   const end = Date.now() + 3 * ms; let last;
   while (Date.now() < end) { try { last = await fn(); if (last) return last; } catch (e) { last = e.message; } await sleep(120); }
@@ -159,7 +160,7 @@ try {
     await t.guest('/notes.html', `window.viaWorker("From the worker", { body: "Shown by the worker", tag: "w", icon: "/icons/red.png" })`);
     await msg((m) => m.shown === 'From the worker' || m.error, 'the worker’s answer');
     const n = await until(() => shownAs('From the worker'), 5000, 'it to show');
-    assert(n.body === 'Shown by the worker' && n.image[0] === 32 && n.image[1] === 32, 'its picture: ' + JSON.stringify(n));
+    assert(n.body === 'Shown by the worker' && (MAC || (n.image[0] === 32 && n.image[1] === 32)), 'its picture: ' + JSON.stringify(n));
   });
 
   await R.step('getNotifications() lists them, as Notifications with their data, in the worker and the page', async () => {

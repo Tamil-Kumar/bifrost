@@ -755,15 +755,6 @@ export function exitHtmlFullscreen() {
   return did;
 }
 
-// A Mac's window slides out of full screen. Electron tells this page so as that starts, when it still counts as in it, and not
-// again: the page goes on thinking so, and the mouse is the web page's all over the window. So it's asked to leave once the
-// window is out; if it was already (going to another tab asks it), only the window's size changing tells it: nudged.
-export function afterFullScreen() {
-  if (S.htmlFullscreenTab || !document.fullscreenElement) return;
-  document.exitFullscreen().catch(() => {});
-  setTimeout(() => { if (document.fullscreenElement && !S.htmlFullscreenTab) wb.send('window:nudge'); }, 150);
-}
-
 // The same, resolving once the page is out of full screen and the window can be used again (for showing
 // something of Bifrost's: while a page is full screen, the rest of the window can't be clicked or typed in).
 export function leaveHtmlFullscreen() {

@@ -415,11 +415,11 @@ try {
     const st = () => t.ui(() => { const s = window.__wbTest.state; const w = s.workspaces.find((x) => x.id === s.activeWorkspaceId); return { space: w.name, spaces: s.workspaces.map((x) => x.name), tabs: s.tabs.filter((t) => t.workspaceId === w.id).map((t) => ({ url: t.url.split('/').pop() || t.url, split: !!t.splitId, group: (s.groups.find((g) => g.id === t.groupId) || {}).title || null })), all: s.tabs.length, at: (s.tabs.find((t) => t.id === w.activeTabId) || {}).url }; });
     const macros = () => t.main(() => global.__bifrost.settings.get('macros'));
     // By hand: a space of its own, three pages, two side by side, in a group; and what a command does.
-    await set('macros', [{ id: 'm1', name: 'Debate', keys: ['Ctrl+Alt+D'], steps: [{ do: 'space', name: 'Rounds' }, { do: 'open', urls: ['127.0.0.1:' + site.port + '/article.html', site.url + '/a.html', site.url + '/b.html'] }, { do: 'split', count: 2 }, { do: 'command', id: 'toggleBookmarksBar' }] }]);
+    await set('macros', [{ id: 'm1', name: 'Debate', keys: [MAC ? 'Ctrl+Alt+E' : 'Ctrl+Alt+D'], steps: [{ do: 'space', name: 'Rounds' }, { do: 'open', urls: ['127.0.0.1:' + site.port + '/article.html', site.url + '/a.html', site.url + '/b.html'] }, { do: 'split', count: 2 }, { do: 'command', id: 'toggleBookmarksBar' }] }]);
     await sleep(300);
     const bar = () => t.main(() => global.__bifrost.settings.get('appearance.showBookmarksBar'));
     const bar0 = await bar();
-    await press('d', ['Control_L', 'Alt_L']);
+    await press(MAC ? 'e' : 'd', ['Control_L', 'Alt_L']);   // (⌥⌘D is the Dock's)
     await until(async () => { const s = await st(); return s.space === 'Rounds' && s.tabs.length === 3 && s.tabs.filter((x) => x.split).length === 2; }, 6000, 'the macro');
     await sleep(700); await t.shot('macro-ran');
     let s = await st();
@@ -716,8 +716,8 @@ try {
     await pick('/peek-links.html'); await pick('/video.html'); await sleep(1200);
     assert(!(await inPip()), 'there and back quickly, it’s still in the small window');
     // From full screen, with the keyboard.
-    await run('/video.html', 'v.requestFullscreen().then(() => 1)');
-    await until(() => t.ui(() => !!window.__wbTest.state.htmlFullscreenTab), 4000, 'full screen'); await sleep(700);
+    await run('/video.html', 'v.currentTime = 0; v.play().then(() => v.requestFullscreen()).then(() => 1)');
+    await until(() => t.ui(() => !!window.__wbTest.state.htmlFullscreenTab), 4000, 'full screen'); await sleep(MAC ? 1500 : 700);
     await press('Prior', ['Control_L']);
     await until(inPip, 4000, 'the small window after full screen');
     assert(!(await t.guest('/video.html', '!!document.fullscreenElement')) && !(await t.ui(() => document.documentElement.classList.contains('html-fs'))), 'still in full screen');
