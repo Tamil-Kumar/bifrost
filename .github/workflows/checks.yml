@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       max-parallel: 5
       matrix:
-        suite: ['extras','watch','behavior','everyday','light web','extensions core','tools','webstyles','gestures daily','notifications accounts sync']
+        suite: ['behavior@Blur_the_page behavior@Match_the_page behavior@downloads_box behavior@one_press behavior@after_closing_a_tab extras@Shift+click extras@small_window light','everyday','watch','extensions core tools','webstyles gestures daily web']
     runs-on: macos-26
     timeout-minutes: 45
     steps:

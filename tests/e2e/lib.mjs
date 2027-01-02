@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
 import net from 'node:net';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -77,6 +77,7 @@ export function reporter(name) {
         console.log(`  ✓ ${title}` + (process.env.TIMES ? ` (${Date.now() - t0} ms)` : ''));
       } catch (e) {
         results.push({ title, ok: false, error: e });
+        if (MAC) spawnSync('screencapture', ['-x', path.join(OUT, `fail-${name}-${results.length}.png`)]);
         console.log(`  ✗ ${title}\n      ${String((e && e.message) || e).split('\n').join('\n      ')}`);
         if (process.env.STACK) console.log(e && e.stack);
       }
